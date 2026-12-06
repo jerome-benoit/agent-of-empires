@@ -1,0 +1,78 @@
+name: Terminal stop macOS candidate 6619
+
+on:
+  push:
+    branches: [ci/6619-terminal-stop-macos-okuECS]
+
+permissions:
+  contents: read
+
+jobs:
+  terminal-stop-macos:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      CANDIDATE: 2b6d7bff1303260156323c9e3df06fe74fc69334
+      BASE: 340b8daa1f509f2d338442ce2d6eb0a9066911ac
+      INTEGRATED_TREE: 006dbdf4d884aa865f2012c13390791b45952345
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 2b6d7bff1303260156323c9e3df06fe74fc69334
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Assert candidate and materialize the integrated tree
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse "$GITHUB_SHA^")" = "$CANDIDATE"
+          test "$(git diff --name-only "$CANDIDATE" "$GITHUB_SHA")" = .github/workflows/terminal-stop-6619-macos.yml
+          git fetch --no-tags https://github.com/agent-of-empires/agent-of-empires.git "$BASE"
+          test "$(git rev-parse FETCH_HEAD)" = "$BASE"
+          tree=$(git merge-tree --write-tree "$BASE" "$CANDIDATE")
+          test "$tree" = "$INTEGRATED_TREE"
+          git read-tree --reset -u "$tree"
+          printf 'Candidate: %s\nBase: %s\nIntegrated tree: %s\nRunner: %s %s\n' "$CANDIDATE" "$BASE" "$tree" "$RUNNER_OS" "$RUNNER_ARCH"
+          sw_vers
+          sysctl hw.memsize vm.swapusage
+          vm_stat
+          df -h .
+      - uses: ./.github/actions/rust-toolchain
+      - name: Set up tmux
+        run: |
+          command -v tmux >/dev/null || brew install tmux
+          test "$(tmux -V)" = 'tmux 3.8'
+      - name: Run the four exact failing tests
+        run: |
+          set -euo pipefail
+          unset TMUX TMUX_PANE AOE_DAEMON_URL AOE_DAEMON_TOKEN AOE_RUNTIME_STATE_DIR DOCKER_HOST DOCKER_CONTEXT
+          temp=$(mktemp -d /tmp/aoe6619.XXXXXX)
+          trap 'rm -rf -- "$temp"' EXIT
+          export TMPDIR="$temp" AOE_TMUX_SOCKET="$temp/tmux.sock"
+          /usr/bin/time -l cargo test --locked --features e2e-tests --lib --no-run
+          failed=0
+          for test in \
+            server::api::sessions::tests::terminal_stop_cleans_a_live_agent_even_when_the_row_is_stopped \
+            session::instance::kill::tests::terminal_stop_only_stops_the_pinned_container_and_checks_that_it_stopped \
+            tmux::tests::terminal_stop_follows_the_original_tmux_id_without_stopping_either_peer \
+            tmux::tests::terminal_stop_retry_retires_debt_before_stopping_the_current_agent; do
+            if ! cargo test --locked --features e2e-tests --lib "$test" -- --exact --test-threads=1 2>&1 | tee "$temp/result"; then
+              failed=1
+              continue
+            fi
+            grep -Fx "test $test ... ok" "$temp/result" || failed=1
+          done
+          test "$failed" = 0
+
+          test=tmux::tests::terminal_stop_follows_the_original_tmux_id_without_stopping_either_peer
+          for sample in 2 3 4 5; do
+            echo "Observation $sample"
+            cargo test --locked --features e2e-tests --lib "$test" -- --exact --test-threads=1 2>&1 | tee "$temp/result"
+            grep -Fx "test $test ... ok" "$temp/result"
+          done
