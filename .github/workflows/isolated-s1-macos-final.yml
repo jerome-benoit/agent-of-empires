@@ -1,0 +1,45 @@
+name: Isolated S1 macOS final candidate
+
+on:
+  push:
+    branches: [ci/5058-macos-cef0d89c]
+
+permissions:
+  contents: read
+
+jobs:
+  targeted:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: cef0d89cd0d69f38e05ed9d13c1abd3493b30294
+          persist-credentials: false
+      - name: Verify source SHA and install tmux
+        run: |
+          test "$(git rev-parse HEAD)" = 'cef0d89cd0d69f38e05ed9d13c1abd3493b30294'
+          git rev-parse HEAD
+          command -v tmux >/dev/null || brew install tmux
+          tmux -V
+      - uses: taiki-e/install-action@v2.90.8
+        with:
+          tool: cargo-nextest
+      - name: Verify hook cache, durable birth and historical handoff
+        shell: bash
+        run: |
+          for test in \
+            session::instance::status_update::tests::unchanged_hooked_session_costs_no_capture_until_the_hook_is_rewritten \
+            session::instance::status_update::tests::alias_only_detector_swap_recaptures_a_hooked_session \
+            session::instance::status_update::tests::skip_capture_requires_an_unchanged_pane_captured_past_its_activity_second \
+            session::instance::resume::tests::startup_replays_only_the_matching_durable_native_birth \
+            cli::session::session_mutation_tests::set_session_id_repairs_a_retired_handoff_before_birth \
+            server::api::acp::view::tests::durable_handoff_reconstruction_preserves_launch_and_checked_cleanup \
+            server::api::acp::view::tests::unproven_terminal_birth_stays_pending_after_app_state_reconstruction; do
+            cargo nextest run --locked --features e2e-tests --lib --test-threads 1 --no-tests=fail \
+              -E "test(=$test)"
+          done
