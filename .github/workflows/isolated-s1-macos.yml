@@ -1,0 +1,41 @@
+name: Isolated S1 macOS regression
+
+on:
+  push:
+    branches: [ci/5058-macos-e8d2d910]
+
+permissions:
+  contents: read
+
+jobs:
+  targeted:
+    runs-on: macos-latest
+    timeout-minutes: 75
+    env:
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: e8d2d910c024603e1071b90f7fa853f7b90472fb
+          persist-credentials: false
+      - name: Verify source SHA and install tmux
+        run: |
+          test "$(git rev-parse HEAD)" = 'e8d2d910c024603e1071b90f7fa853f7b90472fb'
+          git rev-parse HEAD
+          command -v tmux >/dev/null || brew install tmux
+          tmux -V
+      - uses: taiki-e/install-action@v2.90.8
+        with:
+          tool: cargo-nextest
+      - name: Run three exact hook-cache regression cases
+        shell: bash
+        run: |
+          for test in \
+            unchanged_hooked_session_costs_no_capture_until_the_hook_is_rewritten \
+            alias_only_detector_swap_recaptures_a_hooked_session \
+            skip_capture_requires_an_unchanged_pane_captured_past_its_activity_second; do
+            cargo nextest run --locked --features e2e-tests --lib --test-threads 1 --no-tests=fail \
+              -E "test(=session::instance::status_update::tests::$test)"
+          done
