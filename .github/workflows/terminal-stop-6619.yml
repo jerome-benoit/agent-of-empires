@@ -1,0 +1,101 @@
+name: Terminal stop candidate 6619
+
+on:
+  push:
+    branches: [ci/6619-terminal-stop-yG4KSY]
+
+permissions:
+  contents: read
+
+jobs:
+  terminal-stop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CANDIDATE: 39b366f9753fb703792a21f7ee3e70ea70394be8
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_TEST_INCREMENTAL: 'false'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 39b366f9753fb703792a21f7ee3e70ea70394be8
+          persist-credentials: false
+      - name: Assert candidate and pushed parent
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+          test "$(git rev-parse FETCH_HEAD^)" = "$CANDIDATE"
+          test "$(git diff --name-only "$CANDIDATE" FETCH_HEAD)" = .github/workflows/terminal-stop-6619.yml
+          printf 'Candidate: %s\nWorkflow commit: %s\nRunner: %s %s %s\n' "$CANDIDATE" "$GITHUB_SHA" "$RUNNER_OS" "$RUNNER_ARCH" "$RUNNER_NAME"
+          uname -sr
+          cat /etc/os-release
+          grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo
+          df -h .
+      - name: Set up project toolchain and tmux
+        run: |
+          set -euo pipefail
+          if ! command -v tmux >/dev/null; then
+            mkdir -p "$RUNNER_TEMP/tmux"
+            (cd "$RUNNER_TEMP/tmux"; apt-get download tmux; dpkg-deb -x ./tmux_*.deb .)
+            echo "$RUNNER_TEMP/tmux/usr/bin" >> "$GITHUB_PATH"
+          fi
+          rustc --version
+          cargo --version
+      - name: Exact regressions without web
+        run: |
+          set -euo pipefail
+          tmux -V
+          unset TMUX TMUX_PANE AOE_DAEMON_URL AOE_DAEMON_TOKEN AOE_RUNTIME_STATE_DIR DOCKER_HOST DOCKER_CONTEXT
+          temp=$(mktemp -d /tmp/aoe6619.XXXXXX)
+          trap 'rm -rf -- "$temp"' EXIT
+          export TMPDIR="$temp" AOE_TMUX_SOCKET="$temp/tmux.sock" DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null
+          memory_budget() {
+            awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print} /^MemAvailable:/ {exit !($2 >= 13*1024*1024)}' /proc/meminfo
+            cg=$(awk -F: '$1 == 0 {print $3}' /proc/self/cgroup)
+            while test -n "$cg"; do
+              dir="/sys/fs/cgroup${cg%/}"
+              if test -r "$dir/memory.max"; then
+                max=$(cat "$dir/memory.max")
+                current=$(cat "$dir/memory.current")
+                printf '%s: memory.max=%s memory.current=%s\n' "$dir" "$max" "$current"
+                if test "$max" != max; then
+                  test "$((max-current))" -ge "$((13*1024*1024*1024))"
+                fi
+              fi
+              cg=${cg%/*}
+            done
+          }
+          run_case() {
+            local target=$1 test=$2
+            shift 2
+            printf '\nCandidate %s: %s\n' "$CANDIDATE" "$test"
+            local -a status
+            /usr/bin/time -v cargo test --locked -j 1 "$target" "$@" "$test" -- --exact --test-threads=1 2>&1 | tee "$temp/result"
+            status=("${PIPESTATUS[@]}")
+            test "${status[0]}" = 0 || return "${status[0]}"
+            test "${status[1]}" = 0 || return "${status[1]}"
+            awk -v test="$test" '
+              $0 == "running 1 test" {runs++}
+              $0 == "test " test " ... ok" {passed++}
+              /^test result: ok. 1 passed; 0 failed; 0 ignored;/ {summaries++}
+              END {exit !(runs == 1 && passed == 1 && summaries == 1)}
+            ' "$temp/result" || { printf 'Invalid result count for %s\n' "$test" >&2; return 1; }
+          }
+          memory_budget
+          /usr/bin/time -v cargo test --locked -j 1 --lib --no-run
+          failed=0
+          for test in \
+            session::attach_project::tests::sandbox_reset_stops_the_running_pin_before_removal \
+            session::instance::kill::tests::terminal_stop_only_stops_the_pinned_container_and_checks_that_it_stopped \
+            tmux::tests::terminal_stop_follows_the_original_tmux_id_without_stopping_either_peer \
+            session::capture::tests::run_with_timeout_bounds_drain_when_grandchild_holds_pipe \
+            session::capture::tests::complete_stdout_distinguishes_empty_output_from_an_undrained_pipe \
+            session::instance::kill::tests::prime_stop_flushes_the_owned_root_before_disposal_and_retains_failed_publication_evidence; do
+            run_case --lib "$test" || failed=1
+          done
+          test "$failed" = 0 || { echo "At least one exact lib test failed" >&2; exit 1; }
+          cargo fmt --all -- --check
