@@ -1,0 +1,55 @@
+name: Isolated S1 tmux macOS diagnostic 4941
+
+on:
+  push:
+    branches: [ci/5058-macos-tmux-diag-4941]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-14
+    timeout-minutes: 15
+    steps:
+      - name: Reproduce atomic refusal formatting
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install tmux
+          tmux -V
+          socket="${RUNNER_TEMP}/aoe-5058-diag.sock"
+          tmux -S "$socket" new-session -d -s aoe-5058-diag 'exec sleep 120'
+          IFS=$'\t' read -r session pane pane_pid server_pid socket_path < <(
+            tmux -S "$socket" display-message -p -t aoe-5058-diag:0.0 \
+              '#{session_id}\t#{pane_id}\t#{pane_pid}\t#{pid}\t#{socket_path}'
+          )
+          tmux -S "$socket" split-window -d -t "$pane" 'exec sleep 120'
+          session_expr="#{==:#{session_id},${session}}"
+          pane_expr="#{==:#{pane_id},${pane}}"
+          process_expr="#{&&:#{==:#{pane_dead},0},#{==:#{pane_pid},${pane_pid}}}"
+          server_expr="#{&&:#{==:#{pid},${server_pid}},#{==:#{socket_path},${socket_path}}}"
+          exclusive_expr='#{&&:#{==:#{session_windows},1},#{&&:#{==:#{window_panes},1},#{==:#{window_linked},0}}}'
+          ownership_expr="#{&&:#{&&:${session_expr},${pane_expr}},#{&&:${process_expr},${server_expr}}}"
+          condition_expr="#{&&:${ownership_expr},${exclusive_expr}}"
+          refusal_expr="#{?${ownership_expr},aoe-probe-non-exclusive,aoe-probe-unproven}"
+          printf 'identity session=%s pane=%s pane_pid=%s server_pid=%s socket=%s\n' \
+            "$session" "$pane" "$pane_pid" "$server_pid" "$socket_path"
+          printf 'topology windows=%s panes=%s linked=%s\n' \
+            "$(tmux -S "$socket" display-message -p -t "$pane" '#{session_windows}')" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" '#{window_panes}')" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" '#{window_linked}')"
+          printf 'session=%s pane=%s process=%s server=%s ownership=%s exclusive=%s condition=%s refusal=%s\n' \
+            "$(tmux -S "$socket" display-message -p -t "$pane" "$session_expr")" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" "$pane_expr")" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" "$process_expr")" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" "$server_expr")" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" "$ownership_expr")" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" "$exclusive_expr")" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" "$condition_expr")" \
+            "$(tmux -S "$socket" display-message -p -t "$pane" "$refusal_expr")"
+          result=$(tmux -S "$socket" if-shell -t "$pane" -F "$condition_expr" \
+            'display-message -p aoe-probe-stopped' \
+            "display-message -p \"${refusal_expr}\"")
+          printf 'if_shell_result=%s\n' "$result"
+          test "$result" = aoe-probe-non-exclusive
