@@ -1,0 +1,51 @@
+name: Isolated S1 final Linux proof 4941
+
+on:
+  push:
+    branches: [ci/5058-final-linux-4941]
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CANDIDATE: e5f284215c33e9240723fe66331f5cddafb3b8c0
+      TREE: 0f0ca1c8db5765af771f862cab3d73f02ea25415
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: e5f284215c33e9240723fe66331f5cddafb3b8c0
+          persist-credentials: false
+      - name: Verify exact candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          tmux -V
+      - name: Validate S1 refusal and restart restoration contracts
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d "${RUNNER_TEMP}/s1-linux.XXXXXXXX")
+          export TMPDIR="$tmp" AOE_TMUX_SOCKET="$tmp/tmux.sock"
+          unset TMUX TMUX_PANE
+          for test_name in \
+            live_pane_guard_classifies_an_atomic_peer_split_as_non_exclusive \
+            local_deferred_release_retries_a_probe_error_until_the_marker_clears \
+            restart_refusal_preserves_authoritative_launch_fields \
+            a_restart_that_fails_before_its_launch_keeps_a_replaced_command_owed \
+            a_restart_that_fails_before_its_launch_keeps_the_prompt_owed \
+            a_failed_restart_of_another_agent_keeps_its_admitted_arguments \
+            a_restart_whose_container_discard_fails_keeps_the_prompt_owed \
+            a_restart_whose_destination_lock_fails_keeps_the_prompt_owed
+          do
+            cargo test --locked --lib -j1 "$test_name" -- --nocapture --test-threads=1
+          done
