@@ -1,0 +1,45 @@
+name: Isolated S1 review proof 4941
+
+on:
+  push:
+    branches: [ci/5058-review-proof-4941]
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE: b35672e1314a5eaf79f2ffbf03a794faf573b493
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: b35672e1314a5eaf79f2ffbf03a794faf573b493
+          persist-credentials: false
+      - name: Validate the exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          tmux -V
+          tmp=$(mktemp -d "${RUNNER_TEMP}/s1-review.XXXXXXXX")
+          export TMPDIR="$tmp" AOE_TMUX_SOCKET="$tmp/tmux.sock"
+          unset TMUX TMUX_PANE
+          for test_name in \
+            session::storage::tests::deferred_release_backoff_is_bounded_and_plain_release_does_not_retry \
+            session::instance::resume::tests::outer_launch_probe_preserves_unknown_runtime \
+            tmux::utils::pane_probe_tests::live_pane_guard_classifies_an_atomic_peer_split_as_non_exclusive \
+            server::api::sessions::tests::restart_refusal_preserves_authoritative_launch_fields
+          do
+            log=$(mktemp)
+            cargo test --locked --lib -j1 "$test_name" -- --exact --nocapture --test-threads=1 | tee "$log"
+            grep -F '1 passed; 0 failed' "$log"
+          done
