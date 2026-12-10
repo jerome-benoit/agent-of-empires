@@ -1,0 +1,51 @@
+name: Isolated S1 atomic split eNzQ25
+
+on:
+  push:
+    branches: [ci/5058-atomic-split-eNzQ25]
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      CANDIDATE: 5c65efe2a11221b582ba17af0aa90a4f8155661c
+      TREE: 55a7b54b26ecd7a1e43a99e5fbd43e9922d9ceff
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - name: Materialize and verify the source-only candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = jerome-benoit/agent-of-empires
+          git init -q .
+          git fetch -q --no-tags --depth=2 "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          test "$(git rev-parse "$GITHUB_SHA^1")" = "$CANDIDATE"
+          test "$(git diff --name-only "$CANDIDATE" "$GITHUB_SHA")" = .github/workflows/isolated-s1-atomic-split-eNzQ25.yml
+          git checkout -q --detach "$CANDIDATE"
+          test "$(git rev-parse HEAD^{tree})" = "$TREE"
+          printf 'Candidate: %s\nTree: %s\n' "$CANDIDATE" "$TREE"
+      - name: Assert the exact green result
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v tmux >/dev/null; then
+            sudo apt-get update -q
+            sudo apt-get install -y --no-install-recommends tmux
+          fi
+          tmux -V
+          rustup toolchain install 1.100.1 --profile minimal
+          tmp=$(mktemp -d "${RUNNER_TEMP}/s1-green.XXXXXXXX")
+          export TMPDIR="$tmp" AOE_TMUX_SOCKET="$tmp/tmux.sock"
+          unset TMUX TMUX_PANE
+          test_name=server::api::sessions::tests::restart_refusal_preserves_authoritative_launch_fields
+          cargo +1.100.1 test --locked --lib -j1 "$test_name" -- --exact --nocapture --test-threads=1
+          printf '%s\n' 'Validated: atomic split reports non_exclusive_pane and restores only the admitted launch fields while preserving concurrent edits.'
