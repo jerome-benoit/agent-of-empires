@@ -253,6 +253,10 @@ pub(crate) enum PaneProbe {
 pub(crate) mod owned_probe_test_support {
     type Callback = Box<dyn FnMut(&mut std::process::Output)>;
     type RemovalCallback = Box<dyn FnOnce(&crate::session::LegacyToolObservation)>;
+    type SharedRemovalCallback = Box<dyn FnOnce(&crate::session::LegacyToolObservation) + Send>;
+    static SHARED_BEFORE_REMOVAL: std::sync::Mutex<
+        Option<(String, String, SharedRemovalCallback)>,
+    > = std::sync::Mutex::new(None);
     thread_local! {
         static OBSERVER: std::cell::RefCell<Option<Callback>> = const { std::cell::RefCell::new(None) };
         static EXPIRE_REMOVAL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -295,8 +299,39 @@ pub(crate) mod owned_probe_test_support {
             });
         }
     }
+    pub(crate) struct SharedBeforeRemoval;
+    impl SharedBeforeRemoval {
+        pub(crate) fn install(
+            socket: String,
+            pane: String,
+            callback: impl FnOnce(&crate::session::LegacyToolObservation) + Send + 'static,
+        ) -> Self {
+            let mut slot = SHARED_BEFORE_REMOVAL.lock().unwrap();
+            assert!(slot.is_none());
+            *slot = Some((socket, pane, Box::new(callback)));
+            Self
+        }
+    }
+    impl Drop for SharedBeforeRemoval {
+        fn drop(&mut self) {
+            SHARED_BEFORE_REMOVAL.lock().unwrap().take();
+        }
+    }
     pub(super) fn before_removal(expected: &crate::session::LegacyToolObservation) {
         let callback = BEFORE_REMOVAL.with(|slot| slot.borrow_mut().take());
+        if let Some(callback) = callback {
+            callback(expected);
+        }
+        let callback = {
+            let mut slot = SHARED_BEFORE_REMOVAL.lock().unwrap();
+            if slot.as_ref().is_some_and(|(socket, pane, _)| {
+                socket == &expected.server.socket && pane == &expected.identity.pane_id
+            }) {
+                slot.take().map(|(_, _, callback)| callback)
+            } else {
+                None
+            }
+        };
         if let Some(callback) = callback {
             callback(expected);
         }
