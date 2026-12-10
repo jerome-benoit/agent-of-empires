@@ -1,0 +1,43 @@
+name: Isolated S1 local release proof 4941
+
+on:
+  push:
+    branches: [ci/5058-local-release-proof-4941]
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE: 08b79fa7d93eed7b797b5bc26d4536443b1fbc6d
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 08b79fa7d93eed7b797b5bc26d4536443b1fbc6d
+          persist-credentials: false
+      - name: Validate the exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          tmux -V
+          tmp=$(mktemp -d "${RUNNER_TEMP}/s1-local-release.XXXXXXXX")
+          export TMPDIR="$tmp" AOE_TMUX_SOCKET="$tmp/tmux.sock"
+          unset TMUX TMUX_PANE
+          for test_name in \
+            session::storage::tests::deferred_release_backoff_is_bounded_and_plain_release_does_not_retry \
+            session::instance::resume::tests::outer_launch_probe_preserves_unknown_runtime
+          do
+            log=$(mktemp)
+            cargo test --locked --lib -j1 "$test_name" -- --exact --nocapture --test-threads=1 | tee "$log"
+            grep -F '1 passed; 0 failed' "$log"
+          done
