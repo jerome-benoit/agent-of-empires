@@ -1216,6 +1216,14 @@ impl<'a> AgentRetirementSlot<'a> {
         mut retirement: AgentRetirement,
         mut previous: Option<String>,
     ) -> anyhow::Result<()> {
+        #[cfg(target_os = "macos")]
+        eprintln!(
+            "RCA retirement root={} pending={} session={} leader={}",
+            retirement.pid,
+            previous.is_some(),
+            retirement.target.session_id,
+            retirement.session_leader,
+        );
         let mut persist = |receipt: &AgentRetirement| {
             let content = serde_json::to_string(receipt)?;
             self.replace(previous.as_deref(), Some(&content))?;

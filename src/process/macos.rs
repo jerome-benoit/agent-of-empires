@@ -2466,25 +2466,101 @@ pub(super) fn terminal_session_identities(
     session: u32,
 ) -> anyhow::Result<Option<Vec<super::PrimeProcessIdentity>>> {
     let daemon_sid = super::process_session_id(std::process::id())?;
+    let injected = if let Ok(mode) = std::env::var("AOE_6619_EXIT_GROUP") {
+        use std::os::unix::process::CommandExt;
+        anyhow::ensure!(daemon_sid.is_some_and(|sid| sid != session));
+        let mut control = Command::new("/bin/cat");
+        control
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null());
+        match mode.as_str() {
+            "same" => {}
+            "outside" => {
+                control.process_group(0);
+            }
+            _ => anyhow::bail!("unknown control group"),
+        }
+        let child = control.spawn()?;
+        let pid = child.id();
+        let actual_sid = super::process_session_id(pid);
+        let actual_group = process_group_id(pid);
+        Some((child, mode, actual_sid, actual_group))
+    } else {
+        None
+    };
+    let census_start = std::time::Instant::now();
     let mut command = Command::new("/bin/ps");
-    command.args(["-A", "-o", "pid=,stat=,pgid="]);
-    let (collector, output) = crate::session::capture::run_with_complete_stdout(
+    command.args(["-A", "-o", "pid=,stat=,pgid=,ppid=,ucomm="]);
+    let capture = crate::session::capture::run_with_complete_stdout(
         command,
         std::time::Duration::from_secs(2),
         "terminal session identities",
         1024 * 1024,
-    )?;
+    );
+    let capture_time = census_start.elapsed();
+    let reaped = if let Some((mut child, mode, sid, group)) = injected {
+        let pid = child.id();
+        drop(child.stdin.take());
+        anyhow::ensure!(child.wait()?.success(), "control failed");
+        anyhow::ensure!(
+            super::process_session_id(pid)?.is_none(),
+            "control still exists"
+        );
+        anyhow::ensure!(sid? == daemon_sid, "control was in the wrong session");
+        Some((pid, mode, group?.context("control had no group")?))
+    } else {
+        None
+    };
+    let (collector, output) = capture?;
+    let text = std::str::from_utf8(&output)?;
+    let row = |pid| {
+        text.lines().find(|line| {
+            line.split_whitespace()
+                .next()
+                .and_then(|field| field.parse::<u32>().ok())
+                == Some(pid)
+        })
+    };
+    let collector_group = row(collector)
+        .and_then(|line| line.split_whitespace().nth(2))
+        .and_then(|field| field.parse::<u32>().ok());
+    if let Some((pid, mode, group)) = reaped {
+        let line = row(pid).context("live control missing from ps")?;
+        let mut fields = line.split_whitespace().skip(1);
+        anyhow::ensure!(!fields
+            .next()
+            .context("missing control state")?
+            .starts_with('Z'));
+        anyhow::ensure!(
+            fields
+                .next()
+                .context("missing control group")?
+                .parse::<u32>()?
+                == group
+        );
+        let collector_group = collector_group.context("collector missing from ps")?;
+        anyhow::ensure!((collector_group == group) == (mode == "same"));
+        eprintln!(
+            "RCA ordered target={session} foreign_sid={daemon_sid:?} collector_group={collector_group} control_group={group} pid={pid} mode={mode} window=after_snapshot_before_first_getsid"
+        );
+    }
     // ps inherits our session and lists itself before the capture reaps it.
     let foreign_collector = daemon_sid
         .is_some_and(|sid| sid != session)
         .then_some(collector);
-    super::terminal_session_census_from_ps(
+    let result = super::terminal_session_census_from_ps(
         &output,
         session,
         foreign_collector,
         super::process_session_id,
         process_start_id,
-    )
+    )?;
+    eprintln!(
+        "RCA census sid={session} collector={collector} collector_group={collector_group:?} capture_us={} total_us={} members={:?}",
+        capture_time.as_micros(), census_start.elapsed().as_micros(),
+        result.as_ref().map(|members| members.iter().map(|member| member.pid).collect::<Vec<_>>())
+    );
+    Ok(result)
 }
 
 pub(super) fn process_group_id(pid: u32) -> anyhow::Result<Option<u32>> {

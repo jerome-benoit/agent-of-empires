@@ -1,0 +1,96 @@
+name: Terminal stop census discrimination 6619
+
+on:
+  push:
+    branches: [ci/6619-terminal-stop-5912-rca]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-census-discrimination:
+    if: github.repository == 'jerome-benoit/agent-of-empires'
+    runs-on: macos-latest
+    timeout-minutes: 85
+    env:
+      HEAD_UNDER_TEST: 5912a576c06fcf6f4c5ff9d304afb7868a2436d0
+      OFFICIAL_TREE: b2deafba50e8fc1962612b03adb5137b2b761ea6
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Verify the exact official parent and trace-only delta
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$GITHUB_SHA^")" = "$HEAD_UNDER_TEST"
+          test "$(git rev-parse "$HEAD_UNDER_TEST^{tree}")" = "$OFFICIAL_TREE"
+          test "$(git diff --name-only "$HEAD_UNDER_TEST" "$GITHUB_SHA")" = "$(printf '%s\n' .github/workflows/terminal-stop-6619-5912-rca.yml src/process/macos.rs src/process/mod.rs src/tmux/mod.rs)"
+          printf 'RCA head=%s official_tree=%s trace_head=%s\n' "$HEAD_UNDER_TEST" "$OFFICIAL_TREE" "$GITHUB_SHA"
+          sw_vers
+          sysctl hw.ncpu hw.memsize
+      - uses: ./.github/actions/rust-toolchain
+      - uses: taiki-e/install-action@v2.90.8
+        with:
+          tool: cargo-nextest
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Install Terminal test tools
+        run: |
+          command -v tmux >/dev/null || brew install tmux
+          command -v jq >/dev/null || brew install jq
+          tmux -V
+          python3 --version
+      - name: Observe the retry in a concurrent nextest cohort without injection
+        run: |
+          set -euo pipefail
+          rc=0
+          cargo nextest run --features e2e-tests --lib --no-fail-fast -E 'test(tmux::) | test(process::) | test(terminal_stop)' || rc=$?
+          printf 'RCA natural_cohort_exit=%s\n' "$rc"
+          test "$rc" = 0 || test "$rc" = 100
+      - name: Compare ordered exits with only the process group changed
+        run: |
+          set -euo pipefail
+          case=tmux::tests::terminal_stop_retry_retires_debt_before_stopping_the_current_agent
+          for mode in same outside; do
+            rc=0
+            AOE_6619_EXIT_GROUP="$mode" cargo nextest run --features e2e-tests --lib --no-capture -E "test(=$case)" > "$RUNNER_TEMP/6619-$mode.log" 2>&1 || rc=$?
+            cat "$RUNNER_TEMP/6619-$mode.log"
+            printf 'RCA controlled mode=%s status=%s\n' "$mode" "$rc"
+            printf '%s\n' "$rc" > "$RUNNER_TEMP/6619-$mode.rc"
+          done
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          temp = Path(os.environ['RUNNER_TEMP'])
+          for mode, expected in [('same', '0'), ('outside', '100')]:
+              assert (temp / f'6619-{mode}.rc').read_text().strip() == expected, mode
+              trace = (temp / f'6619-{mode}.log').read_text()
+              debt = re.search(r'RCA retirement root=(\d+) pending=true .* leader=true', trace)
+              assert debt, 'did not resume the old receipt'
+              root = debt.group(1)
+              after = trace[debt.start():]
+              controls = re.findall(rf'RCA ordered target={root} foreign_sid=Some\((\d+)\) collector_group=(\d+) control_group=(\d+) pid=(\d+) mode={mode} window=after_snapshot_before_first_getsid', after)
+              assert len(controls) >= 2, 'missing controlled census windows'
+              assert all(sid != root and (mine == theirs) == (mode == 'same') for sid, mine, theirs, _ in controls)
+              control_pids = {pid for _, _, _, pid in controls}
+              misses = set(re.findall(rf'RCA first-getsid-esrch sid={root} pid=(\d+)', after))
+              if mode == 'same':
+                  assert not control_pids & misses, 'collector group did not exclude its own control'
+                  assert re.search(rf'RCA settle sid={root} live=false attested=true .* previous_empty=true empty=true', after)
+              else:
+                  assert len(control_pids & misses) >= 2, 'expected bracketed, known foreign ESRCH on repeated passes'
+                  assert re.search(rf'RCA settle sid={root} live=false attested=false .* empty=false .* remaining_ms=0', after)
+                  assert 'Terminal session retirement is unconfirmed; retained ownership evidence' in after
+                  assert not re.search(r'RCA retirement root=\d+ pending=false', after), 'retry reached the replacement'
+              print(f'RCA proven mode={mode} debt_sid={root} controls={len(controls)} controlled_first_misses={len(control_pids & misses)}')
+          PY

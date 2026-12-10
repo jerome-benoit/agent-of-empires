@@ -2524,6 +2524,11 @@ impl CapturedProcessTree {
                 }
             }
         }
+        #[cfg(target_os = "macos")]
+        eprintln!(
+            "RCA anchor sid={sid} pid={:?}",
+            anchor.map(|index| self.receipt.processes[index].pid)
+        );
         #[cfg(target_os = "linux")]
         let identities = platform::terminal_session_identities(sid)?;
         #[cfg(target_os = "macos")]
@@ -2611,6 +2616,11 @@ impl CapturedProcessTree {
                     persist(&self.receipt)?;
                 }
                 let empty = !live && !changed && attested;
+                #[cfg(target_os = "macos")]
+                eprintln!(
+                    "RCA settle sid={sid} live={live} attested={attested} changed={changed} previous_empty={observed_empty} empty={empty} post_grace={session_escalation_due} remaining_ms={}",
+                    deadline.saturating_duration_since(Instant::now()).as_millis()
+                );
                 if empty && (!session_leader || observed_empty) {
                     return Ok(());
                 }
@@ -2721,14 +2731,21 @@ fn terminal_session_census_from_ps(
             Some(sid) if sid == session => {}
             Some(_) => continue,
             None => {
+                #[cfg(target_os = "macos")]
+                eprintln!("RCA first-getsid-esrch sid={session} pid={pid} group={pgid} collector_group={foreign_group:?} row={line:?}");
                 unclassified_exit = true;
                 continue;
             }
         }
         let Some(birth) = start_id(pid)? else {
+            #[cfg(target_os = "macos")]
+            eprintln!("RCA member-birth-missing sid={session} pid={pid} group={pgid} row={line:?}");
             return Ok(None);
         };
-        if session_id(pid)? != Some(session) || start_id(pid)?.as_ref() != Some(&birth) {
+        let rechecked = session_id(pid)?;
+        if rechecked != Some(session) || start_id(pid)?.as_ref() != Some(&birth) {
+            #[cfg(target_os = "macos")]
+            eprintln!("RCA member-recheck-failed sid={session} pid={pid} second_sid={rechecked:?} group={pgid} row={line:?}");
             return Ok(None);
         }
         identities.push(PrimeProcessIdentity {
