@@ -2611,6 +2611,7 @@ impl CapturedProcessTree {
                     persist(&self.receipt)?;
                 }
                 let empty = !live && !changed && attested;
+                eprintln!("RCA settle sid={sid} live={live} attested={attested} changed={changed} previous_empty={observed_empty} remaining_ms={}", deadline.saturating_duration_since(Instant::now()).as_millis());
                 if empty && (!session_leader || observed_empty) {
                     return Ok(());
                 }
@@ -2709,14 +2710,18 @@ fn terminal_session_census_from_ps(
             Some(sid) if sid == session => {}
             Some(_) => continue,
             None => {
+                eprintln!("RCA first-getsid-esrch sid={session} pid={pid} row={line:?}");
                 unclassified_exit = true;
                 continue;
             }
         }
         let Some(birth) = start_id(pid)? else {
+            eprintln!("RCA birth-missing sid={session} pid={pid} row={line:?}");
             return Ok(None);
         };
-        if session_id(pid)? != Some(session) || start_id(pid)?.as_ref() != Some(&birth) {
+        let rechecked = session_id(pid)?;
+        if rechecked != Some(session) || start_id(pid)?.as_ref() != Some(&birth) {
+            eprintln!("RCA recheck-missing-or-changed sid={session} pid={pid} second_sid={rechecked:?} row={line:?}");
             return Ok(None);
         }
         identities.push(PrimeProcessIdentity {

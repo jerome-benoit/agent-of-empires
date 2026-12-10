@@ -1,0 +1,127 @@
+name: Terminal stop residual census 6619
+
+on:
+  push:
+    branches: [ci/6619-terminal-stop-residual-f67f8c6]
+
+permissions:
+  contents: read
+
+jobs:
+  macos-census-diagnostic:
+    if: github.repository == 'jerome-benoit/agent-of-empires'
+    runs-on: macos-latest
+    timeout-minutes: 85
+    env:
+      HEAD_UNDER_TEST: f67f8c6988ee5fd302f168e339b619a0f3924c6a
+      BASE: a69e27856fe4575b0c1a9dc0eb93f810f45d2c42
+      OFFICIAL_TREE: d2feb010c6fd16d277691814063da958b109126a
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Materialize the official tree plus observation hooks
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$GITHUB_SHA^")" = "$HEAD_UNDER_TEST"
+          git fetch --no-tags https://github.com/agent-of-empires/agent-of-empires.git "$BASE"
+          test "$(git merge-tree --write-tree "$BASE" "$HEAD_UNDER_TEST")" = "$OFFICIAL_TREE"
+          tree=$(git merge-tree --write-tree "$BASE" "$GITHUB_SHA")
+          test "$(git diff --name-only "$OFFICIAL_TREE" "$tree")" = "$(printf '%s\n' .github/workflows/terminal-stop-6619-residual-diagnostics.yml src/process/macos.rs src/process/mod.rs src/tmux/mod.rs)"
+          git read-tree --reset -u "$tree"
+          printf 'RCA head=%s base=%s official_tree=%s trace_tree=%s\n' "$HEAD_UNDER_TEST" "$BASE" "$OFFICIAL_TREE" "$tree"
+          sw_vers
+          sysctl hw.ncpu hw.memsize
+      - uses: ./.github/actions/rust-toolchain
+      - name: Install Terminal test tools
+        run: |
+          command -v tmux >/dev/null || brew install tmux
+          command -v jq >/dev/null || brew install jq
+          tmux -V
+      - name: Compare ordinary, concurrent and ordered foreign exit
+        run: |
+          set -euo pipefail
+          unset TMUX TMUX_PANE AOE_DAEMON_URL AOE_DAEMON_TOKEN AOE_RUNTIME_STATE_DIR DOCKER_HOST DOCKER_CONTEXT
+          temp=$(mktemp -d /tmp/rca61.XXXXXX)
+          trap 'rm -rf -- "$temp"' EXIT
+          export TMPDIR="$temp"
+          binary=$(cargo test --locked --features e2e-tests --lib --no-run --message-format=json-render-diagnostics \
+            | jq -r 'select(.reason=="compiler-artifact" and .target.name=="agent_of_empires" and .profile.test==true and .executable!=null)|.executable')
+          test -x "$binary"
+          export RCA_BINARY="$binary"
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import threading
+
+          case = 'tmux::tests::terminal_stop_retry_retires_debt_before_stopping_the_current_agent'
+          command = [os.environ['RCA_BINARY'], case, '--exact', '--test-threads=1', '--nocapture']
+          stop = threading.Event()
+          ready = threading.Barrier(4, timeout=10)
+          spawned = set()
+          origins = {}
+          lock = threading.Lock()
+          sid = os.getsid(0)
+
+          def worker():
+              first = True
+              while not stop.is_set():
+                  child = subprocess.Popen(['/bin/sleep', '0.025'])
+                  with lock:
+                      spawned.add(child.pid)
+                      try:
+                          origins[child.pid] = os.getsid(child.pid)
+                      except ProcessLookupError:
+                          pass
+                  if first:
+                      first = False
+                      ready.wait()
+                  child.wait()
+
+          def run_case(label, inject=False, churn=False):
+              print(f'RCA mode={label}', flush=True)
+              env = dict(os.environ, AOE_TMUX_SOCKET=os.path.join(os.environ['TMPDIR'], f'{label}.sock'))
+              if inject:
+                  env['AOE_RCA_REAP_FOREIGN'] = '1'
+              workers = [threading.Thread(target=worker) for _ in range(3)] if churn else []
+              for thread in workers:
+                  thread.start()
+              try:
+                  if workers:
+                      ready.wait()
+                  result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=35)
+              finally:
+                  if workers:
+                      stop.set()
+                  for thread in workers:
+                      thread.join(timeout=5)
+                  subprocess.run(['tmux', '-S', env['AOE_TMUX_SOCKET'], 'kill-server'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+              print(result.stdout, end='', flush=True)
+              print(f'RCA mode={label} exit={result.returncode}', flush=True)
+              if churn:
+                  gone = {int(pid) for pid in re.findall(r'RCA first-getsid-esrch sid=\d+ pid=(\d+)', result.stdout)}
+                  known = sorted(gone.intersection(spawned))
+                  print(f'RCA loaded foreign_sid={sid} launches={len(spawned)} blocker_pids={[(pid, origins.get(pid)) for pid in known]}', flush=True)
+              return result
+
+          run_case('ordinary')
+          run_case('concurrent', churn=True)
+          controlled = run_case('ordered', inject=True)
+          assert controlled.returncode != 0, 'ordered foreign exits must reproduce the existing failure'
+          pending = re.search(r'RCA retirement root=(\d+) pending=true', controlled.stdout)
+          assert pending, 'the retry must reach durable retirement debt'
+          root = pending.group(1)
+          foreign = set(re.findall(rf'RCA injected target={root} collector=\d+ foreign_sid=Some\(\d+\) reaped=(\d+)', controlled.stdout))
+          misses = set(re.findall(rf'RCA first-getsid-esrch sid={root} pid=(\d+)', controlled.stdout))
+          assert len(foreign.intersection(misses)) >= 2, 'at least two known foreign exits must block the debt census'
+          assert f'RCA settle sid={root} live=false attested=false' in controlled.stdout
+          assert 'Terminal session retirement is unconfirmed; retained ownership evidence' in controlled.stdout
+          PY

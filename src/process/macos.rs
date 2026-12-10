@@ -2466,25 +2466,71 @@ pub(super) fn terminal_session_identities(
     session: u32,
 ) -> anyhow::Result<Option<Vec<super::PrimeProcessIdentity>>> {
     let daemon_sid = super::process_session_id(std::process::id())?;
+    let injected = if std::env::var_os("AOE_RCA_REAP_FOREIGN").is_some() {
+        anyhow::ensure!(
+            daemon_sid.is_some_and(|sid| sid != session),
+            "foreign control shares target SID"
+        );
+        let child = Command::new("/bin/cat")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()?;
+        anyhow::ensure!(
+            super::process_session_id(child.id())? == daemon_sid,
+            "unexpected control membership"
+        );
+        Some(child)
+    } else {
+        None
+    };
     let mut command = Command::new("/bin/ps");
-    command.args(["-A", "-o", "pid=,stat="]);
-    let (collector, output) = crate::session::capture::run_with_complete_stdout(
+    command.args(["-A", "-o", "pid=,stat=,ppid=,pgid=,ucomm="]);
+    let snapshot = crate::session::capture::run_with_complete_stdout(
         command,
         std::time::Duration::from_secs(2),
         "terminal session identities",
         1024 * 1024,
-    )?;
+    );
+    let injected_pid = if let Some(mut child) = injected {
+        let pid = child.id();
+        drop(child.stdin.take());
+        anyhow::ensure!(child.wait()?.success(), "foreign control could not exit");
+        anyhow::ensure!(
+            super::process_session_id(pid)?.is_none(),
+            "foreign control not reaped"
+        );
+        Some(pid)
+    } else {
+        None
+    };
+    let (collector, output) = snapshot?;
+    if let Some(pid) = injected_pid {
+        let row = std::str::from_utf8(&output)?
+            .lines()
+            .find(|row| row.split_whitespace().next().and_then(|s| s.parse().ok()) == Some(pid))
+            .context("foreign control missing in snapshot")?;
+        anyhow::ensure!(
+            !row.split_whitespace().nth(1).unwrap().starts_with('Z'),
+            "foreign control was not live at snapshot"
+        );
+        eprintln!("RCA injected target={session} collector={collector} foreign_sid={daemon_sid:?} reaped={pid} row={row:?}");
+    }
     // ps inherits our session and lists itself before the capture reaps it.
     let foreign_collector = daemon_sid
         .is_some_and(|sid| sid != session)
         .then_some(collector);
-    super::terminal_session_census_from_ps(
+    let result = super::terminal_session_census_from_ps(
         &output,
         session,
         foreign_collector,
         super::process_session_id,
         process_start_id,
-    )
+    )?;
+    eprintln!(
+        "RCA census sid={session} collector={collector} excluded={foreign_collector:?} members={:?}",
+        result.as_ref().map(|members| members.iter().map(|p| p.pid).collect::<Vec<_>>())
+    );
+    Ok(result)
 }
 
 pub(super) fn process_group_id(pid: u32) -> anyhow::Result<Option<u32>> {

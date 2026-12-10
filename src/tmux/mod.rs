@@ -1216,6 +1216,11 @@ impl<'a> AgentRetirementSlot<'a> {
         mut retirement: AgentRetirement,
         mut previous: Option<String>,
     ) -> anyhow::Result<()> {
+        eprintln!(
+            "RCA retirement root={} pending={}",
+            retirement.pid,
+            previous.is_some()
+        );
         let mut persist = |receipt: &AgentRetirement| {
             let content = serde_json::to_string(receipt)?;
             self.replace(previous.as_deref(), Some(&content))?;
