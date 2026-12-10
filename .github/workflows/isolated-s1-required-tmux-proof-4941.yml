@@ -1,0 +1,65 @@
+name: Isolated S1 required tmux proof 4941
+
+on:
+  push:
+    branches: [ci/5058-required-tmux-proof-4941]
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE: 9440f673257d550cafd682319f8bc012cac0c9bd
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 9440f673257d550cafd682319f8bc012cac0c9bd
+          persist-credentials: false
+      - name: Prove all nine tests enforce the CI prerequisite
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          tmux -V
+          d=$(mktemp -d /tmp/aoe-s1.XXXXXXXX)
+          mkdir "$d/empty-path"
+          export AOE_TMUX_SOCKET="$d/socket"
+          unset TMUX TMUX_PANE
+          cargo test --locked --lib -j1 --no-run --message-format=json > "$d/build.json" || {
+            jq -r 'select(.reason=="compiler-message")|.message.rendered' "$d/build.json"
+            exit 1
+          }
+          runner=$(jq -er 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' "$d/build.json")
+          test -x "$runner"
+          tests=(
+            session::instance::resume::tests::outer_launch_probe_preserves_unknown_runtime
+            session::instance::resume::tests::owned_dead_pane_without_durable_launch_owner_is_preserved
+            session::instance::resume::tests::shared_dead_probe_preserves_peers_and_only_justified_failure_markers
+            session::instance::resume::tests::omp_pin_confirmation_during_grace_keeps_only_the_captured_launch_owner
+            session::instance::lifecycle::tests::managed_refusal_retains_cleanup_diagnostics_without_public_reflection
+            session::instance::lifecycle::tests::a_rolled_back_launch_releases_its_scope_under_the_reservation
+            session::instance::ready::tests::cached_presence_never_makes_an_unknown_probe_ready
+            tmux::utils::pane_probe_tests::socket_delimiters_preserve_created_owned_and_absent_pane_identity
+            tmux::utils::pane_probe_tests::dead_pane_cleanup_never_kills_a_peer_pane
+          )
+          for test_name in "${tests[@]}"; do
+            if PATH="$d/empty-path" "$runner" --exact --nocapture --test-threads=1 "$test_name" > "$d/missing.log" 2>&1; then
+              cat "$d/missing.log"
+              echo "Missing tmux was silently accepted: $test_name"
+              exit 1
+            fi
+            grep -F 'tmux not available' "$d/missing.log"
+            grep -F '1 failed' "$d/missing.log"
+            echo "Required tmux enforced: $test_name"
+            "$runner" --exact --nocapture --test-threads=1 "$test_name" | tee "$d/real.log"
+            grep -F '1 passed; 0 failed' "$d/real.log"
+          done
