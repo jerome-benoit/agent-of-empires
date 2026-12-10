@@ -865,7 +865,7 @@ pub(crate) fn remove_owned_pane(
     let target = crate::tmux::Session::tmux_command_string_literal(&identity.session_id);
     let effect = format!("kill-session -t {target} ; display-message -p aoe-probe-stopped");
     let refusal = format!("#{{?{ownership},aoe-probe-non-exclusive,aoe-probe-unproven}}");
-    let refusal = crate::tmux::Session::tmux_command_string_literal(&refusal);
+    let refusal = crate::tmux::Session::tmux_command_format_string(&refusal);
     let refusal = format!("display-message -p {refusal}");
     let mut command = crate::tmux::tmux_query_command_for_socket(&expected.server.socket);
     command.args([
