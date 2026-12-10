@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   probe:
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 15
     steps:
       - name: Reproduce atomic refusal formatting
