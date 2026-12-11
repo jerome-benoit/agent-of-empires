@@ -1,0 +1,39 @@
+name: Isolated S1 deferred rollback red 4941
+on:
+  push:
+    branches: [ci/5058-rollback-red-4941]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CANDIDATE: dfbc203c24471c6f645e3bf494408cb0e118dfa8
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: dfbc203c24471c6f645e3bf494408cb0e118dfa8
+          persist-credentials: false
+      - name: Require the admitted tool to survive incorrectly on the unfixed build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          d=$(mktemp -d /tmp/aoe-s1.XXXXXXXX)
+          export AOE_TMUX_SOCKET="$d/socket"
+          unset TMUX TMUX_PANE
+          if cargo test --locked --lib -j2 restart_refusal_preserves_authoritative_launch_fields -- --nocapture --test-threads=1 > "$d/result" 2>&1; then
+            cat "$d/result"
+            exit 1
+          fi
+          tail -70 "$d/result"
+          grep -F 'assertion `left == right` failed: deferred_split_with_edit' "$d/result"
+          grep -F 'left: "codex"' "$d/result"
+          grep -F 'right: "claude"' "$d/result"
