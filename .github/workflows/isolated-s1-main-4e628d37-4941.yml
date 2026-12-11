@@ -1,0 +1,56 @@
+name: Isolated S1 main reconciliation 4e628d37
+on:
+  push:
+    branches: [ci/5058-main-4e628d37-4941]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE: 4ebe9465e3ca457c08d89751f9f65ee47fce68ea
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 4ebe9465e3ca457c08d89751f9f65ee47fce68ea
+          persist-credentials: false
+      - name: Validate S1 and main contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          tmux -V
+          d=$(mktemp -d /tmp/aoe-s1.XXXXXXXX)
+          export AOE_TMUX_SOCKET="$d/socket"
+          unset TMUX TMUX_PANE
+          for test_name in \
+            persisted_shapes_match_the_snapshot \
+            renames_the_setting_in_the_session_section \
+            identity_hooks_remain_when_agent_hooks_are_disabled \
+            unproven_terminal_birth_ \
+            indeterminate_terminal_creation_is_finalized_and_idempotent \
+            indeterminate_creation_write_failure_cannot_be_hidden_by_a_healthy_reload \
+            deferred_creation_probe_does_not_block_writes_or_settle_a_new_reservation \
+            prime_cleanup_failure_still_tears_down_the_pane_and_retains_ownership \
+            missing_pane_with_positive_cache_requires_a_real_launch \
+            public_ensure_refuses_unknown_observation_after_a_real_launch \
+            stale_shared_hook_status_cannot_authorize_a_new_execution_boot_shell \
+            refused_revival_restores_capture_before_the_next_native_publication \
+            ensure_rechecks_a_corpse_that_appears_after_the_initial_missing_probe \
+            direct_start_without_a_birth_receipt_does_not_publish_the_prepared_conversation \
+            conversion_reports_unconfirmed_restart_without_losing_its_runtime \
+            revival_retains_replacement_between_dead_observation_and_capture_return \
+            direct_start_refusal_releases_only_its_launch_and_allows_immediate_retry \
+            live_pane_guard_classifies_an_atomic_peer_split_as_non_exclusive \
+            restart_refusal_preserves_authoritative_launch_fields
+          do
+            cargo test --locked --lib -j1 "$test_name" -- --nocapture --test-threads=1 | tee "$d/result"
+            grep -E 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$d/result"
+          done
