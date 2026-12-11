@@ -1,0 +1,38 @@
+name: Isolated S1 fork publication proof 4941
+
+on:
+  push:
+    branches: [ci/5058-fork-publication-proof-4941]
+
+permissions:
+  contents: read
+
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE: 6e3ffc67e5d1743f27d624c0ef201ef53f351e61
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 6e3ffc67e5d1743f27d624c0ef201ef53f351e61
+          persist-credentials: false
+      - name: Validate the two fork publication outcomes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          for test_name in \
+            session::instance::sid_persist::tests::fork_publication_advances_finalization_without_overwriting_peer_changes \
+            session::instance::sid_persist::tests::minting_fork_keeps_intent_until_the_child_is_captured
+          do
+            log=$(mktemp)
+            cargo test --locked --lib -j1 "$test_name" -- --exact --nocapture --test-threads=1 | tee "$log"
+            grep -F '1 passed; 0 failed' "$log"
+          done
