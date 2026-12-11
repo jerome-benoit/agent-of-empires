@@ -1,0 +1,41 @@
+name: Isolated S1 deferred rollback green 4941
+on:
+  push:
+    branches: [ci/5058-rollback-green-4941]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CANDIDATE: 53d1489b37b5de7d335cddc57ec58deffba21477
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 53d1489b37b5de7d335cddc57ec58deffba21477
+          persist-credentials: false
+      - name: Validate rollback and ownership on the exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE"
+          d=$(mktemp -d /tmp/aoe-s1.XXXXXXXX)
+          export AOE_TMUX_SOCKET="$d/socket"
+          unset TMUX TMUX_PANE
+          for test_name in \
+            restart_refusal_preserves_authoritative_launch_fields \
+            deferred_creation_probe_does_not_block_writes_or_settle_a_new_reservation \
+            indeterminate_creation_write_failure_cannot_be_hidden_by_a_healthy_reload \
+            outer_launch_probe_preserves_unknown_runtime \
+            live_pane_guard_classifies_an_atomic_peer_split_as_non_exclusive
+          do
+            cargo test --locked --lib -j2 "$test_name" -- --nocapture --test-threads=1 | tee "$d/result"
+            grep -F '1 passed; 0 failed' "$d/result"
+          done
