@@ -1,0 +1,48 @@
+name: Terminal stop upgrade hint proof
+
+on:
+  push:
+    branches: [ci/6619-terminal-stop-upgrade-hint]
+
+permissions:
+  contents: read
+
+jobs:
+  cli-terminal-stop:
+    if: github.repository == 'jerome-benoit/agent-of-empires'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CANDIDATE: f0214d370b78032065231a659e41431375ead60e
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check out the exact candidate
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse "$GITHUB_SHA^")" = "$CANDIDATE"
+          git switch --detach "$CANDIDATE"
+          git rev-parse HEAD
+      - uses: ./.github/actions/rust-toolchain
+      - name: Install tmux
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux
+          tmux -V
+      - name: Check Terminal stop against old and current Daemons
+        run: |
+          set -euo pipefail
+          tests=(cargo test --locked --features e2e-tests --test e2e)
+          filter=cli::cli_terminal_stop_
+          "${tests[@]}" -- "$filter" --list | grep -Fx '2 tests, 0 benchmarks'
+          "${tests[@]}" -- "$filter" --test-threads=1
+      - name: Check affected library fixtures
+        run: |
+          cargo test --locked --features e2e-tests --lib native_admission_preserves_degraded_reads_without_relaxing_identity
+          cargo test --locked --features e2e-tests --lib passphrase_session::tests::
