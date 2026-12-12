@@ -1,0 +1,35 @@
+name: Isolated S1 CLI retry proof 4941
+on:
+  push:
+    branches: [ci/5058-cli-retry-7e2bc4c]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 7e2bc4c0cc44dfc5bb205e1ce726f49ea98a8b63
+          persist-credentials: false
+      - name: Check CLI output and durable recovery on the exact candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 7e2bc4c0cc44dfc5bb205e1ce726f49ea98a8b63
+          tmux -V
+          for case in local_restart_settles_transient_probe_failure_before_exit migrated_unknown_restart_resumes_the_stored_conversation; do
+            log=$(mktemp)
+            cargo test --locked --features e2e-tests --test e2e -j2 "resume_fallback::$case" -- --exact --nocapture --test-threads=1 | tee "$log"
+            grep -F '1 passed; 0 failed' "$log"
+          done
+          log=$(mktemp)
+          cargo test --locked --features e2e-tests --lib -j2 deferred_release_backoff_is_bounded_and_plain_release_does_not_retry -- --test-threads=1 | tee "$log"
+          grep -F '1 passed; 0 failed' "$log"
