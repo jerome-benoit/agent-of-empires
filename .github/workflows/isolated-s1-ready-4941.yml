@@ -1,0 +1,52 @@
+name: Isolated S1 integration proof 4941
+on:
+  push:
+    branches: [ci/5058-ready-26284e3]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AOE_REQUIRE_TOOLS: '1'
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 26284e3ecf27a960a7624a5b08ec774709918652
+          persist-credentials: false
+      - name: Verify the exact candidate and its integration contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 26284e3ecf27a960a7624a5b08ec774709918652
+          tmux -V
+          check() {
+            local target=$1 filter=$2 log
+            shift 2
+            log=$(mktemp)
+            if [[ "$target" == e2e ]]; then
+              cargo test --locked --features e2e-tests --test e2e -j2 "$filter" -- "$@" --test-threads=1 2>&1 | tee "$log"
+            else
+              cargo test --locked --features e2e-tests --lib -j2 "$filter" -- "$@" --test-threads=1 2>&1 | tee "$log"
+            fi
+            grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored' "$log"
+          }
+          check e2e resume_fallback::local_restart_settles_transient_probe_failure_before_exit --exact
+          check e2e resume_fallback::migrated_unknown_restart_resumes_the_stored_conversation --exact
+          check e2e cli::cli_terminal_stop_never_falls_back_and_uses_the_selected_profile --exact
+          check e2e acp_boot_checkpoints::a_second_boot_seeds_from_checkpoints_without_replaying_logs --exact
+          for case in \
+            persisted_shapes_match_the_snapshot \
+            restart_refusal_preserves_authoritative_launch_fields \
+            terminal_stop_fences_the_target_and_keeps_the_existing_noop \
+            a_superseded_launch_leaves_a_newer_restarts_arguments \
+            replaced_launch_tests \
+            deferred_release_backoff_is_bounded_and_plain_release_does_not_retry \
+            session_sender_is_recorded_on_immediate_and_drained_prompts; do
+            check lib "$case"
+          done
