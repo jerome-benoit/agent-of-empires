@@ -146,6 +146,9 @@ pub struct RuntimeInfo {
     /// Supports profile-fenced worktree name edits with a committed outcome.
     #[serde(default)]
     pub cli_set_worktree_name: bool,
+    /// Supports the epoch- and profile-fenced Terminal stop route.
+    #[serde(default)]
+    pub cli_terminal_stop: bool,
     pub epoch: String,
     pub namespace: String,
     pub tmux_socket: Option<String>,
