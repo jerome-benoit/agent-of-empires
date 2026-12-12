@@ -126,7 +126,8 @@ When a launch requests resume, AoE preserves an unknown stored ID and attempts i
 
 `launch_indeterminate` means AoE could not confirm that the agent is ready. This can happen when tmux cannot confirm which pane belongs to the launch or the pane still shows a shell at the readiness deadline. AoE preserves the existing runtime and conversation and does not send input or start fresh. Inspect the pane and restore tmux access before retrying. An explicit Stop remains available for an owned session.
 
-A local Restart retries deferred finalization before returning. It still reports
+When local Restart needs to retry finalization, it prints `Restart finalization is pending. Retrying…`
+once on stderr and can spend about a minute waiting between attempts. It still reports
 an indeterminate launch and does not send input. If verification keeps failing,
 inspect the existing pane.
 To replace its execution, use an explicit Restart, or Stop and then Start.

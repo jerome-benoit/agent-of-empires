@@ -1454,15 +1454,17 @@ async fn restart_session(profile: &str, args: SessionIdArgs) -> Result<()> {
     let mut working = inst.clone();
     working.source_profile = profile.to_string();
 
-    let outcome = working.restart_with_retry_notice(
+    let resume_result = match working.restart_with_retry_notice(
         crate::terminal::get_size(),
         false,
         crate::session::ResumeAttemptPolicy::HonorAutoResumeSetting,
         || eprintln!("Restart finalization is pending. Retrying…"),
-    )?;
-    if let StartOutcome::Indeterminate { cause } = outcome {
-        bail!("{}", cause.message());
-    }
+    )? {
+        StartOutcome::Indeterminate { cause } => bail!("{}", cause.message()),
+        StartOutcome::ResumeFailed { sid } => Err(sid),
+        StartOutcome::FreshAfterFailedResume { sid } => Ok(Some(sid)),
+        StartOutcome::Resumed | StartOutcome::Fresh => Ok(None),
+    };
     let title = working.title.clone();
     let session_id = working.id.clone();
 
@@ -1497,20 +1499,13 @@ async fn restart_session(profile: &str, args: SessionIdArgs) -> Result<()> {
         );
     }
 
-    match outcome {
-        StartOutcome::ResumeFailed { sid } => {
-            bail!("Resume failed for sid {sid}; preserved for explicit retry");
-        }
-        StartOutcome::Indeterminate { cause } => bail!("{}", cause.message()),
-        StartOutcome::FreshAfterFailedResume { sid } => {
-            println!(
-                "Restarted session: {} (started fresh after a prior resume failed for sid {}; the old conversation remains in the agent's history)",
-                title, sid
-            );
-        }
-        StartOutcome::Resumed | StartOutcome::Fresh => {
-            println!("✓ Restarted session: {}", title);
-        }
+    match resume_result {
+        Err(sid) => bail!("Resume failed for sid {sid}; preserved for explicit retry"),
+        Ok(Some(sid)) => println!(
+            "Restarted session: {} (started fresh after a prior resume failed for sid {}; the old conversation remains in the agent's history)",
+            title, sid
+        ),
+        Ok(None) => println!("✓ Restarted session: {}", title),
     }
     Ok(())
 }
