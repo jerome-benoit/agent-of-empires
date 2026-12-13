@@ -1,0 +1,30 @@
+name: Isolated S1 status integration proof 4941
+on:
+  push:
+    branches: [ci/5058-status-1d2061d]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 1d2061da6a9ccb5a9c544b13d6726963d3971dd3
+          persist-credentials: false
+      - name: Check status adoption, guarded restart and deferred settlement
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 1d2061da6a9ccb5a9c544b13d6726963d3971dd3
+          for case in only_a_status_commit_writes_the_stored_status_over_the_live_row deferred_indeterminate_release runtime_adoption_retains_pi_capture_after_probe_path_changes restart_refusal_preserves_authoritative_launch_fields persisted_shapes_match_the_snapshot yaml::tests; do
+            log=$(mktemp)
+            cargo test --locked --lib -j2 "$case" -- --test-threads=1 2>&1 | tee "$log"
+            grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored' "$log"
+          done
