@@ -1,0 +1,61 @@
+name: Isolated 5058 web build comparison
+on:
+  push:
+    branches: [ci/5058-web-build-416c749]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 92
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Record shared environment
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          mkdir -p "$RUNNER_TEMP/5058-traces"
+          {
+            date -u; uname -a; node --version; npm --version; rustc +1.100.1 -Vv
+            cargo +1.100.1 -V; nproc; free -h; df -h .
+          } | tee "$RUNNER_TEMP/5058-traces/environment.txt"
+      - name: Compile both exact revisions with cold independent caches
+        shell: bash
+        run: |
+          set -euo pipefail
+          traces="$RUNNER_TEMP/5058-traces"
+          for sha in 5dab87064bd4d2a665505a9d6b4c5f8f17e2ef7a 416c74969304358bb31e0376ced6667e506c76f1; do
+            git cat-file -e "$sha^{commit}" || git fetch --no-tags --depth=1 origin "$sha"
+            dir=$(mktemp -d "$RUNNER_TEMP/5058-leg.XXXXXX")
+            git worktree add --detach "$dir/src" "$sha"
+            (
+              cd "$dir/src"
+              test "$(git rev-parse HEAD)" = "$sha"
+              export CARGO_HOME="$dir/cargo" CARGO_TARGET_DIR="$dir/target" npm_config_cache="$dir/npm"
+              date -u; df -h .
+              set +e
+              timeout --kill-after=15s 40m cargo +1.100.1 test --locked --features web,e2e-tests --test e2e --test integration --lib --no-run -vv 2>&1 | awk '{ print strftime("%Y-%m-%dT%H:%M:%SZ", systime(), 1), $0; fflush() }' > "$traces/$sha.log"
+              rc=${PIPESTATUS[0]}
+              printf '%s %s\n' "$sha" "$rc" | tee "$traces/$sha.exit"
+              tail -30 "$traces/$sha.log"
+              date -u; df -h .
+            )
+            git worktree remove --force "$dir/src"
+            rm -rf -- "$dir"
+          done
+          awk '$2 != 0 { bad=1 } END { exit bad }' "$traces"/*.exit
+      - name: Preserve build traces including timeout data
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: web-build-comparison
+          path: ${{ runner.temp }}/5058-traces
