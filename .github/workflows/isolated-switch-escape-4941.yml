@@ -1,0 +1,45 @@
+name: Isolated SwitchViewDialog regression proof
+on:
+  push:
+    branches: [ci/5058-switch-escape-416c749]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 416c74969304358bb31e0376ced6667e506c76f1
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Confirm exact candidate and targeted test before mutation
+        run: |
+          test "$(git rev-parse HEAD)" = 416c74969304358bb31e0376ced6667e506c76f1
+          npm ci --no-audit --no-fund
+          npm run test:unit -- src/components/__tests__/SwitchViewDialog.test.tsx -t 'ignores Escape and overlay clicks while the switch is pending, not after it fails'
+      - name: Require only the expected assertion to fail under the effect mutation
+        shell: bash
+        run: |
+          set -euo pipefail
+          hooks=src/components/dialogHooks.ts
+          trap 'git restore -- "$hooks"' EXIT
+          test "$(grep -Fc '  useLayoutEffect(() => {' "$hooks")" = 1
+          sed -i 's/^  useLayoutEffect(() => {/  useEffect(() => {/' "$hooks"
+          log=$(mktemp)
+          rc=0
+          npm run test:unit -- src/components/__tests__/SwitchViewDialog.test.tsx -t 'ignores Escape and overlay clicks while the switch is pending, not after it fails' >"$log" 2>&1 || rc=$?
+          cat "$log"
+          test "$rc" = 1
+          grep -F 'to be called 1 times, but got 0 times' "$log"
+      - name: Verify unchanged production code and the restored test file
+        run: |
+          git diff --exit-code
+          npm run test:unit -- src/components/__tests__/SwitchViewDialog.test.tsx
+          npx --no-install oxfmt --check src/components/__tests__/SwitchViewDialog.test.tsx
