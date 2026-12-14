@@ -1,0 +1,40 @@
+name: Isolated S1 native merge proof 4941
+on:
+  push:
+    branches: [ci/5058-native-sync-5dab870]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 5dab87064bd4d2a665505a9d6b4c5f8f17e2ef7a
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Check SwitchViewDialog failure and Escape behavior
+        working-directory: web
+        run: |
+          npm ci
+          npm run test:unit -- src/components/__tests__/SwitchViewDialog.test.tsx
+          npx --no-install oxfmt --check src/components/__tests__/SwitchViewDialog.test.tsx
+      - name: Check exact Rust candidate and neighboring ownership contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 5dab87064bd4d2a665505a9d6b4c5f8f17e2ef7a
+          tmux -V
+          for case in an_owed_switch_the_command_selector_refuses_ends_and_a_restart_launches a_switch_does_not_adopt_a_live_pane_without_a_receipt unproven_terminal_birth a_superseded_handoff_ends_and_preserves_newer_lifecycle_ownership restart_refusal_preserves_authoritative_launch_fields deferred_indeterminate_release only_a_status_commit_writes_the_stored_status_over_the_live_row persisted_shapes_match_the_snapshot; do
+            log=$(mktemp)
+            cargo test --locked --lib -j2 "$case" -- --test-threads=1 2>&1 | tee "$log"
+            grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored' "$log"
+          done
