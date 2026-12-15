@@ -1,0 +1,69 @@
+name: Isolated 5058 file-watch cohort trace
+on:
+  push:
+    branches: [ci/5058-filewatch-cohort-416c749]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      AOE_REQUIRE_TOOLS: '1'
+      AOE_REQUIRE_LOCAL_NETWORK_TESTS: '1'
+      RUST_BACKTRACE: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Install shared diagnostic tools
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          sudo apt-get update && sudo apt-get install -y tmux jq python3 strace
+          mkdir -p "$RUNNER_TEMP/5058-cohort"
+          { date -u; uname -a; tmux -V; strace -V; node --version; } > "$RUNNER_TEMP/5058-cohort/environment.txt"
+      - name: Trace the two overlapping watcher fixtures on each revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          traces="$RUNNER_TEMP/5058-cohort"
+          for sha in 6e31c266ec35bed3bfb8fff7f624613306be3cdb 416c74969304358bb31e0376ced6667e506c76f1; do
+            git cat-file -e "$sha^{commit}" || git fetch --no-tags --depth=1 origin "$sha"
+            dir=$(mktemp -d "$RUNNER_TEMP/5058-cohort-leg.XXXXXX")
+            git worktree add --detach "$dir/src" "$sha"
+            (
+              cd "$dir/src"
+              test "$(git rev-parse HEAD)" = "$sha"
+              export CARGO_TARGET_DIR="$dir/target"
+              rc=0
+              timeout --kill-after=10s 16m cargo +1.100.1 test --locked --features web,e2e-tests --test e2e --no-run --message-format=json >"$dir/build.jsonl" 2>"$traces/$sha.build.log" || rc=$?
+              printf '%s build %s\n' "$sha" "$rc" | tee -a "$traces/results.tsv"
+              tail -12 "$traces/$sha.build.log"
+              test "$rc" = 0 || exit 0
+              bin=$(jq -er 'select(.reason=="compiler-artifact" and .target.name=="e2e" and .executable!=null)|.executable' "$dir/build.jsonl")
+              rc=0
+              timeout --kill-after=10s 75s strace -f -ttt -yy -s 256 -e trace=%file -o "$dir/syscalls.log" "$bin" --test-threads=3 --exact \
+                filewatch_tui_dynamic_profile::dynamic_profile_add_and_remove_keeps_subscriptions_in_sync \
+                filewatch_config_profile_switch::create_then_recreate_same_name_propagates_via_watcher \
+                >"$traces/$sha.test.log" 2>&1 || rc=$?
+              printf '%s cohort %s\n' "$sha" "$rc" | tee -a "$traces/results.tsv"
+              cat "$traces/$sha.test.log"
+              grep -E 'profiles/scratch(/|[">])|ENOTEMPTY' "$dir/syscalls.log" > "$traces/$sha.scratch.log" || :
+              gzip -c "$dir/syscalls.log" > "$traces/$sha.syscalls.log.gz"
+            )
+            git worktree remove --force "$dir/src"
+            rm -rf -- "$dir"
+          done
+          awk '$2=="cohort" {samples++} END {exit (samples!=2)}' "$traces/results.tsv"
+      - name: Preserve cohort results and syscall traces
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: filewatch-cohort-traces
+          path: ${{ runner.temp }}/5058-cohort
