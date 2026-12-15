@@ -1,0 +1,66 @@
+name: S2 requested-changes regression proof
+on:
+  push:
+    branches: [ci/5059-s2-a07c5e0]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: a07c5e04fc30b3fecb85d26d846bcc549c8e46a5
+          persist-credentials: false
+      - name: Confirm exact source and prepare build
+        run: |
+          test "$(git rev-parse HEAD)" = a07c5e04fc30b3fecb85d26d846bcc549c8e46a5
+          sudo apt-get update && sudo apt-get install -y tmux jq python3
+          mkdir -p target/ci-web-dist
+          printf '<!doctype html><title>aoe test placeholder</title>\n' > target/ci-web-dist/index.html
+          echo "AOE_WEB_DIST=$PWD/target/ci-web-dist" >> "$GITHUB_ENV"
+      - name: Prove the exact candidate
+        run: |
+          set -euo pipefail
+          for case in detach_keeps_workers_publishing_until_their_clients_close detach_persists_the_event_taken_before_writer_capacity_returns a_detaching_running_lease_keeps_publication_custody failed_prompt_survives_transport_recovery_until_the_next_prompt legacy_checkpoint_replays_the_failed_prompt_before_late_progress a_cold_socket_restores_the_failed_prompt_fence_without_error_metadata a_seeded_connect_matches_a_whole_log_fold acp_event_listener_attests_the_observed_store_on_a_reused_acp_session a_seed_that_leaves_starting_settles_the_retry terminal_publication_survives_eof_while_the_event_channel_is_full remote_turn_starts_after_a_backpressured_adopted_failure; do
+            echo "=== $case ==="
+            log=$(mktemp)
+            cargo test --locked --features web --lib "$case" -- --test-threads=1 2>&1 | tee "$log"
+            grep -qE '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored' "$log"
+          done
+      - name: Prove both regressions fail with the original causal behavior
+        run: |
+          set -euo pipefail
+          trap 'git restore -- src/acp/state.rs src/acp/supervisor/teardown.rs' EXIT
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('src/acp/supervisor/teardown.rs')
+          src = p.read_text()
+          reserve = '                    retain_worker(&lease, handle, identity);\n                    (id, lease, client)'
+          close = '            let _ = client.shutdown().await;\n            lease.retirement().detach.cancel();'
+          assert src.count(reserve) == src.count(close) == 1
+          p.write_text(src.replace(reserve, reserve.replace('(id, lease, client)', 'lease.retirement().detach.cancel();\n                    (id, lease, client)')).replace(close, close.splitlines()[0]))
+          p = Path('src/acp/state.rs')
+          src = p.read_text()
+          old = '''        self.sidebar_phase = if self.prompt_failed() {
+                      SidebarPhase::PromptFailedDisconnected
+                  } else {
+                      SidebarPhase::Error
+                  };'''
+          assert src.count(old) == 1
+          p.write_text(src.replace(old, '        self.sidebar_phase = SidebarPhase::Error;'))
+          PY
+          for case in detach_keeps_workers_publishing_until_their_clients_close failed_prompt_survives_transport_recovery_until_the_next_prompt; do
+            log=$(mktemp)
+            if cargo test --locked --features web --lib "$case" -- --test-threads=1 2>&1 | tee "$log"; then
+              echo "The mutation did not break $case"; exit 1
+            fi
+            grep -Eq "test .*::$case \.\.\. FAILED" "$log"
+            grep -q 'test result: FAILED. 0 passed; 1 failed;' "$log"
+          done
