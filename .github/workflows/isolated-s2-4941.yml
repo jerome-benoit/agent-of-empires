@@ -1,0 +1,46 @@
+name: Isolated S2 integration proof 4941
+on:
+  push:
+    branches: [ci/5059-s2-41e9a93]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 41e9a930b77446771562371b132b560431f2a35a
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Confirm exact source and install prerequisites
+        run: |
+          test "$(git rev-parse HEAD)" = 41e9a930b77446771562371b132b560431f2a35a
+          sudo apt-get update && sudo apt-get install -y tmux jq python3
+          npm --prefix web ci --no-audit --no-fund
+      - name: Test Web consumers of retained errors and control cards
+        working-directory: web
+        run: |
+          npm run test:unit -- src/lib/acpTypes.reducer.test.ts src/hooks/acpSession/reducer.test.ts src/hooks/acpSession/stateCache.test.ts src/hooks/useAcpSession.test.ts src/components/acp/__tests__/SessionBanners.test.tsx src/components/acp/NeedsYouBar.test.tsx src/components/acp/ApprovalCard.test.tsx src/components/acp/AskUserQuestionCard.test.tsx
+          npm run typecheck:tests
+      - name: Test settlement, custody, replay and rate-limit persistence
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 41e9a930b77446771562371b132b560431f2a35a
+          failed=0
+          for case in native_identity_accepted_callback_does_not_strand_reset_deadline_or_stop public_prompt_error_scrubs_both_texts_and_caps_the_combined_utf8_diagnostic quota_scheduling_uses_primary_prose_before_formatting legacy_checkpoint_replays_the_failed_prompt_before_late_progress a_cold_socket_restores_the_failed_prompt_fence_without_error_metadata request_error_then_eof_survives_public_event_backpressure transport_and_protocol_failure_remain_fatal_across_turn_ownership a_live_remote_prompt_after_rejection_can_finish_but_echoes_and_replay_cannot full_writer_queue_does_not_hold_worker_custody_or_accept_a_replaced_event a_detaching_running_lease_keeps_publication_custody acp::acp_client::control::tests acp::context_primer::tests a_poll_that_reads_no_screen_clears_the_agent_mode emitted_nested_rows_satisfy_the_published_wire_schemas highest_sequence_stop_is_ordered_with_publication shutdown_captured_with_initiator_persists_initiator_on_stopped an_adopted_disk_only_stop_preserves_initiator a_rolled_back_retry_waits_for_the_counter_outside_the_rows_lock status_policy_classifies_the_events_that_move_the_sidebar adopted_ reset_write_fence_releases_or_expires_with_an_actual_read_admission an_absent_worker_without_retained_custody_cannot_publish a_late_terminal_never_ends_a_newer_turn parked_callback_refuses_clear_until_a_new_explicit_reset agent_update_after_failed_reset_starts_a_new_turn legacy_prompt_errors_replay_without_rewriting_or_inventing_evidence cursor_validity_follows_the_retained_window superseded_worker_errors_never_allocate_persist_or_fold a_failed_rate_limit_store_is_retried_until_it_lands a_retired_workers_assigned_id_does_not_wake_a_committed_stop acp_event_listener_attests_the_observed_store_on_a_reused_acp_session persist_last_idle_at_writes_forward_only persisted_shapes_match_the_snapshot; do
+            log=$(mktemp)
+            cargo test --locked --features web --lib -j2 "$case" -- --test-threads=1 2>&1 | tee "$log" || failed=1
+            grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored' "$log" || failed=1
+          done
+          exit "$failed"
