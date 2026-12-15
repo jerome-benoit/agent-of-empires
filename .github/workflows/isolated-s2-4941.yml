@@ -1,0 +1,25 @@
+name: S2 production receipt validation
+on:
+  push:
+    branches: [ci/5059-s2-4d70d88]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          ref: 4d70d888612d3591b420e7b14662df465e9b1ffe
+      - name: Confirm exact source
+        run: test "$(git rev-parse HEAD)" = 4d70d888612d3591b420e7b14662df465e9b1ffe
+      - name: Check production and test builds with official Clippy flags
+        run: |
+          mkdir -p target/ci-web-dist
+          printf '<!doctype html><title>aoe clippy placeholder</title>\n' > target/ci-web-dist/index.html
+          AOE_WEB_DIST="$PWD/target/ci-web-dist" cargo clippy --locked -p agent-of-empires -p aoe-daemon-client -p aoe-featured-pins --all-features --all-targets -j2 -- -D warnings
