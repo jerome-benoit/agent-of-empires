@@ -1,0 +1,38 @@
+name: S2 core-rest and review proof
+on:
+  push:
+    branches: [ci/5059-s2-fbc1afe]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: fbc1afe0b48129cbd915429eb0548831f4a11d03
+          persist-credentials: false
+      - name: Confirm exact source and prepare build
+        run: |
+          test "$(git rev-parse HEAD)" = fbc1afe0b48129cbd915429eb0548831f4a11d03
+          sudo apt-get update && sudo apt-get install -y tmux jq python3
+          mkdir -p target/ci-web-dist
+          printf '<!doctype html><title>aoe test placeholder</title>\n' > target/ci-web-dist/index.html
+          echo "AOE_WEB_DIST=$PWD/target/ci-web-dist" >> "$GITHUB_ENV"
+      - name: Run exact regression cases and direct consumers
+        run: |
+          set -euo pipefail
+          failed=0
+          for case in terminal_publication_survives_eof_while_the_event_channel_is_full a_seeded_connect_matches_a_whole_log_fold remote_turn_starts_after_a_backpressured_adopted_failure request_error_then_eof_survives_public_event_backpressure full_writer_queue_does_not_hold_worker_custody_or_accept_a_replaced_event detach_persists_the_event_taken_before_writer_capacity_returns a_detaching_running_lease_keeps_publication_custody drain_stores_worker_events_when_the_writer_could_not_start acp_event_listener_attests_the_observed_store_on_a_reused_acp_session recover_structured_unread_after_lag a_seed_that_leaves_starting_settles_the_retry tmux_existence_decides_error_latching; do
+            echo "=== $case ==="
+            log=$(mktemp)
+            cargo test --locked --features web --lib "$case" -- --test-threads=1 2>&1 | tee "$log" || failed=1
+            grep -qE '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored' "$log" || failed=1
+          done
+          exit "$failed"
