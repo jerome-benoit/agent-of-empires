@@ -1,0 +1,44 @@
+name: Isolated S2 integration proof 4941
+on:
+  push:
+    branches: [ci/5059-s2-058463a]
+permissions:
+  contents: read
+jobs:
+  prove:
+    runs-on: ubuntu-latest
+    timeout-minutes: 42
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 058463a31af7ac3842f5f3d740c5ced22fc75b8c
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Confirm exact source and install prerequisites
+        run: |
+          test "$(git rev-parse HEAD)" = 058463a31af7ac3842f5f3d740c5ced22fc75b8c
+          sudo apt-get update && sudo apt-get install -y tmux jq python3
+          npm --prefix web ci --no-audit --no-fund
+      - name: Test Web consumers of retained errors and control cards
+        working-directory: web
+        run: |
+          npm run test:unit -- src/lib/acpTypes.reducer.test.ts src/hooks/acpSession/reducer.test.ts src/hooks/acpSession/stateCache.test.ts src/hooks/useAcpSession.test.ts src/components/acp/__tests__/SessionBanners.test.tsx src/components/acp/NeedsYouBar.test.tsx src/components/acp/ApprovalCard.test.tsx src/components/acp/AskUserQuestionCard.test.tsx
+          npm run typecheck:tests
+      - name: Test settlement, custody, replay and rate-limit persistence
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 058463a31af7ac3842f5f3d740c5ced22fc75b8c
+          for case in adopted_ a_late_terminal_never_ends_a_newer_turn parked_callback_refuses_clear_until_a_new_explicit_reset agent_update_after_failed_reset_starts_a_new_turn legacy_prompt_errors_replay_without_rewriting_or_inventing_evidence cursor_validity_follows_the_retained_window superseded_worker_errors_never_allocate_persist_or_fold a_failed_rate_limit_store_is_retried_until_it_lands a_retired_workers_assigned_id_does_not_wake_a_committed_stop acp_event_listener_attests_the_observed_store_on_a_reused_acp_session persist_last_idle_at_writes_forward_only persisted_shapes_match_the_snapshot; do
+            log=$(mktemp)
+            cargo test --locked --features web --lib -j2 "$case" -- --test-threads=1 2>&1 | tee "$log"
+            grep -E '^test result: ok\. [1-9][0-9]* passed; 0 failed; 0 ignored' "$log"
+          done
