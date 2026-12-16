@@ -16,14 +16,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 4
           persist-credentials: false
       - name: Record exact candidate and prepare tmux
         run: |
-          git diff-tree --no-commit-id --name-only -r HEAD
-          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/isolated-s3-landing-9bd3108.yml
-          git switch --detach HEAD^1
+          code=054f38c95bd1144295747256e0864e163d19ffdb
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-landing-9bd3108.yml
+          git switch --detach "$code"
           git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = f52a150b109a31de8775df878dbc3f32ee9b1eaa
           test "$(git rev-parse HEAD^1)" = 9bd3108f739c070aee5cde21794e32c5d3e3b26b
           sudo apt-get update && sudo apt-get install -y tmux
           tmux -V
