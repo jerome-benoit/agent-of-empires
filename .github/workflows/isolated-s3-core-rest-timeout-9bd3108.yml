@@ -1,0 +1,93 @@
+name: S3 core-rest build comparator
+on:
+  push:
+    branches: [ci/5083-core-rest-timeout-9bd3108]
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Build ${{ matrix.label }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 39
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: main
+            repo: agent-of-empires/agent-of-empires
+            sha: beca877475b1bc26eb7e474aa1d761ac3a4ee768
+            tree: c1016bff7c726b1452ad695ed746b96dbd0c2514
+          - label: pr
+            repo: jerome-benoit/agent-of-empires
+            sha: 9bd3108f739c070aee5cde21794e32c5d3e3b26b
+            tree: 308db39094c2ab5a922714549ef2ed5d29d451d0
+    env:
+      CARGO_BUILD_JOBS: default
+      CARGO_TERM_COLOR: always
+      AOE_REQUIRE_TOOLS: 1
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - uses: ./.github/actions/kache
+        with:
+          manifest-key: test-core-rest
+      - uses: taiki-e/install-action@v2.90.11
+        with:
+          tool: cargo-nextest
+      - name: Confirm source, machine and toolchain
+        env:
+          EXPECTED_SHA: ${{ matrix.sha }}
+          EXPECTED_TREE: ${{ matrix.tree }}
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$EXPECTED_TREE"
+          rustc -Vv
+          cargo nextest --version
+          uname -a
+          nproc
+          free -mh
+          df -h .
+          printf 'ImageOS=%s ImageVersion=%s RUSTC_WRAPPER=%s\n' "${ImageOS:-}" "${ImageVersion:-}" "${RUSTC_WRAPPER:-}"
+      - name: Instrument the default-feature nextest build only
+        shell: bash
+        run: |
+          set -euo pipefail
+          trace="$RUNNER_TEMP/core-rest-trace"
+          mkdir -p "$trace" "$RUNNER_TEMP/no-node" /tmp/aoe-real
+          ln -sfn /tmp/aoe-real /tmp/aoe-link
+          export TMPDIR=/tmp/aoe-link
+          for stub in node npm npx; do
+            printf '#!/bin/sh\necho "$0 must not be invoked by a default cargo build" >&2\nexit 1\n' > "$RUNNER_TEMP/no-node/$stub"
+            chmod +x "$RUNNER_TEMP/no-node/$stub"
+          done
+          (while :; do date -u; free -m; df -h .; ps -eo pid,ppid,stat,etime,time,pcpu,rss,comm --sort=-pcpu | head -18 || true; sleep 40; done) > "$trace/resources.log" &
+          sample=$!
+          trap 'kill "$sample" 2>/dev/null || true' EXIT
+          date -u | tee "$trace/start"
+          set +e
+          PATH="$RUNNER_TEMP/no-node:$PATH" timeout --kill-after=20s 28m cargo nextest run --no-run 2>&1 | tee "$trace/build.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          date -u | tee "$trace/end"
+          printf 'build_status=%s\n' "$status" | tee "$trace/result"
+          tail -32 "$trace/resources.log"
+          exit "$status"
+      - name: Preserve build traces, even on timeout
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: core-rest-build-${{ matrix.label }}
+          path: ${{ runner.temp }}/core-rest-trace/
+          retention-days: 7
+  registry:
+    name: Exact Docker Hub image pull
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - run: timeout 90s docker pull rust:1.85.0-alpine3.20@sha256:f0cef6c65992995b1c7816cb667de95799852e3fbed9d06f95855cbc512a0fd0
