@@ -1,0 +1,85 @@
+name: Validate 7083 review fixes
+
+on:
+  push:
+    branches: [ci/7083-autostart-review]
+
+permissions:
+  contents: read
+
+jobs:
+  autostart:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      AOE_REQUIRE_TOOLS: '1'
+      AOE_REQUIRE_LOCAL_NETWORK_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check out the exact candidate (parent of workflow commit)
+        shell: bash
+        run: |
+          source_sha=$(git rev-parse HEAD^)
+          git checkout --detach "$source_sha"
+          test "$(git rev-parse HEAD)" = "$source_sha"
+          printf 'Source SHA: %s\n' "$source_sha" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends tmux
+          else
+            brew install tmux
+            test -x /usr/sbin/lsof
+          fi
+          tmux -V | tee -a "$GITHUB_STEP_SUMMARY"
+          rustc --version
+      - name: Build only the E2E test target
+        timeout-minutes: 23
+        shell: bash
+        run: |
+          cargo test --locked --features e2e-tests --test e2e --no-run --message-format json > "$RUNNER_TEMP/cargo.jsonl"
+          e2e=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "e2e" and .profile.test) | .executable' "$RUNNER_TEMP/cargo.jsonl")
+          test -x "$e2e"
+          printf 'E2E=%s\n' "$e2e" >> "$GITHUB_ENV"
+      - name: Run exact tests with real tmux and no skips
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          cases=(
+            autostart::two_cold_tuis_share_one_local_daemon_across_profiles
+            autostart::racing_clients_start_exactly_one_daemon
+            autostart::native_opt_out_refuses_to_open_and_reuses_existing_core
+          )
+          for case in "${cases[@]}"; do
+            log=$(mktemp)
+            "$E2E" "$case" --exact --nocapture 2>&1 | tee "$log"
+            grep -Fxq "test $case ... ok" "$log"
+            grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log"
+            ! grep -Eiq '(^|[[:space:]])(skip:|skipping|skipped:)' "$log"
+            printf '%s: passed (no skip)\n' "$case" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Exercise optional and required missing-tmux paths
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          case=autostart::two_cold_tuis_share_one_local_daemon_across_profiles
+          empty_path=$(mktemp -d)
+          env -u AOE_REQUIRE_TOOLS PATH="$empty_path" "$E2E" "$case" --exact --nocapture > "$RUNNER_TEMP/optional.log" 2>&1
+          cat "$RUNNER_TEMP/optional.log"
+          grep -Fxq 'Skipping test: tmux not available' "$RUNNER_TEMP/optional.log"
+          status=0
+          PATH="$empty_path" "$E2E" "$case" --exact --nocapture > "$RUNNER_TEMP/required.log" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/required.log"
+          test "$status" -eq 101
+          grep -Fq 'tmux not available (AOE_REQUIRE_TOOLS=1 forbids skipping)' "$RUNNER_TEMP/required.log"
+          printf 'Missing tmux: optional skips; required fails\n' >> "$GITHUB_STEP_SUMMARY"
