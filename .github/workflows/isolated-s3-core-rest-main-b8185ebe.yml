@@ -1,0 +1,39 @@
+name: S3 exact main witness
+on:
+  push:
+    branches: [ci/5083-core-rest-main-b8185ebe]
+permissions:
+  contents: read
+jobs:
+  witness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact main and tmux version
+        run: |
+          git switch --detach HEAD^1
+          test "$(git rev-parse HEAD)" = b8185ebe8a96ce1219b80827d5cb3823460d3d9a
+          test "$(git rev-parse 'HEAD^{tree}')" = cc243dd965e242f86f9cd41855169688a135c57b
+
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Replay only the twelve official failures
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          failed=0
+          for case_name in server::api::sessions::tests::start_paths_refuse_archived_and_trashed_sessions server::mcp::tests::an_mcp_send_types_into_the_pane_it_checked server::session_service::tests::a_declared_blocked_marker_refuses_a_live_send server::session_service::tests::a_declared_blocked_marker_refuses_a_live_send_without_a_ready_caption server::session_service::tests::a_terminal_send_checks_and_types_into_the_pinned_pane server::session_service::tests::a_terminal_send_clears_the_pending_turn_with_one_blocking_slot server::session_service::tests::a_terminal_send_supersedes_the_pending_initial_turn server::session_service::tests::a_terminal_send_waits_out_a_draft_and_refuses_one_that_stays server::session_service::tests::a_cancelled_terminal_send_keeps_the_profile_namespace_until_it_finishes session::sync::tests::drain_clears_a_live_minting_forks_intent_on_its_child_only tui::home::live_send::tests::worker_defers_to_live_owner_when_entry_steal_found_no_session tui::home::live_send::tests::worker_flags_lock_loss_and_drops_resize_after_external_steal; do
+            log=$(mktemp)
+            if ! cargo test --locked --lib "$case_name" -- --exact --test-threads=1 2>&1 | tee "$log"; then failed=1; fi
+            if ! grep -Fx "test $case_name ... ok" "$log"; then failed=1; fi
+          done
+          exit "$failed"
