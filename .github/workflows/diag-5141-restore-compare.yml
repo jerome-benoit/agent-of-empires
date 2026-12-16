@@ -1,0 +1,80 @@
+name: 5141 restore comparison under web-e2e load
+on:
+  push:
+    branches: [diag/5141-restore-compare]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.repository == 'jerome-benoit/agent-of-empires'
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      AOE_REQUIRE_LOCAL_NETWORK_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: harness
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: agent-of-empires/agent-of-empires
+          ref: 4389a63fad7a489b5471c9b6b4d8a3d4a16f4747
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: a1d524ba1ec334c68389ee02602df839518ae2d6
+          path: coordinator
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Install runtime dependencies
+        run: sudo apt-get update && sudo apt-get install -y tmux jq python3 bubblewrap iproute2 apparmor
+      - name: Enable the isolated namespace tests
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo apparmor_parser -r -K <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+      - name: Run both revisions sequentially with three test threads
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/restore-compare"
+          mkdir -p "$out"
+          git -C harness diff 4c9504d826^ 4c9504d826 -- src/cli/session.rs tests/e2e/purge_restore_race.rs > "$out/instrumentation.diff"
+          test -s "$out/instrumentation.diff"
+          result=0
+          for pair in baseline:4389a63fad7a489b5471c9b6b4d8a3d4a16f4747 coordinator:a1d524ba1ec334c68389ee02602df839518ae2d6; do
+            name=${pair%%:*}
+            case_out="$out/$name"
+            mkdir -p "$case_out"
+            (
+              cd "$name"
+              test "$(git rev-parse HEAD)" = "${pair#*:}" || exit 2
+              git apply "$out/instrumentation.diff" || exit 2
+              export RESTORE_DAEMON_LOG="$case_out/daemon.log"
+              timeout 24m cargo test --locked --features web,e2e-tests --test e2e --no-run 2>&1 | tee "$case_out/build.log" || exit 3
+              timeout 9m cargo test --locked --features web,e2e-tests --test e2e -- \
+                --test-threads=3 --show-output --skip live_vt_revocation_e2e::stale_pending_vt_arm_is_fenced_after_disconnect \
+                2>&1 | tee "$case_out/tests.log"
+            ) && status=0 || status=$?
+            printf '%s %s\n' "$pair" "$status" | tee -a "$out/status.tsv"
+            if ((status != 0)) || [[ ! -s "$case_out/daemon.log" ]]; then result=1; fi
+            if [[ -d "$name/target" ]]; then (cd "$name" && cargo clean); fi
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ always() }}
+        with:
+          name: restore-compare-evidence
+          path: ${{ runner.temp }}/restore-compare/
+          retention-days: 7
