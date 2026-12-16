@@ -221,7 +221,8 @@ async fn send_terminal_message_inner(
         let _namespace = namespace;
         use crate::session::SessionStore;
         let send_state = worker_state.clone();
-        let (instance, ownership) = tokio::task::spawn_blocking(move || {
+        let in_flight = typed.clone();
+        let (instance, ownership, delivery) = tokio::task::spawn_blocking(move || {
             let mut instance = instance;
             let native = crate::server::session_store::NativeSessionStore::open(
                 send_state,
@@ -261,6 +262,9 @@ async fn send_terminal_message_inner(
                     .live_pane_target_with_deadline(&crate::tmux::TmuxCommandDeadline::new())
                     .map_err(|_| TerminalNotRunning)?,
             };
+            let receipt = session
+                .observe_input_pane(&pane)
+                .map_err(|_| TerminalNotRunning)?;
             // Readiness says the box is drawn rather than that it takes input, and a declared
             // dialog can replace the ready caption, so the plugin's blocked markers are checked
             // during both waits: a refusal must not wait out the readiness budget.
@@ -306,16 +310,24 @@ async fn send_terminal_message_inner(
                     return Err(anyhow::Error::new(TerminalNotRunning))
                 }
             }
-            session.send_keys_to_pane(&pane, &message, instance.send_keys_enter_delay())?;
-            typed.store(true, std::sync::atomic::Ordering::SeqCst);
-            anyhow::Ok((instance, ownership))
+            let delivery = crate::tmux::Session::send_keys_to_observed_pane(
+                &receipt,
+                &message,
+                instance.send_keys_enter_delay(),
+                || in_flight.store(true, std::sync::atomic::Ordering::SeqCst),
+            );
+            anyhow::Ok((instance, ownership, delivery))
         })
         .await
         .map_err(anyhow::Error::from)
         .and_then(|result| result)?;
         // A newer prompt supersedes an undelivered initial one, as in ACP. Cleared
         // once tmux accepted the text, even if the recency write below fails.
-        clear_service.clear_pending_initial_turn(&clear_id).await;
+        if delivery.is_ok() || typed.load(std::sync::atomic::Ordering::SeqCst) {
+            clear_service.clear_pending_initial_turn(&clear_id).await;
+        }
+        delivery?;
+        typed.store(true, std::sync::atomic::Ordering::SeqCst);
         tokio::task::spawn_blocking(move || {
             let _ownership = ownership;
             let native = crate::server::session_store::NativeSessionStore::open(

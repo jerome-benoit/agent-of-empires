@@ -1924,10 +1924,16 @@ impl SessionService {
             // The waits ran before these guards; what is on screen now decides.
             // Check, capture and type address the pane the process check saw.
             let tmux = target.tmux_session()?;
+            let receipt = tmux.observe_input_pane(&pane)?;
             if !pane_accepts_automatic_input(&target, &tmux, &pane)? {
                 return Ok(false);
             }
-            tmux.send_keys_to_pane(&pane, &typed, target.send_keys_enter_delay())?;
+            crate::tmux::Session::send_keys_to_observed_pane(
+                &receipt,
+                &typed,
+                target.send_keys_enter_delay(),
+                || {},
+            )?;
             Ok(true)
         })
         .await
