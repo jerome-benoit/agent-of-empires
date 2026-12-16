@@ -1,0 +1,39 @@
+name: S3 Capture canonical store proof
+on:
+  push:
+    branches: [ci/5083-capture-0ca3d2]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 0ca3d2f1af95339bee062e7f74c1f17e38399499
+          persist-credentials: false
+      - name: Confirm exact source and prepare tmux
+        run: |
+          test "$(git rev-parse HEAD)" = 0ca3d2f1af95339bee062e7f74c1f17e38399499
+          test "$(git rev-parse 'HEAD^{tree}')" = 257869f0ad12c0a1a41f9a25abdc10b0ef74d7ec
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Prove stale capture rejection and daemon publication
+        run: |
+          set -euo pipefail
+          run_one() {
+            local case_name=$1 log
+            shift
+            log=$(mktemp)
+            cargo test --locked "$@" "$case_name" -- --exact --test-threads=1 2>&1 | tee "$log"
+            grep -F "test $case_name ... ok" "$log"
+          }
+          run_one session::sync::tests::stale_capture_does_not_reserve_a_newer_lifecycle --lib
+          run_one server::session_identity::tests::a_reused_row_rejects_every_part_of_the_old_walk --lib
+          run_one serve_daemon_session_id_drain::daemon_session_id_drain_updates_state_and_sessions_json --test integration
