@@ -1,0 +1,50 @@
+name: 5141 scratch comparison
+on:
+  push:
+    branches: [diag/5141-scratch-comparison]
+permissions:
+  contents: read
+jobs:
+  scratch:
+    if: github.repository == 'jerome-benoit/agent-of-empires'
+    runs-on: ubuntu-latest
+    timeout-minutes: 52
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      AOE_COVERAGE: '1'
+      AOE_COVERAGE_INLINE_SOURCEMAP: '1'
+      AOE_E2E_DEBUG: '1'
+      AOE_DEBUG_RERUN: '1'
+      AOE_LOG_LEVEL: debug
+      PW_LIVE_WORKERS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          path: harness
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          repository: agent-of-empires/agent-of-empires
+          ref: 6fce36e323ce7890da57082922bb94c4a9af023e
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: f17a5eed000c1317a0c4712691239d7043a7d9c0
+          path: coordinator
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Install runtime dependencies
+        run: sudo apt-get update && sudo apt-get install -y tmux strace
+      - name: Compare exact SHAs on the same runner
+        run: bash harness/.github/scripts/diag-5141-scratch.sh
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ always() }}
+        with:
+          name: scratch-comparison
+          path: ${{ runner.temp }}/scratch-comparison/
+          retention-days: 7
