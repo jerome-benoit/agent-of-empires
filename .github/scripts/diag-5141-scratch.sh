@@ -34,26 +34,33 @@ helper.write_text(source.replace(old, '    if (process.env.AOE_E2E_DEBUG === "1"
 PY
 }
 
+make_wrapper() {
+  local wrapper=$1
+  {
+    printf '#!/usr/bin/env bash\nset -euo pipefail\nbinary=%q\ntrace=%q\n' "$2" "$3"
+    cat <<'SH'
+if [[ ${1:-} == serve && ${2:-} == --foreground ]]; then
+  exec strace -D -ff -ttt -s 0 -e trace=%process,kill,pidfd_send_signal \
+    -o "$trace" "$binary" "$@"
+fi
+exec "$binary" "$@"
+SH
+  } > "$wrapper"
+  chmod +x "$wrapper"
+}
+
 if [[ ${1:-} == --instrument-only ]]; then
   instrument "$2"
+  exit
+elif [[ ${1:-} == --wrapper-only ]]; then
+  make_wrapper "$2" "$3" "$4"
   exit
 fi
 
 export CARGO_TARGET_DIR="$RUNNER_TEMP/scratch-target"
 export SCRATCH_OUT="$RUNNER_TEMP/scratch-comparison"
 mkdir -p "$SCRATCH_OUT" "$RUNNER_TEMP/scratch-bin/target/debug"
-wrapper="$RUNNER_TEMP/scratch-bin/target/debug/aoe"
-cat > "$wrapper" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-if [[ ${1:-} == serve && ${2:-} == --foreground ]]; then
-  exec strace -D -ff -ttt -s 0 -e trace=%process,kill,pidfd_send_signal \
-    -o "$CASE_OUT/process" "$CARGO_TARGET_DIR/debug/aoe" "$@"
-fi
-exec "$CARGO_TARGET_DIR/debug/aoe" "$@"
-SH
-chmod +x "$wrapper"
-export AOE_E2E_BINARY="$wrapper"
+export AOE_E2E_BINARY="$RUNNER_TEMP/scratch-bin/target/debug/aoe"
 
 compare_case() (
   set -euo pipefail
@@ -65,6 +72,7 @@ compare_case() (
   test "$(git rev-parse HEAD)" = "$expected"
   printf '%s\n' "$expected" > "$CASE_OUT/sha"
   timeout 17m cargo build --locked --features web 2>&1 | tee "$CASE_OUT/build.log"
+  make_wrapper "$AOE_E2E_BINARY" "$CARGO_TARGET_DIR/debug/aoe" "$CASE_OUT/process"
   instrument "$PWD"
   cd web
   timeout 3m npx --no-install playwright install chromium
