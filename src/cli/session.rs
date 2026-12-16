@@ -1167,6 +1167,10 @@ async fn snapshot_row<R>(
     profile: Option<&str>,
     pick: impl FnOnce(&[SessionResponse]) -> Result<R>,
 ) -> Result<(crate::daemon::RuntimeCursor, R)> {
+    eprintln!(
+        "restore probe: protocol={} expected={} health={:?}",
+        info.protocol_version, RUNTIME_PROTOCOL_VERSION, info.health
+    );
     anyhow::ensure!(
         info.protocol_version == RUNTIME_PROTOCOL_VERSION && info.health == RuntimeHealth::Healthy,
         "Daemon runtime is not ready"

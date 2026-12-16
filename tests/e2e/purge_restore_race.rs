@@ -69,7 +69,8 @@ fn create_trashed(h: &TuiTestHarness, title: &str) {
 #[test]
 #[parallel]
 fn restore_refused_while_purge_reservation_present_then_succeeds() {
-    let h = TuiTestHarness::new("purge_restore_race_restore");
+    let mut h = TuiTestHarness::new("purge_restore_race_restore");
+    h.set_env("AOE_LOG_LEVEL", "debug");
     create_trashed(&h, "RaceRestore");
 
     inject_reservation(&h, "RaceRestore", "purge");
@@ -90,7 +91,24 @@ fn restore_refused_while_purge_reservation_present_then_succeeds() {
 
     // Peer finished: reservation cleared, so restore now lands.
     clear_reservation(&h, "RaceRestore");
-    let stdout = h.run_cli_ok(&["session", "restore", "RaceRestore"]);
+    let restore = h.run_cli(&["session", "restore", "RaceRestore"]);
+    let stdout = String::from_utf8_lossy(&restore.stdout);
+    let stderr = String::from_utf8_lossy(&restore.stderr);
+    eprintln!(
+        "restore status={} stdout={stdout} stderr={stderr}",
+        restore.status
+    );
+    let path = crate::harness::app_dir_in(h.home_path()).join("debug.log");
+    match std::fs::read_to_string(&path) {
+        Ok(log) => {
+            eprintln!("daemon log bytes={}", log.len());
+            if let Some(output) = std::env::var_os("RESTORE_DAEMON_LOG") {
+                std::fs::write(output, &log).expect("save daemon log before harness teardown");
+            }
+        }
+        Err(error) => panic!("read daemon log {}: {error}", path.display()),
+    }
+    assert!(restore.status.success(), "{stderr}");
     assert!(stdout.contains("Restored: RaceRestore"), "{stdout}");
     let done = h.read_sessions();
     let row = row_title(&done, "RaceRestore").expect("row still present after restore");

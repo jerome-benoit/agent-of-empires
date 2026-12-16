@@ -1,0 +1,47 @@
+name: 5141 restore daemon capture
+on:
+  push:
+    branches: [diag/5141-restore-daemon]
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.repository == 'jerome-benoit/agent-of-empires'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Install runtime dependencies
+        run: sudo apt-get update && sudo apt-get install -y tmux jq
+      - name: Build and run only the restore scenario
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD^1)" = a1d524ba1ec334c68389ee02602df839518ae2d6
+          out="$RUNNER_TEMP/restore-daemon"
+          mkdir -p "$out"
+          timeout 22m cargo test --locked --features web,e2e-tests --test e2e --no-run 2>&1 | tee "$out/build.log"
+          result=0
+          for i in 1 2 3; do
+            if RESTORE_DAEMON_LOG="$out/daemon-$i.log" timeout 45s cargo test --locked --features web,e2e-tests --test e2e -- purge_restore_race::restore_refused_while_purge_reservation_present_then_succeeds --exact --nocapture 2>&1 | tee "$out/test-$i.log"; then
+              grep -Fq '1 passed' "$out/test-$i.log" && test -s "$out/daemon-$i.log" || result=1
+            else
+              result=1
+            fi
+          done
+          exit "$result"
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ always() }}
+        with:
+          name: restore-daemon-evidence
+          path: ${{ runner.temp }}/restore-daemon/
+          retention-days: 7
