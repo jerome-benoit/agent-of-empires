@@ -1,0 +1,48 @@
+name: S3 Native admission and bound socket proof
+on:
+  push:
+    branches: [ci/5083-native-scope-6f196b1]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 34
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact source and prepare tmux
+        run: |
+          git switch --detach HEAD^1
+          git rev-parse HEAD
+          test "$(git rev-parse 'HEAD^{tree}')" = 6f196b1b24175d13f24a82df9271fc7e66b67d05
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Verify native admission, effect and non-replay
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          failed=0
+          run_one() {
+            local case_name=$1 log
+            shift
+            log=$(mktemp)
+            if ! cargo test --locked "$@" "$case_name" -- --test-threads=1 2>&1 | tee "$log"; then
+              failed=1
+            fi
+            if ! grep -Eq "^test [^ ]+::$case_name \.\.\. ok$" "$log"; then
+              failed=1
+            fi
+          }
+          for case_name in queued_send_refuses_a_durable_command_edit_before_ensure send_message_refreshes_instance_after_instance_lock sandbox_login_gate_tmux_start_ensure_and_send_are_409 bound_websocket_input_rejects_a_new_durable_generation_on_the_same_pane a_delayed_websocket_submit_does_not_follow_the_replacement_writer observed_input_refuses_a_replacement_before_text_or_delayed_enter a_send_types_into_the_pane_it_checked the_final_send_never_retargets_another_pane non_owner_socket_cannot_type_or_paste readiness_reads_status_and_draft_from_one_capture stale_capture_does_not_reserve_a_newer_lifecycle a_reused_row_rejects_every_part_of_the_old_walk; do
+            run_one "$case_name" --lib
+          done
+          run_one daemon_session_id_drain_updates_state_and_sessions_json --test integration
+          exit "$failed"
