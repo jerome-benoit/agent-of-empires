@@ -1,0 +1,62 @@
+name: Validate 7083 autostart
+
+on:
+  push:
+    branches: [ci/7083-autostart-067cb89f]
+
+permissions:
+  contents: read
+
+jobs:
+  autostart:
+    runs-on: ubuntu-latest
+    timeout-minutes: 29
+    env:
+      VALIDATED_SHA: 067cb89fcf6e77d26a030295f7769727c41b8a01
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+      AOE_REQUIRE_TOOLS: '1'
+      AOE_REQUIRE_LOCAL_NETWORK_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 067cb89fcf6e77d26a030295f7769727c41b8a01
+          persist-credentials: false
+      - name: Verify checkout and prerequisites
+        timeout-minutes: 5
+        run: |
+          actual=$(git rev-parse HEAD)
+          test "$actual" = "$VALIDATED_SHA"
+          printf 'Source SHA: %s\n' "$actual"
+          printf 'Runner: %s (%s)\n' "$ImageOS" "$ImageVersion"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tmux
+          tmux -V
+          rustc --version
+      - name: Build only the E2E test target
+        timeout-minutes: 22
+        run: time cargo test --locked --features e2e-tests --test e2e --no-run
+      - name: Run three exact autostart cases without skips
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          cases=(
+            autostart::two_cold_tuis_share_one_local_daemon_across_profiles
+            autostart::racing_clients_start_exactly_one_daemon
+            autostart::native_opt_out_refuses_to_open_and_reuses_existing_core
+          )
+          for case in "${cases[@]}"; do
+            printf '\n=== %s ===\n' "$case"
+            log=$(mktemp)
+            timeout --kill-after=10s 85s cargo test --locked --features e2e-tests --test e2e -- "$case" --exact --nocapture 2>&1 | tee "$log"
+            grep -Fxq "test $case ... ok" "$log"
+            grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log"
+            if grep -Eiq '(^|[[:space:]])(skip:|skipping|skipped:)' "$log"; then
+              echo 'Unexpected skip'
+              exit 1
+            fi
+            rm "$log"
+            printf '\n%s: passed (no skip)\n' "$case" >> "$GITHUB_STEP_SUMMARY"
+          done
