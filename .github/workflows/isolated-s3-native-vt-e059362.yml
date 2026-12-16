@@ -1,0 +1,42 @@
+name: S3 Native and VT input proof
+on:
+  push:
+    branches: [ci/5083-native-vt-e059362]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact integrated source and prepare tmux
+        run: |
+          git switch --detach HEAD^1
+          git rev-parse HEAD
+          test "$(git rev-parse 'HEAD^{tree}')" = e059362aa8fa9c67c0ed7bc79e0a3eef19b9eeab
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Prove VT writer retention and Native delivery guards
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          failed=0
+          for case_name in a_delayed_websocket_submit_does_not_follow_the_replacement_writer observed_input_refuses_a_replacement_before_text_or_delayed_enter a_send_types_into_the_pane_it_checked the_final_send_never_retargets_another_pane non_owner_socket_cannot_type_or_paste; do
+            log=$(mktemp)
+            if ! cargo test --locked --lib "$case_name" -- --test-threads=1 2>&1 | tee "$log"; then
+              failed=1
+            fi
+            if ! grep -Eq "^test [^ ]+::$case_name \.\.\. ok$" "$log"; then
+              failed=1
+            fi
+          done
+          exit "$failed"
