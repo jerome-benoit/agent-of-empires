@@ -288,14 +288,16 @@ fn paste_payload(mut text: String, submit: bool) -> String {
 
 /// Paste, then Enter after the agent's paste-burst delay when submitting. A live input
 /// channel (tmux 3.8) is the pane's single writer, so the paste and the Enter ride it to
-/// stay ordered with keystrokes; otherwise tmux's paste path takes them. `false` when the
-/// pane took nothing.
+/// stay ordered with keystrokes. Do not retry on tmux after selecting a writer:
+/// a write error does not prove that the writer took no bytes.
 fn deliver_paste(tmux_name: &str, text: &str, submit: bool, enter_delay_ms: u64) -> bool {
     #[cfg(unix)]
-    if crate::tmux::vt::input_mode(tmux_name).is_some()
-        && deliver_paste_via_channel(tmux_name, text, submit, enter_delay_ms)
-    {
-        return true;
+    if let Some(writer) = crate::tmux::vt::live_input_writer(tmux_name) {
+        return deliver_paste_via_channel(&writer, text, submit, || {
+            if enter_delay_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(enter_delay_ms));
+            }
+        });
     }
     let session = crate::tmux::Session::from_name(tmux_name);
     let result = if submit {
@@ -309,26 +311,24 @@ fn deliver_paste(tmux_name: &str, text: &str, submit: bool, enter_delay_ms: u64)
     result.is_ok()
 }
 
-/// `send_keys_with_delay` over the input channel; `false` when the channel is gone before
-/// anything was written.
+/// Returns whether the writer accepted the body, even if submission was refused.
 #[cfg(unix)]
 fn deliver_paste_via_channel(
-    tmux_name: &str,
+    writer: &Arc<crate::tmux::vt::VtChannel>,
     text: &str,
     submit: bool,
-    enter_delay_ms: u64,
+    before_submit: impl FnOnce(),
 ) -> bool {
-    use crate::tmux::vt::{try_send_input, try_send_paste};
     use crate::tmux::SubmitText;
     let sent = match (submit, crate::tmux::submit_text(text)) {
-        (true, SubmitText::Literal(payload)) => try_send_input(tmux_name, payload.as_bytes()),
-        _ => try_send_paste(tmux_name, text),
+        (true, SubmitText::Literal(payload)) => writer.write_input(payload.as_bytes()),
+        _ => writer.paste_input(text),
     };
     if sent && submit {
-        if enter_delay_ms > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(enter_delay_ms));
+        before_submit();
+        if writer.is_current_input_writer() {
+            writer.write_input(b"\r");
         }
-        try_send_input(tmux_name, b"\r");
     }
     sent
 }
@@ -2089,13 +2089,12 @@ async fn handle_live_ws_inner(
                         // before either.
                         let sent = tokio::task::spawn_blocking(move || {
                             #[cfg(unix)]
-                            let bytes = pane_input_bytes(&name, bytes);
-                            #[cfg(unix)]
-                            if crate::tmux::vt::input_mode(&name).is_some()
-                                && crate::tmux::vt::try_send_input(&name, &bytes)
-                            {
-                                return true;
+                            if let Some(writer) = crate::tmux::vt::live_input_writer(&name) {
+                                let bytes = translate_cursor_keys(&bytes, writer.input_cursor_mode());
+                                return writer.write_input(&bytes);
                             }
+                            #[cfg(unix)]
+                            let bytes = pane_input_bytes(&name, bytes);
                             let session = crate::tmux::Session::from_name(&name);
                             match session.send_raw_bytes(&bytes) {
                                 Ok(()) => true,
@@ -2676,6 +2675,46 @@ mod tests {
                 "{read_only} {is_owner}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_delayed_websocket_submit_does_not_follow_the_replacement_writer() -> anyhow::Result<()> {
+        use std::io::Read;
+
+        let fixture = tempfile::tempdir()?;
+        let name = fixture.path().to_str().unwrap();
+        let old_dir = tempfile::tempdir()?;
+        let new_dir = tempfile::tempdir()?;
+        let (old, mut old_peer) =
+            crate::tmux::vt::register_live_input_peer_for_test(name, old_dir.path());
+        let mut replacement = None;
+        assert!(deliver_paste_via_channel(&old, "BODY", true, || {
+            replacement = Some(crate::tmux::vt::register_live_input_peer_for_test(
+                name,
+                new_dir.path(),
+            ));
+        }));
+        let (fresh, mut fresh_peer) = replacement.unwrap();
+        old_peer.set_nonblocking(true)?;
+        let mut body = [0; 4];
+        old_peer.read_exact(&mut body)?;
+        assert_eq!(&body, b"BODY");
+        let mut unexpected = [0; 1];
+        assert_eq!(
+            old_peer.read(&mut unexpected).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(deliver_paste_via_channel(&fresh, "FRESH", true, || {}));
+        fresh_peer.set_nonblocking(true)?;
+        let mut written = [0; 6];
+        fresh_peer.read_exact(&mut written)?;
+        assert_eq!(&written, b"FRESH\r");
+        assert_eq!(
+            fresh_peer.read(&mut unexpected).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        Ok(())
     }
 
     #[test]

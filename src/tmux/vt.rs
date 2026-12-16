@@ -911,9 +911,11 @@ pub(crate) fn cursor_mode(session: &str) -> Option<bool> {
 /// liveness means a dead channel reports `None` and input falls back to
 /// `send-keys` rather than vanishing.
 pub(crate) fn input_mode(session: &str) -> Option<bool> {
-    lookup(session)
-        .filter(|c| c.input && c.is_alive())
-        .map(|c| c.app_cursor.load(Ordering::Relaxed))
+    live_input_writer(session).map(|writer| writer.input_cursor_mode())
+}
+
+pub(crate) fn live_input_writer(session: &str) -> Option<Arc<VtChannel>> {
+    lookup(session).filter(|channel| channel.input && channel.is_alive())
 }
 
 /// Deliver raw `bytes` to `session`'s pane via its channel. Returns `true` if
@@ -922,20 +924,6 @@ pub(crate) fn try_send_input(session: &str, bytes: &[u8]) -> bool {
     lookup(session)
         .map(|c| c.write_input(bytes))
         .unwrap_or(false)
-}
-
-/// Paste `text` through `session`'s input channel as `paste-buffer -p` would, so it
-/// keeps its order with keystrokes on the same socket. `false` when no input-capable
-/// channel is live.
-pub(crate) fn try_send_paste(session: &str, text: &str) -> bool {
-    let Some(channel) = lookup(session).filter(|c| c.input && c.is_alive()) else {
-        return false;
-    };
-    let bracketed = channel
-        .parser
-        .lock()
-        .is_ok_and(|p| p.screen().bracketed_paste());
-    channel.write_input(&paste_bytes(text, bracketed))
 }
 
 /// tmux's paste: LF becomes CR, wrapped in bracketed-paste markers only when the pane
@@ -1683,7 +1671,7 @@ fn assemble_seed_stream(
     if state.app_cursor {
         out.extend_from_slice(b"\x1b[?1h");
     }
-    // DECSET 2004: seed bracketed paste so `try_send_paste` wraps a paste in
+    // DECSET 2004: seed bracketed paste so the input writer wraps a paste in
     // markers from the first paste after arming, instead of sending each line
     // break as Enter until the app happens to re-emit the mode.
     if state.bracketed_paste {
@@ -3474,7 +3462,23 @@ impl VtChannel {
         Some((since_last, self.prev_gap_ms.load(Ordering::Relaxed)))
     }
 
-    fn write_input(&self, bytes: &[u8]) -> bool {
+    pub(crate) fn input_cursor_mode(&self) -> bool {
+        self.app_cursor.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn is_current_input_writer(self: &Arc<Self>) -> bool {
+        live_input_writer(&self.name).is_some_and(|current| Arc::ptr_eq(&current, self))
+    }
+
+    pub(crate) fn paste_input(&self, text: &str) -> bool {
+        let bracketed = self
+            .parser
+            .lock()
+            .is_ok_and(|p| p.screen().bracketed_paste());
+        self.write_input(&paste_bytes(text, bracketed))
+    }
+
+    pub(crate) fn write_input(&self, bytes: &[u8]) -> bool {
         use std::io::Write;
         if !self.input {
             return false;
@@ -3885,6 +3889,17 @@ pub(crate) fn register_live_for_test(
         .unwrap()
         .insert(name.to_string(), Arc::downgrade(&channel));
     channel
+}
+
+#[cfg(test)]
+pub(crate) fn register_live_input_peer_for_test(
+    name: &str,
+    dir: &std::path::Path,
+) -> (Arc<VtChannel>, UnixStream) {
+    let channel = register_live_for_test(name, dir, true, false);
+    let (writer, peer) = UnixStream::pair().expect("native input socket pair");
+    *channel.stream.lock().unwrap() = Some(writer);
+    (channel, peer)
 }
 
 /// [`register_live_for_test`] holding `target`, as a channel armed on that pane would.
@@ -5282,7 +5297,7 @@ mod tests {
     fn seed_replays_bracketed_paste_mode() {
         // An agent enables DECSET 2004 once at startup. A channel armed later
         // seeds from `capture-pane`, which carries no modes, so the flag must be
-        // replayed or `try_send_paste` sends a multi-line paste unbracketed and
+        // replayed or the input writer sends a multi-line paste unbracketed and
         // the agent submits it line by line.
         let on = PaneSeedState {
             bracketed_paste: true,
