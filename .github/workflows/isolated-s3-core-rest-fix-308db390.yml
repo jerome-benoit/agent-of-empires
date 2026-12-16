@@ -1,0 +1,49 @@
+name: S3 Native admission and bound socket proof
+on:
+  push:
+    branches: [ci/5083-native-core-rest-fix-308db390]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 34
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Confirm exact source and prepare tmux
+        run: |
+          git switch --detach HEAD^1
+          git rev-parse HEAD
+          test "$(git rev-parse HEAD)" = 9bd3108f739c070aee5cde21794e32c5d3e3b26b
+          test "$(git rev-parse 'HEAD^{tree}')" = 308db39094c2ab5a922714549ef2ed5d29d451d0
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Verify native admission, effect and non-replay
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          failed=0
+          run_one() {
+            local case_name=$1 log
+            shift
+            log=$(mktemp)
+            if ! cargo test --locked "$@" "$case_name" -- --test-threads=1 2>&1 | tee "$log"; then
+              failed=1
+            fi
+            if ! grep -Eq "^test [^ ]+::$case_name \.\.\. ok$" "$log"; then
+              failed=1
+            fi
+          }
+          for case_name in start_paths_refuse_archived_and_trashed_sessions an_mcp_send_types_into_the_pane_it_checked a_declared_blocked_marker_refuses_a_live_send a_declared_blocked_marker_refuses_a_live_send_without_a_ready_caption a_terminal_send_checks_and_types_into_the_pinned_pane a_terminal_send_clears_the_pending_turn_with_one_blocking_slot a_terminal_send_supersedes_the_pending_initial_turn a_terminal_send_waits_out_a_draft_and_refuses_one_that_stays a_cancelled_terminal_send_keeps_the_profile_namespace_until_it_finishes drain_clears_a_live_minting_forks_intent_on_its_child_only worker_defers_to_live_owner_when_entry_steal_found_no_session worker_flags_lock_loss_and_drops_resize_after_external_steal fresh_send_uses_peer_launch_committed_before_admission queued_send_refuses_a_durable_command_edit_before_ensure send_strips_bracketed_paste_escape_from_captured_snippet send_refuses_a_live_pane_a_peer_shelved terminal_sessions_send_and_read_through_their_pane mcp_terminal_send_refuses_an_ignore_committed_after_the_snapshot terminal_send_errors_map_to_documented_kinds the_final_send_never_retargets_another_pane observed_input_refuses_a_replacement_before_text_or_delayed_enter observed_input_delivers_long_bytes_and_alt_hash_exactly drain_commit_binds_a_minting_forks_child_and_refuses_its_parent stale_capture_does_not_reserve_a_newer_lifecycle drain_defers_capture_while_trash_owns_lifecycle live_send_drops_a_queued_batch_when_its_pane_is_respawned queued_resize_batch_does_not_dispatch_after_its_native_lease_is_revoked input_refused_before_resize_reports_the_skipped_resize worker_resizes_while_it_owns_the_lock live_send_worker_reports_failed_resize a_takeover_ends_live_mode_with_a_footer_line_not_a_dialog bound_websocket_paste_does_not_submit_to_a_respawned_pane bound_websocket_input_rejects_a_new_durable_generation_on_the_same_pane; do
+            run_one "$case_name" --lib
+          done
+          run_one daemon_session_id_drain_updates_state_and_sessions_json --test integration
+          exit "$failed"
