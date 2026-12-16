@@ -4,7 +4,7 @@ use super::tmux_no_server_running;
 use crate::session::config::{
     resolve_tmux_setting, tmux_setting_writes, Config, TmuxOptionWrite, TmuxSetting,
 };
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use std::sync::OnceLock;
 
 pub(crate) const PANE_ENV_FILE_PREFIX: &str = "aoe-pane-env-";
@@ -632,7 +632,39 @@ pub(crate) fn observe_pane(
     let pane = panes
         .first()
         .ok_or_else(|| anyhow::anyhow!("pane identity unavailable"))?;
-    let mut command = crate::tmux::tmux_query_command();
+    observe_pane_target(crate::tmux::tmux_query_command(), pane, deadline).map(Some)
+}
+
+pub(crate) fn observe_input_pane(
+    session_name: &str,
+    pane: &str,
+    deadline: &crate::tmux::TmuxCommandDeadline,
+) -> Result<crate::session::LegacyToolObservation> {
+    let (first, state, _) =
+        observe_pane(session_name, deadline)?.context("terminal pane is unavailable")?;
+    if pane == first.identity.pane_id {
+        anyhow::ensure!(state == PaneProbe::Alive, "terminal pane is not alive");
+        return Ok(first);
+    }
+    let (selected, state, _) = observe_pane_target(
+        crate::tmux::tmux_query_command_for_socket(&first.server.socket),
+        pane,
+        deadline,
+    )?;
+    anyhow::ensure!(
+        state == PaneProbe::Alive
+            && selected.identity.session_id == first.identity.session_id
+            && selected.server == first.server,
+        "terminal pane no longer belongs to the selected session"
+    );
+    Ok(selected)
+}
+
+fn observe_pane_target(
+    mut command: std::process::Command,
+    pane: &str,
+    deadline: &crate::tmux::TmuxCommandDeadline,
+) -> Result<(crate::session::LegacyToolObservation, PaneProbe, bool)> {
     command.args([
         "display-message", "-p", "-t", pane,
         "#{n:socket_path}|#{socket_path}|#{session_id}|#{pane_id}|#{pane_pid}|#{pid}|#{pane_dead}|#{pane_current_command}|#{pane_start_command}",
@@ -704,7 +736,7 @@ pub(crate) fn observe_pane(
         current_command,
         start_command.contains(PANE_ENV_FILE_PREFIX),
     );
-    Ok(Some((observation, state, shell)))
+    Ok((observation, state, shell))
 }
 
 /// Fresh observation of the pane this launch created. None means ownership changed.

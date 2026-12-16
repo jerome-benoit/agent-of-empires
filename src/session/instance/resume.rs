@@ -42,6 +42,12 @@ pub(crate) struct RevivalTarget {
     pub(crate) state: crate::tmux::utils::PaneProbe,
 }
 
+impl RevivalTarget {
+    pub(crate) fn observation(&self) -> &LegacyToolObservation {
+        &self.pane
+    }
+}
+
 pub(crate) struct PreparedLaunchReservation {
     pub(crate) generation: u64,
     pub(super) revival: Option<RevivalTarget>,
@@ -878,6 +884,18 @@ impl Instance {
         reservation: PreparedLaunchReservation,
         hook_result: Result<()>,
     ) -> Result<StartOutcome> {
+        self.finish_reserved_launch_with_receipt(storage, size, options, reservation, hook_result)
+            .map(|(outcome, _)| outcome)
+    }
+
+    pub(crate) fn finish_reserved_launch_with_receipt(
+        &mut self,
+        storage: &dyn crate::session::SessionStore,
+        size: Option<(u16, u16)>,
+        options: ResumeLaunchOptions,
+        reservation: PreparedLaunchReservation,
+        hook_result: Result<()>,
+    ) -> Result<(StartOutcome, Option<std::sync::Arc<LegacyToolObservation>>)> {
         let PreparedLaunchReservation {
             generation,
             revival,
@@ -952,7 +970,7 @@ impl Instance {
                             }
                         };
                     }
-                    return outcome;
+                    return outcome.map(|outcome| (outcome, None));
                 }
                 let (probe, prior) = born
                     .as_ref()
@@ -978,13 +996,15 @@ impl Instance {
             }
         };
         if let StartOutcome::Indeterminate { cause } = outcome {
-            return self.preserve_indeterminate_launch(
-                storage,
-                generation,
-                &probe,
-                sandbox_prior.as_ref(),
-                cause,
-            );
+            return self
+                .preserve_indeterminate_launch(
+                    storage,
+                    generation,
+                    &probe,
+                    sandbox_prior.as_ref(),
+                    cause,
+                )
+                .map(|outcome| (outcome, None));
         }
         let expected = matches!(
             outcome,
@@ -993,18 +1013,20 @@ impl Instance {
         .then_some(&probe.expected);
         if let Err(error) = self.commit_lifecycle_launch(storage, generation, restart, expected) {
             if let Some(&cause) = error.downcast_ref::<LaunchIndeterminateCause>() {
-                return self.preserve_indeterminate_launch(
-                    storage,
-                    generation,
-                    &probe,
-                    sandbox_prior.as_ref(),
-                    cause,
-                );
+                return self
+                    .preserve_indeterminate_launch(
+                        storage,
+                        generation,
+                        &probe,
+                        sandbox_prior.as_ref(),
+                        cause,
+                    )
+                    .map(|outcome| (outcome, None));
             }
             self.fail_reserved_launch(storage, generation, &error, None, None);
             return Err(error);
         }
-        Ok(outcome)
+        Ok((outcome, probe.pane))
     }
 
     /// Tear down the outgoing pane, carry the conversation, then build the

@@ -288,14 +288,16 @@ fn paste_payload(mut text: String, submit: bool) -> String {
 
 /// Paste, then Enter after the agent's paste-burst delay when submitting. A live input
 /// channel (tmux 3.8) is the pane's single writer, so the paste and the Enter ride it to
-/// stay ordered with keystrokes; otherwise tmux's paste path takes them. `false` when the
-/// pane took nothing.
+/// stay ordered with keystrokes. Do not retry on tmux after selecting a writer:
+/// a write error does not prove that the writer took no bytes.
 fn deliver_paste(tmux_name: &str, text: &str, submit: bool, enter_delay_ms: u64) -> bool {
     #[cfg(unix)]
-    if crate::tmux::vt::input_mode(tmux_name).is_some()
-        && deliver_paste_via_channel(tmux_name, text, submit, enter_delay_ms)
-    {
-        return true;
+    if let Some(writer) = crate::tmux::vt::live_input_writer(tmux_name) {
+        return deliver_paste_via_channel(&writer, text, submit, || {
+            if enter_delay_ms > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(enter_delay_ms));
+            }
+        });
     }
     let session = crate::tmux::Session::from_name(tmux_name);
     let result = if submit {
@@ -309,26 +311,24 @@ fn deliver_paste(tmux_name: &str, text: &str, submit: bool, enter_delay_ms: u64)
     result.is_ok()
 }
 
-/// `send_keys_with_delay` over the input channel; `false` when the channel is gone before
-/// anything was written.
+/// Returns whether the writer accepted the body, even if submission was refused.
 #[cfg(unix)]
 fn deliver_paste_via_channel(
-    tmux_name: &str,
+    writer: &Arc<crate::tmux::vt::VtChannel>,
     text: &str,
     submit: bool,
-    enter_delay_ms: u64,
+    before_submit: impl FnOnce(),
 ) -> bool {
-    use crate::tmux::vt::{try_send_input, try_send_paste};
     use crate::tmux::SubmitText;
     let sent = match (submit, crate::tmux::submit_text(text)) {
-        (true, SubmitText::Literal(payload)) => try_send_input(tmux_name, payload.as_bytes()),
-        _ => try_send_paste(tmux_name, text),
+        (true, SubmitText::Literal(payload)) => writer.write_input(payload.as_bytes()),
+        _ => writer.paste_input(text),
     };
     if sent && submit {
-        if enter_delay_ms > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(enter_delay_ms));
+        before_submit();
+        if writer.is_current_input_writer() {
+            writer.write_input(b"\r");
         }
-        try_send_input(tmux_name, b"\r");
     }
     sent
 }
@@ -346,12 +346,19 @@ struct InputWake {
 }
 
 impl InputWake {
-    fn spawn(wake: (Arc<AppState>, String)) -> Self {
+    fn spawn(wake: (Arc<AppState>, String), route: Option<Arc<LiveInputRoute>>) -> Self {
         let (requests, mut queued) = tokio::sync::mpsc::channel::<()>(1);
         let worker = tokio::spawn(async move {
             let (state, id) = wake;
             while queued.recv().await.is_some() {
-                if let Err(error) = state.session_service.touch_after_direct_input(&id).await {
+                let route = route.clone();
+                if let Err(error) = state
+                    .session_service
+                    .touch_after_direct_input_if(&id, move |row| {
+                        route.as_ref().is_none_or(|route| route.matches(row))
+                    })
+                    .await
+                {
                     warn!(target: "terminal.ws", session = %id, %error,
                         "failed to wake an ignored session after input");
                 }
@@ -843,7 +850,10 @@ pub async fn live_terminal_ws(
     // The pace is read from configuration for a plugin-declared tool, so it
     // resolves after the guard is dropped: resolving it under the read guard
     // blocks a worker, and every writer of `instances` behind it, on disk I/O.
-    let target = target.map(|(tmux_name, instance)| (tmux_name, instance.send_keys_enter_delay()));
+    let target = target.map(|(tmux_name, instance)| {
+        let delay = instance.send_keys_enter_delay();
+        (tmux_name, instance, delay)
+    });
 
     let read_only = state.read_only;
     let shutdown = state.shutdown.clone();
@@ -852,7 +862,7 @@ pub async fn live_terminal_ws(
     // Input into the pane is the operator typing in this session, which wakes it.
     let wake = Some((state.clone(), id.clone()));
     match target {
-        Some((tmux_name, enter_delay_ms)) => ws
+        Some((tmux_name, instance, enter_delay_ms)) => ws
             .protocols(["aoe-auth"])
             .on_upgrade(move |socket| async move {
                 let _ = work
@@ -861,7 +871,11 @@ pub async fn live_terminal_ws(
                         handle_live_ws(
                             socket,
                             tmux_name,
-                            LiveInput { read_only, wake },
+                            LiveInput {
+                                read_only,
+                                wake,
+                                selected: (!read_only).then_some(instance),
+                            },
                             shutdown,
                             LiveTransport::Grid,
                             enter_delay_ms,
@@ -971,6 +985,7 @@ async fn live_shell_ws(
 
     let revive_state = state.clone();
     let revive_id = id.clone();
+    let selected = (!state.read_only).then(|| inst.clone());
     let revived = state
         .runtime
         .work
@@ -1014,7 +1029,11 @@ async fn live_shell_ws(
                     handle_live_ws(
                         socket,
                         tmux_name,
-                        LiveInput { read_only, wake },
+                        LiveInput {
+                            read_only,
+                            wake,
+                            selected,
+                        },
                         shutdown,
                         LiveTransport::Snapshot,
                         0,
@@ -1030,6 +1049,170 @@ async fn live_shell_ws(
 struct LiveInput {
     read_only: bool,
     wake: Option<(Arc<AppState>, String)>,
+    selected: Option<crate::session::Instance>,
+}
+
+struct LiveInputRoute {
+    store: crate::session::storage::NativeInputStore,
+    row_id: String,
+    created: crate::time::Timestamp,
+    generation: u64,
+    pane: crate::session::LegacyToolObservation,
+    validated: std::sync::Mutex<Option<crate::session::storage::NativeInputRevision>>,
+}
+
+impl LiveInputRoute {
+    fn capture(row: crate::session::Instance, name: &str) -> anyhow::Result<Self> {
+        let store = crate::session::Storage::open_reference(&row.source_profile)?
+            .bind_native_input(&row.id)?;
+        let (pane, state, _) =
+            crate::tmux::utils::observe_pane(name, &crate::tmux::TmuxCommandDeadline::new())?
+                .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+        anyhow::ensure!(
+            state == crate::tmux::utils::PaneProbe::Alive,
+            crate::session::LifecycleReservationError::Superseded
+        );
+        let route = Self {
+            store,
+            row_id: row.id,
+            created: row.created_at,
+            generation: row.lifecycle_generation,
+            pane,
+            validated: std::sync::Mutex::new(None),
+        };
+        drop(route.lock()?);
+        Ok(route)
+    }
+
+    fn matches(&self, row: &crate::session::Instance) -> bool {
+        row.id == self.row_id
+            && row.created_at == self.created
+            && row.lifecycle_generation == self.generation
+            && row.source_profile == self.store.profile()
+    }
+
+    fn lock(&self) -> anyhow::Result<crate::session::StorageFlock> {
+        let lock = self.store.acquire_lifecycle_lock()?;
+        let revision = self.store.revision()?;
+        let mut validated = self
+            .validated
+            .lock()
+            .map_err(|_| crate::session::LifecycleReservationError::Superseded)?;
+        if *validated != Some(revision) {
+            let (revision, rows) = self.store.load_complete()?;
+            let mut matching = rows.iter().filter(|row| row.id == self.row_id);
+            let row = matching
+                .next()
+                .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+            anyhow::ensure!(
+                matching.next().is_none()
+                    && self.matches(row)
+                    && !row.has_fresh_lifecycle_reservation(crate::time::Timestamp::now()),
+                crate::session::LifecycleReservationError::Superseded
+            );
+            row.ensure_startable()?;
+            *validated = Some(revision);
+        }
+        Ok(lock)
+    }
+
+    #[cfg(unix)]
+    fn writer(&self, name: &str) -> anyhow::Result<Option<Arc<crate::tmux::vt::VtChannel>>> {
+        let writer = crate::tmux::vt::live_input_writer(name);
+        if let Some(writer) = &writer {
+            anyhow::ensure!(
+                writer.matches_input_pane(&self.pane)
+                    && crate::tmux::utils::probe_owned_pane(
+                        name,
+                        &self.pane,
+                        &crate::tmux::TmuxCommandDeadline::new(),
+                    )?
+                    .is_some_and(|probe| probe.state == crate::tmux::utils::PaneProbe::Alive),
+                crate::session::LifecycleReservationError::Superseded
+            );
+        }
+        Ok(writer)
+    }
+
+    fn send_bytes(&self, name: &str, bytes: &[u8]) -> anyhow::Result<()> {
+        let _owned = self.lock()?;
+        #[cfg(unix)]
+        if let Some(writer) = self.writer(name)? {
+            let bytes = translate_cursor_keys(bytes, writer.input_cursor_mode());
+            anyhow::ensure!(writer.write_input(&bytes), "selected input writer failed");
+            return Ok(());
+        }
+        #[cfg(unix)]
+        if let Some(app_cursor) = crate::tmux::vt::cursor_mode_for_pane(name, &self.pane) {
+            let bytes = translate_cursor_keys(bytes, app_cursor);
+            return crate::tmux::Session::send_observed_input_bytes(&self.pane, &bytes);
+        }
+        #[cfg(not(unix))]
+        let _ = name;
+        crate::tmux::Session::send_observed_input_bytes(&self.pane, bytes)
+    }
+
+    fn paste(&self, name: &str, text: &str, submit: bool, delay: u64) -> anyhow::Result<()> {
+        let owned = self.lock()?;
+        #[cfg(unix)]
+        if let Some(writer) = self.writer(name)? {
+            use crate::tmux::SubmitText;
+            let written = match (submit, crate::tmux::submit_text(text)) {
+                (true, SubmitText::Literal(payload)) => writer.write_input(payload.as_bytes()),
+                _ => writer.paste_input(text),
+            };
+            anyhow::ensure!(written, "selected input writer failed");
+            drop(owned);
+            if submit {
+                Self::wait_before_submit(delay);
+                let _owned = self.lock()?;
+                anyhow::ensure!(
+                    self.writer(name)?
+                        .is_some_and(|current| Arc::ptr_eq(&current, &writer))
+                        && writer.write_input(b"\r"),
+                    "selected input writer changed before submission"
+                );
+            }
+            return Ok(());
+        }
+        #[cfg(not(unix))]
+        let _ = name;
+        crate::tmux::Session::send_observed_input_body(&self.pane, text, submit)?;
+        drop(owned);
+        if submit {
+            Self::wait_before_submit(delay);
+            let _owned = self.lock()?;
+            #[cfg(unix)]
+            anyhow::ensure!(
+                self.writer(name)?.is_none(),
+                "input writer changed before submission"
+            );
+            crate::tmux::Session::submit_observed_input(&self.pane)?;
+        }
+        Ok(())
+    }
+
+    fn wait_before_submit(delay: u64) {
+        if delay > 0 {
+            std::thread::sleep(Duration::from_millis(delay));
+        }
+    }
+}
+
+async fn close_unbound_input(
+    out: &tokio::sync::mpsc::Sender<Message>,
+    stopped: &tokio_util::sync::CancellationToken,
+) {
+    let _ = tokio::time::timeout(Duration::from_secs(1), async {
+        let frame = axum::extract::ws::CloseFrame {
+            code: CLOSE_CODE_TRY_AGAIN_LATER,
+            reason: "input_unavailable".into(),
+        };
+        if out.send(Message::Close(Some(frame))).await.is_ok() {
+            stopped.cancelled().await;
+        }
+    })
+    .await;
 }
 
 /// `enter_delay_ms` is the agent's paste-burst guard before a submitting Enter; 0 for shells.
@@ -1090,8 +1273,17 @@ async fn handle_live_ws_inner(
     enter_delay_ms: u64,
     #[cfg(test)] test_hooks: TestHooks,
 ) {
-    let LiveInput { read_only, wake } = input;
-    let wake = wake.map(InputWake::spawn);
+    let LiveInput {
+        read_only,
+        wake,
+        selected,
+    } = input;
+    let route = if let Some(row) = selected {
+        let name = tmux_name.clone();
+        Some(tokio::task::spawn_blocking(move || LiveInputRoute::capture(row, &name)).await)
+    } else {
+        None
+    };
     match wait_for_tmux_ready(&tmux_name).await {
         PaneReadiness::Ready => {}
         PaneReadiness::Dead => {
@@ -1106,6 +1298,16 @@ async fn handle_live_ws_inner(
         }
     }
 
+    let route = match route {
+        Some(Ok(Ok(route))) => Some(Arc::new(route)),
+        Some(_) => {
+            close_early(&mut socket, CLOSE_CODE_TRY_AGAIN_LATER, "input_unavailable").await;
+            return;
+        }
+        None => None,
+    };
+
+    let wake = wake.map(|wake| InputWake::spawn(wake, route.clone()));
     let settings = Arc::new(LiveSettings::new());
     // Identifies this connection in the cross-process size-owner lock (shared
     // with the web PTY attach and the native TUI via tmux user options).
@@ -2082,31 +2284,42 @@ async fn handle_live_ws_inner(
                         let send_nudge = Arc::clone(&nudge);
                         let name = tmux_name.clone();
                         let bytes = data.to_vec();
+                        let route = route.clone();
                         // A live VT channel with socket input (ours or another
                         // surface's) is the pane's single input writer;
                         // otherwise input goes through tmux send-keys. Cursor
                         // keys are re-encoded for the pane's DECCKM state
                         // before either.
                         let sent = tokio::task::spawn_blocking(move || {
+                            if let Some(route) = route {
+                                let result = route.send_bytes(&name, &bytes);
+                                if let Err(error) = &result {
+                                    warn!(target: "terminal.ws", tmux = %name, %error, "bound input refused");
+                                }
+                                return result.ok().map(|()| true);
+                            }
+                            #[cfg(unix)]
+                            if let Some(writer) = crate::tmux::vt::live_input_writer(&name) {
+                                let bytes = translate_cursor_keys(&bytes, writer.input_cursor_mode());
+                                return Some(writer.write_input(&bytes));
+                            }
                             #[cfg(unix)]
                             let bytes = pane_input_bytes(&name, bytes);
-                            #[cfg(unix)]
-                            if crate::tmux::vt::input_mode(&name).is_some()
-                                && crate::tmux::vt::try_send_input(&name, &bytes)
-                            {
-                                return true;
-                            }
                             let session = crate::tmux::Session::from_name(&name);
                             match session.send_raw_bytes(&bytes) {
-                                Ok(()) => true,
+                                Ok(()) => Some(true),
                                 Err(e) => {
                                     warn!(target: "terminal.ws", tmux = %name, kind = "live", "send_raw_bytes failed: {}", e);
-                                    false
+                                    Some(false)
                                 }
                             }
                         })
                         .await
-                        .unwrap_or(false);
+                        .unwrap_or(None);
+                        let Some(sent) = sent else {
+                            close_unbound_input(&out_tx, &capture_stop).await;
+                            break;
+                        };
                         if sent {
                             if let Some(wake) = wake.as_ref() {
                                 wake.request();
@@ -2270,12 +2483,25 @@ async fn handle_live_ws_inner(
                                     continue;
                                 }
                                 let name = tmux_name.clone();
+                                let route = route.clone();
                                 // Awaited like binary input, so it lands after earlier keystrokes.
                                 let sent = tokio::task::spawn_blocking(move || {
-                                    deliver_paste(&name, &text, submit, enter_delay_ms)
+                                    if let Some(route) = route {
+                                        let result = route.paste(&name, &text, submit, enter_delay_ms);
+                                        if let Err(error) = &result {
+                                            warn!(target: "terminal.ws", tmux = %name, %error, "bound paste refused");
+                                        }
+                                        result.ok().map(|()| true)
+                                    } else {
+                                        Some(deliver_paste(&name, &text, submit, enter_delay_ms))
+                                    }
                                 })
                                 .await
-                                .unwrap_or(false);
+                                .unwrap_or(None);
+                                let Some(sent) = sent else {
+                                    close_unbound_input(&out_tx, &capture_stop).await;
+                                    break;
+                                };
                                 if sent {
                                     if let Some(wake) = wake.as_ref() {
                                         wake.request();
@@ -2676,6 +2902,93 @@ mod tests {
                 "{read_only} {is_owner}"
             );
         }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn bound_websocket_input_rejects_a_new_durable_generation_on_the_same_pane(
+    ) -> anyhow::Result<()> {
+        if !crate::tmux::is_tmux_available() {
+            crate::test_require::skip_or_fail("tmux not available");
+            return Ok(());
+        }
+        let _home = crate::session::test_support::isolate_app_dir();
+        let guard = crate::tmux::test_helpers::TmuxTestSession::new("ws-input-generation");
+        let tmux = crate::tmux::Session::from_name(guard.name());
+        tmux.create("/tmp", Some("cat"), "default")?;
+        let mut row = crate::session::Instance::new("ws input", "/tmp");
+        row.source_profile = "default".into();
+        crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
+        let route = LiveInputRoute::capture(row.clone(), guard.name())?;
+        route.send_bytes(guard.name(), b"first")?;
+
+        let storage = crate::session::Storage::new_unwatched("default")?;
+        row.lifecycle_generation += 1;
+        storage.update(|rows, _| {
+            rows[0].lifecycle_generation = row.lifecycle_generation;
+            Ok(())
+        })?;
+        let error = route
+            .send_bytes(guard.name(), b"stale")
+            .expect_err("old socket lost admission");
+        assert!(
+            error.is::<crate::session::LifecycleReservationError>(),
+            "{error:#}"
+        );
+        let fresh = LiveInputRoute::capture(row, guard.name())?;
+        assert_eq!(route.pane, fresh.pane);
+        fresh.send_bytes(guard.name(), b"fresh")?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let screen = tmux.capture_pane(20)?;
+            if screen.contains("firstfresh") {
+                assert!(!screen.contains("stale"), "{screen}");
+                break;
+            }
+            assert!(Instant::now() < deadline, "{screen}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_delayed_websocket_submit_does_not_follow_the_replacement_writer() -> anyhow::Result<()> {
+        use std::io::Read;
+
+        let fixture = tempfile::tempdir()?;
+        let name = fixture.path().to_str().unwrap();
+        let old_dir = tempfile::tempdir()?;
+        let new_dir = tempfile::tempdir()?;
+        let (old, mut old_peer) =
+            crate::tmux::vt::register_live_input_peer_for_test(name, old_dir.path());
+        let mut replacement = None;
+        assert!(deliver_paste_via_channel(&old, "BODY", true, || {
+            replacement = Some(crate::tmux::vt::register_live_input_peer_for_test(
+                name,
+                new_dir.path(),
+            ));
+        }));
+        let (fresh, mut fresh_peer) = replacement.unwrap();
+        old_peer.set_nonblocking(true)?;
+        let mut body = [0; 4];
+        old_peer.read_exact(&mut body)?;
+        assert_eq!(&body, b"BODY");
+        let mut unexpected = [0; 1];
+        assert_eq!(
+            old_peer.read(&mut unexpected).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        assert!(deliver_paste_via_channel(&fresh, "FRESH", true, || {}));
+        fresh_peer.set_nonblocking(true)?;
+        let mut written = [0; 6];
+        fresh_peer.read_exact(&mut written)?;
+        assert_eq!(&written, b"FRESH\r");
+        assert_eq!(
+            fresh_peer.read(&mut unexpected).unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        Ok(())
     }
 
     #[test]
@@ -3418,6 +3731,7 @@ mod tests {
                                 LiveInput {
                                     read_only: true,
                                     wake: None,
+                                    selected: None,
                                 },
                                 shutdown,
                                 LiveTransport::Grid,
@@ -3628,6 +3942,7 @@ mod tests {
                             LiveInput {
                                 read_only,
                                 wake: None,
+                                selected: None,
                             },
                             shutdown,
                             LiveTransport::Grid,
@@ -4527,7 +4842,7 @@ mod tests {
         let state = crate::server::test_support::build_test_app_state(vec![managed]);
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
 
-        let wake = InputWake::spawn((Arc::clone(&state), "typed".into()));
+        let wake = InputWake::spawn((Arc::clone(&state), "typed".into()), None);
         wake.request();
         wake.stop().await;
 

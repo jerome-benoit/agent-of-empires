@@ -10021,6 +10021,58 @@ mod open_file {
 }
 
 #[tokio::test]
+#[serial_test::serial]
+async fn queued_send_refuses_a_durable_command_edit_before_ensure() -> anyhow::Result<()> {
+    if !crate::tmux::is_tmux_available() {
+        crate::test_require::skip_or_fail("tmux not available");
+        return Ok(());
+    }
+    let _home = crate::session::test_support::isolate_app_dir();
+    let mut row = Instance::new("queued send", "/tmp");
+    row.source_profile = "default".into();
+    row.command = "old-command".into();
+    row.status = Status::Stopped;
+    crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
+    let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
+    crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
+    let (entered, release) =
+        lifecycle::launch_hook_gate::arm(&row.id, lifecycle::launch_hook_gate::Stage::BeforeLocks);
+    let id = row.id.clone();
+    let pending = tokio::spawn(async move {
+        Box::pin(send_message(
+            State(state),
+            Path(id),
+            Ok(Json(SendMessageRequest {
+                message: "do not deliver".into(),
+                revive: true,
+            })),
+        ))
+        .await
+        .into_response()
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), entered).await??;
+    let storage = crate::session::Storage::new_unwatched("default")?;
+    storage.update(|rows, _| {
+        rows[0].command = "peer-command".into();
+        Ok(())
+    })?;
+    release
+        .send(())
+        .map_err(|_| anyhow::anyhow!("Ensure exited before release"))?;
+
+    let response = pending.await?;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = axum::body::to_bytes(response.into_body(), 4096).await?;
+    let error: serde_json::Value = serde_json::from_slice(&body)?;
+    assert_eq!(error["error"], "lifecycle_superseded", "{error}");
+    let stored = storage.load()?;
+    assert_eq!(stored[0].command, "peer-command");
+    assert_eq!(stored[0].lifecycle_generation, row.lifecycle_generation);
+    assert!(stored[0].lifecycle_reservation.is_none());
+    Ok(())
+}
+
+#[tokio::test]
 async fn send_message_refreshes_instance_after_instance_lock() {
     let _home = crate::session::test_support::isolate_app_dir();
     let inst = make_test_instance();
