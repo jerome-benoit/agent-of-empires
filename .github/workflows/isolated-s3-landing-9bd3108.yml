@@ -1,0 +1,44 @@
+name: S3 review follow-up proof
+on:
+  push:
+    branches: [ci/5083-landing-coderabbit-l2mj0c]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 5
+          persist-credentials: false
+      - name: Record exact candidate and prepare tmux
+        run: |
+          code=3507efa5101b519582dc55d7c5dca9fe24e51a32
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-landing-9bd3108.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = 4fe34b51d6d03b4674a3677f4167547a5170db54
+          test "$(git rev-parse HEAD~3)" = 9bd3108f739c070aee5cde21794e32c5d3e3b26b
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Check formatting and compile once
+        run: |
+          cargo fmt --check
+          cargo test --locked --lib --no-run
+      - name: Verify the five focused paths and their callers
+        run: |
+          set -euo pipefail
+          fail=0
+          for case_name in stalled_paste_load_times_out_without_attempting_the_effect tmux_command_timeout_kills_a_stalled_client live_channel_survives_a_split_before_its_pane acquire_does_not_reuse_a_dead_channel paste_through_a_failed_channel_keeps_its_pane_only_while_it_is_in_the_session live_dispatch_delivers_named_keys_and_repeats_to_the_bound_pane live_send_drops_a_queued_batch_when_its_pane_is_respawned bound_websocket_closes_on_stale_binary_and_paste_frames bound_websocket_input_rejects_a_new_durable_generation_on_the_same_pane bound_websocket_paste_does_not_submit_to_a_respawned_pane observed_input_refuses_a_replacement_before_text_or_delayed_enter observed_input_delivers_long_bytes_and_alt_hash_exactly non_owner_socket_cannot_type_or_paste native_input_refuses_contended_lifecycle_and_storage_locks native_input_uses_the_bound_relative_parent_sessions_file stale_container_socket_cannot_adopt_a_peer_generation guarded_input_uses_the_admitted_session_for_a_linked_pane observed_input_rechecks_authorization_between_tmux_chunks refused_launch_release_retries_only_its_owned_reservation send_strips_bracketed_paste_escape_from_captured_snippet fresh_send_uses_peer_launch_committed_before_admission; do
+            log=$(mktemp)
+            if ! cargo test --locked --lib "$case_name" -- --test-threads=1 2>&1 | tee "$log"; then fail=1; fi
+            if ! grep -Eq "^test [^ ]+::$case_name \.\.\. ok$" "$log"; then fail=1; fi
+          done
+          exit "$fail"
