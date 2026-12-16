@@ -1,0 +1,41 @@
+name: S3 Native input effect proof
+on:
+  push:
+    branches: [ci/5083-native-e632763]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: e632763cf182c87d025859e99be71401a7b7dd08
+          persist-credentials: false
+      - name: Confirm exact integrated source and prepare tmux
+        run: |
+          test "$(git rev-parse HEAD)" = e632763cf182c87d025859e99be71401a7b7dd08
+          test "$(git rev-parse 'HEAD^{tree}')" = 4024b527d662cbbc6a09a05cc848563104e266a6
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Prove effect fencing and existing callers
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          failed=0
+          for case_name in observed_input_refuses_a_replacement_before_text_or_delayed_enter a_send_types_into_the_pane_it_checked the_final_send_never_retargets_another_pane; do
+            log=$(mktemp)
+            if ! cargo test --locked --lib "$case_name" -- --test-threads=1 2>&1 | tee "$log"; then
+              failed=1
+            fi
+            if ! grep -Eq "^test [^ ]+::$case_name \.\.\. ok$" "$log"; then
+              failed=1
+            fi
+          done
+          exit "$failed"
