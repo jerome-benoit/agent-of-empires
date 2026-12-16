@@ -1,0 +1,44 @@
+name: S3 review follow-up proof
+on:
+  push:
+    branches: [ci/5083-landing-tessl-pass2-l2mj0c]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Record exact candidate and prepare tmux
+        run: |
+          code=da708c0658ad114b6daae4c20105b9585405e49e
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-landing-9bd3108.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = bf03b7de3fe381376651d1493eca9f931bc650ea
+          test "$(git rev-parse HEAD~2)" = 9bd3108f739c070aee5cde21794e32c5d3e3b26b
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Check formatting and compile once
+        run: |
+          cargo fmt --check
+          cargo test --locked --lib --no-run
+      - name: Verify the five focused paths and their callers
+        run: |
+          set -euo pipefail
+          fail=0
+          for case_name in stalled_paste_load_times_out_without_attempting_the_effect tmux_command_timeout_kills_a_stalled_client live_channel_survives_a_split_before_its_pane acquire_does_not_reuse_a_dead_channel paste_through_a_failed_channel_keeps_its_pane_only_while_it_is_in_the_session live_dispatch_delivers_named_keys_and_repeats_to_the_bound_pane live_send_drops_a_queued_batch_when_its_pane_is_respawned bound_websocket_closes_on_stale_binary_and_paste_frames bound_websocket_input_rejects_a_new_durable_generation_on_the_same_pane bound_websocket_paste_does_not_submit_to_a_respawned_pane observed_input_refuses_a_replacement_before_text_or_delayed_enter observed_input_delivers_long_bytes_and_alt_hash_exactly non_owner_socket_cannot_type_or_paste; do
+            log=$(mktemp)
+            if ! cargo test --locked --lib "$case_name" -- --test-threads=1 2>&1 | tee "$log"; then fail=1; fi
+            if ! grep -Eq "^test [^ ]+::$case_name \.\.\. ok$" "$log"; then fail=1; fi
+          done
+          exit "$fail"
