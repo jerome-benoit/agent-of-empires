@@ -1,0 +1,44 @@
+name: S3 review follow-up proof
+on:
+  push:
+    branches: [ci/5083-landing-coderabbit-fixtures-l2mj0c]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 7
+          persist-credentials: false
+      - name: Record exact candidate and prepare tmux
+        run: |
+          code=6541a578cbbc14b47e0525fdb6593ce36b5b13fe
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-landing-9bd3108.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = d7c9942269149e23a748eb1fe0e9eee7bfd98e90
+          test "$(git rev-parse HEAD~5)" = 9bd3108f739c070aee5cde21794e32c5d3e3b26b
+          sudo apt-get update && sudo apt-get install -y tmux
+          tmux -V
+      - name: Check formatting and compile once
+        run: |
+          cargo fmt --check
+          cargo test --locked --lib --no-run
+      - name: Verify the five focused paths and their callers
+        run: |
+          set -euo pipefail
+          fail=0
+          for case_name in native_input_refuses_contended_lifecycle_and_storage_locks send_strips_bracketed_paste_escape_from_captured_snippet fresh_send_uses_peer_launch_committed_before_admission; do
+            log=$(mktemp)
+            if ! cargo test --locked --lib "$case_name" -- --test-threads=1 2>&1 | tee "$log"; then fail=1; fi
+            if ! grep -Eq "^test [^ ]+::$case_name \.\.\. ok$" "$log"; then fail=1; fi
+          done
+          exit "$fail"
