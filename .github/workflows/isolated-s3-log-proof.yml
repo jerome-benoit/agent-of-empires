@@ -1,0 +1,58 @@
+name: S3 exact input diagnostics proof
+on:
+  push:
+    branches: [ci/5083-log-proof-1a7e8f3]
+permissions:
+  contents: read
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 1a7e8f379f9037e1db994c6bc16610ade26a8231
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = 1a7e8f379f9037e1db994c6bc16610ade26a8231
+          test "$(git rev-parse HEAD^{tree})" = 0d23c56606382f2335e17d71773e1838384ccc88
+      - name: Clippy (all features)
+        run: |
+          mkdir -p target/ci-web-dist
+          printf '<!doctype html><title>aoe clippy placeholder</title>\n' > target/ci-web-dist/index.html
+          AOE_WEB_DIST="$PWD/target/ci-web-dist" cargo clippy -p agent-of-empires -p aoe-daemon-client -p aoe-featured-pins --all-features --all-targets -- -D warnings
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 1a7e8f379f9037e1db994c6bc16610ade26a8231
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = 1a7e8f379f9037e1db994c6bc16610ade26a8231
+          test "$(git rev-parse HEAD^{tree})" = 0d23c56606382f2335e17d71773e1838384ccc88
+      - name: Verify no input payload or subprocess output in logs
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            tui::home::live_send::tests::input_warning_omits_terminal_text_and_subprocess_diagnostics \
+            tui::home::live_send::tests::live_send_drops_a_queued_batch_when_its_pane_is_respawned \
+            server::live_ws::tests::archived_agent_socket_observes_retained_pane_without_claiming; do
+            result=$("$bin" --exact "$test" --nocapture)
+            printf '%s\n' "$result"
+            grep -q '1 passed; 0 failed' <<<"$result"
+          done
