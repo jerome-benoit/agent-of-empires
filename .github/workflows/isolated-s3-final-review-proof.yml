@@ -1,0 +1,56 @@
+name: S3 exact final review proof
+on:
+  push:
+    branches: [ci/5083-final-review-proof-9283d3f]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          set -euo pipefail
+          code=9283d3f22ea0ea0f3517099f116b98498c611040
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-final-review-proof.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = f738257d20a74cc3f9df92e3b0dd44e449d4977f
+          cargo fmt --all --check
+      - name: Build library tests
+        run: cargo test --locked --lib --no-run
+      - name: Verify the live route and downstream callers
+        run: |
+          set -euo pipefail
+          for case in \
+            archived_agent_socket_observes_retained_pane_without_claiming \
+            read_only_socket_cannot_type_paste_or_claim \
+            an_older_peer_still_parses \
+            bound_websocket_closes_on_stale_input_or_idle_replacement \
+            partial_compose_receipt_precedes_stale_pane_disconnect \
+            partial_binary_input_wakes_only_the_pane_that_accepted_it \
+            an_accepted_input_wake_survives_disconnect \
+            guarded_input_exits_copy_mode_without_broadcasting_to_synchronized_panes \
+            receipt_paste_rechecks_authorization_after_loading_its_buffer \
+            stale_shell_socket_cannot_adopt_a_peer_generation \
+            paired_socket_refuses_replacement_between_ensure_and_upgrade \
+            writable_snapshot_follows_its_bound_pane_across_windows \
+            bound_websocket_paste_does_not_submit_to_a_respawned_pane \
+            live_channel_survives_a_split_before_its_pane \
+            worker_flags_lock_loss_and_drops_resize_after_external_steal \
+            forwarder_read_barrier_blocks_snapshot_installation; do
+            log=$(mktemp)
+            cargo test --locked --lib "$case" -- --test-threads=1 2>&1 | tee "$log"
+            grep -Eq "^test .*::$case \.\.\. ok$" "$log"
+          done
