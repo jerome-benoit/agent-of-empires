@@ -1,0 +1,26 @@
+name: S3 exact CodeRabbit follow-up proof
+on:
+  push:
+    branches: [ci/5083-coderabbit-followup-87d0bc2]
+permissions:
+  contents: read
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 87d0bc2e4db56e65b4d26281b0344a7022e3296f
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = 87d0bc2e4db56e65b4d26281b0344a7022e3296f
+          test "$(git rev-parse HEAD^{tree})" = 394a426b96f23b70aa503d43d25af2d7b2a2f549
+      - name: Clippy (all features)
+        run: |
+          mkdir -p target/ci-web-dist
+          printf '<!doctype html><title>aoe clippy placeholder</title>\n' > target/ci-web-dist/index.html
+          AOE_WEB_DIST="$PWD/target/ci-web-dist" cargo clippy -p agent-of-empires -p aoe-daemon-client -p aoe-featured-pins --all-features --all-targets -- -D warnings
