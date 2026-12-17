@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - uses: ./.github/actions/rust-toolchain
       - name: Confirm tree and generate wire from the checked source
@@ -29,6 +29,7 @@ jobs:
           test "$(git rev-parse 'HEAD^{tree}')" = 7bd819fbcad062429f5429371983488131beea84
           tmp=$(mktemp -d)
           mkdir -p "$tmp/src"
+          cp Cargo.lock "$tmp/Cargo.lock"
           cat > "$tmp/Cargo.toml" <<'TOML'
           [package]
           name = "live-wire-proof"
