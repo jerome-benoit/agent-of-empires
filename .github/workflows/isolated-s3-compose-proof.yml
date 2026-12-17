@@ -1,0 +1,76 @@
+name: S3 exact Compose receipt proof
+on:
+  push:
+    branches: [ci/5083-compose-proof-7c5e69b]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm tree and generate wire from the checked source
+        run: |
+          set -euo pipefail
+          code=7c5e69b3dc4bc28a6fc97f4b956594c1bfb0ddea
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-compose-proof.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = 7bd819fbcad062429f5429371983488131beea84
+          tmp=$(mktemp -d)
+          mkdir -p "$tmp/src"
+          cat > "$tmp/Cargo.toml" <<'TOML'
+          [package]
+          name = "live-wire-proof"
+          version = "0.0.0"
+          edition = "2021"
+          [features]
+          typescript = []
+          [dependencies]
+          serde = { version = "=1.0.229", features = ["derive", "rc"] }
+          ts-rs = "=12.0.1"
+          TOML
+          printf 'mod live;\nfn main() { print!("{}", live::typescript_declarations()); }\n' > "$tmp/src/main.rs"
+          git show HEAD^:src/daemon/live.rs > "$tmp/src/live.rs"
+          cargo run --quiet --features typescript --manifest-path "$tmp/Cargo.toml" > "$tmp/baseline.ts"
+          cmp "$tmp/baseline.ts" web/src/lib/generated/liveWire.ts
+          cp src/daemon/live.rs "$tmp/src/live.rs"
+          mkdir "$RUNNER_TEMP/generated-wire"
+          cargo run --quiet --features typescript --manifest-path "$tmp/Cargo.toml" > "$RUNNER_TEMP/generated-wire/liveWire.ts"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: exact-live-wire
+          path: ${{ runner.temp }}/generated-wire/liveWire.ts
+          if-no-files-found: error
+      - name: Compile and run Rust callers on the exact code
+        run: |
+          set -euo pipefail
+          cargo fmt --all --check
+          cargo test --locked --lib --no-run
+          for case in \
+            an_older_peer_still_parses \
+            bound_websocket_closes_on_stale_input_or_idle_replacement \
+            partial_binary_input_wakes_only_the_pane_that_accepted_it \
+            guarded_input_exits_copy_mode_without_broadcasting_to_synchronized_panes \
+            receipt_paste_rechecks_authorization_after_loading_its_buffer \
+            stale_shell_socket_cannot_adopt_a_peer_generation \
+            paired_socket_refuses_replacement_between_ensure_and_upgrade \
+            writable_snapshot_follows_its_bound_pane_across_windows \
+            bound_websocket_paste_does_not_submit_to_a_respawned_pane \
+            live_channel_survives_a_split_before_its_pane \
+            worker_flags_lock_loss_and_drops_resize_after_external_steal \
+            drain_timeout_ignores_late_ack_and_recovers_on_retry; do
+            log=$(mktemp)
+            cargo test --locked --lib "$case" -- --test-threads=1 2>&1 | tee "$log"
+            grep -Eq "^test .*::$case \.\.\. ok$" "$log"
+          done
