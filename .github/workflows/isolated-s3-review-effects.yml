@@ -1,0 +1,50 @@
+name: S3 exact review effects
+on:
+  push:
+    branches: [ci/5083-review-effects-fa5e1af]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code and run named effects and callers
+        run: |
+          set -euo pipefail
+          code=fa5e1af1f9f6675519bee99a17d3cae504a37cde
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-review-effects.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = a6d5f3cba60b91ec1c3661aecc81ddb9540d79fd
+          tmux -V
+          cargo fmt --all --check
+          cargo test --locked --lib --no-run
+          for case in \
+            guarded_input_exits_copy_mode_without_broadcasting_to_synchronized_panes \
+            stale_shell_socket_cannot_adopt_a_peer_generation \
+            paired_socket_refuses_replacement_between_ensure_and_upgrade \
+            bound_websocket_closes_on_stale_input_or_idle_replacement \
+            writable_snapshot_follows_its_bound_pane_across_windows \
+            partial_binary_input_wakes_only_the_pane_that_accepted_it \
+            an_accepted_input_wake_survives_disconnect \
+            observed_input_rechecks_authorization_between_tmux_chunks \
+            bound_websocket_paste_does_not_submit_to_a_respawned_pane \
+            live_channel_survives_a_split_before_its_pane \
+            acquire_does_not_reuse_a_dead_channel \
+            worker_flags_lock_loss_and_drops_resize_after_external_steal \
+            drain_timeout_ignores_late_ack_and_recovers_on_retry; do
+            log=$(mktemp)
+            cargo test --locked --lib "$case" -- --test-threads=1 2>&1 | tee "$log"
+            grep -Eq "^test .*::$case \.\.\. ok$" "$log"
+          done
