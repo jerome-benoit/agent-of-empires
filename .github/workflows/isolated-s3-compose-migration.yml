@@ -1,0 +1,61 @@
+name: S3 exact Compose migration reconciliation
+on:
+  push:
+    branches: [ci/5083-compose-migration-9314650]
+permissions:
+  contents: read
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 9314650dfbfd7eff7d4ea08d91ab8025e2c25796
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = 9314650dfbfd7eff7d4ea08d91ab8025e2c25796
+          test "$(git rev-parse HEAD^{tree})" = 5b3f2beac38486d71c5cf40da78c3ef6a0db686c
+      - name: Clippy (all features)
+        run: |
+          mkdir -p target/ci-web-dist
+          printf '<!doctype html><title>aoe clippy placeholder</title>\n' > target/ci-web-dist/index.html
+          AOE_WEB_DIST="$PWD/target/ci-web-dist" cargo clippy -p agent-of-empires -p aoe-daemon-client -p aoe-featured-pins --all-features --all-targets -- -D warnings
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: 9314650dfbfd7eff7d4ea08d91ab8025e2c25796
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = 9314650dfbfd7eff7d4ea08d91ab8025e2c25796
+          test "$(git rev-parse HEAD^{tree})" = 5b3f2beac38486d71c5cf40da78c3ef6a0db686c
+      - name: Verify refusal, confirmed pane loss and receipt ordering
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            server::api::sessions::tests::a_restart_whose_preferred_account_is_limited_stays_on_its_account \
+            server::live_ws::tests::bound_websocket_closes_on_stale_input_or_idle_replacement \
+            server::live_ws::tests::partial_compose_receipt_precedes_stale_pane_disconnect \
+            server::live_ws::tests::unverified_capture_retries_after_consuming_the_only_output_notification \
+            server::live_ws::tests::writable_snapshot_follows_its_bound_pane_across_windows \
+            server::live_ws::tests::archived_agent_socket_observes_retained_pane_without_claiming; do
+            result=$("$bin" --exact "$test" --nocapture)
+            printf '%s\n' "$result"
+            grep -q '1 passed; 0 failed' <<<"$result"
+          done
