@@ -1,0 +1,77 @@
+name: S3 exact merge and Web input proof
+on:
+  push:
+    branches: [ci/5083-web-raccord-c5b76cde-l2mj0c]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Confirm exact source and configure tmux
+        run: |
+          code=c5b76cde5b6c2bdf0c4ca9620b175ffb8cf8c893
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-web-raccord-c5b76cde.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^1 HEAD^2
+          test "$(git rev-parse 'HEAD^{tree}')" = 996f0396e8290c00f39e070ac483ef55f631d164
+          test "$(git rev-parse HEAD^2)" = 0661aaf1127ac48a415433e9a40c7c96dd527bed
+          if ! command -v tmux; then sudo apt-get update && sudo apt-get install -y tmux; fi
+          tmux -V
+      - name: Check formatting and compile once
+        run: |
+          cargo fmt --check
+          cargo test --locked --lib --no-run
+      - name: Verify the Web, tmux and TUI contracts
+        run: |
+          set -euo pipefail
+          fail=0
+          cases=(
+            bound_paste_and_ignore_wake_survive_capture_but_not_an_intervening_stop
+            writable_snapshot_follows_its_bound_pane_across_windows
+            bound_websocket_input_rejects_a_new_durable_generation_on_the_same_pane
+            bound_websocket_paste_does_not_submit_to_a_respawned_pane
+            bound_websocket_closes_on_stale_binary_and_paste_frames
+            a_delayed_websocket_submit_does_not_follow_the_replacement_writer
+            persisted_shapes_match_the_snapshot
+            guarded_receipt_write_refuses_a_pane_moved_during_foreground_check
+            guarded_receipt_write_accepts_a_payload_over_four_kib
+            guarded_receipt_write_refuses_a_same_name_foreground_replacement
+            guarded_receipt_write_refuses_a_shell_that_resumed_during_the_check
+            guarded_receipt_write_refuses_a_pane_respawned_after_the_probe
+            recovered_composed_send_rechecks_the_foreground_before_enter
+            observed_input_refuses_a_replacement_before_text_or_delayed_enter
+            guarded_input_uses_the_admitted_session_for_a_linked_pane
+            observed_input_rechecks_authorization_between_tmux_chunks
+            stalled_paste_load_times_out_without_attempting_the_effect
+            observed_input_delivers_long_bytes_and_alt_hash_exactly
+            live_channel_survives_a_split_before_its_pane
+            a_send_types_into_the_pane_it_checked
+            recovered_send_uses_the_receipt_pane_instead_of_the_default_target
+            recovered_live_send_worker_keeps_every_input_on_the_receipt_pane
+            pinned_preview_keeps_the_last_frame_on_timeout_and_clears_a_missing_pane
+            ensure_agent_accepts_a_matching_live_pane_after_a_request_error
+            live_send_drops_a_queued_batch_when_its_pane_is_respawned
+            live_dispatch_delivers_named_keys_and_repeats_to_the_bound_pane
+            input_refused_before_resize_reports_the_skipped_resize
+            queued_resize_batch_does_not_dispatch_after_its_native_lease_is_revoked
+            send_strips_bracketed_paste_escape_from_captured_snippet
+            fresh_send_uses_peer_launch_committed_before_admission
+            native_input_refuses_contended_lifecycle_and_storage_locks
+          )
+          for case_name in "${cases[@]}"; do
+            log=$(mktemp)
+            if ! cargo test --locked --lib "$case_name" -- --test-threads=1 2>&1 | tee "$log"; then fail=1; fi
+            if ! grep -Eq "^test [^ ]+::$case_name \.\.\. ok$" "$log"; then fail=1; fi
+          done
+          exit "$fail"
