@@ -1,0 +1,50 @@
+name: S3 exact Ensure receipt proof
+on:
+  push:
+    branches: [ci/5083-ensure-receipt-aae4568]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm tree and compile only the library tests
+        run: |
+          set -euo pipefail
+          code=aae4568a852ed0c793a8a2860b121adbd1ed22ba
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-ensure-receipt.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = 11974e81f7cf22af8aeac9b55e3736ffdd3e2e1d
+          tmux -V
+          cargo fmt --all --check
+          cargo test --locked --lib --no-run
+      - name: Test post-Ensure replacement and the affected callers
+        run: |
+          set -euo pipefail
+          for case in \
+            paired_socket_refuses_replacement_between_ensure_and_upgrade \
+            stale_container_socket_cannot_adopt_a_peer_generation \
+            bound_websocket_closes_on_stale_binary_and_paste_frames \
+            writable_snapshot_follows_its_bound_pane_across_windows \
+            read_only_socket_cannot_type_paste_or_claim \
+            archive_and_trash_receipts_discard_killed_auxiliary_observations \
+            startup_reconcile_keeps_worktree_after_failed_trash_teardown \
+            trash_teardown_failure_allows_explicit_restore_and_purge \
+            trash_retry_finishes_expired_transition_after_startup \
+            queued_tick_preserves_an_auxiliary_created_while_waiting_for_reload; do
+            log=$(mktemp)
+            cargo test --locked --lib "$case" -- --test-threads=1 2>&1 | tee "$log"
+            grep -Eq "^test .*::$case \.\.\. ok$" "$log"
+          done
