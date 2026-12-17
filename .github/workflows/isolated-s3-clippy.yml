@@ -1,0 +1,26 @@
+name: S3 exact Clippy proof
+on:
+  push:
+    branches: [ci/5083-clippy-cfcca8a]
+permissions:
+  contents: read
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: cfcca8a2b61d1b9b9206053207ec0fe2d383feef
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = cfcca8a2b61d1b9b9206053207ec0fe2d383feef
+          test "$(git rev-parse HEAD^{tree})" = 5dce630fddbf6b0d4a316bdeb9e3c38349df739e
+      - name: Clippy (all features)
+        run: |
+          mkdir -p target/ci-web-dist
+          printf '<!doctype html><title>aoe clippy placeholder</title>\n' > target/ci-web-dist/index.html
+          AOE_WEB_DIST="$PWD/target/ci-web-dist" cargo clippy -p agent-of-empires -p aoe-daemon-client -p aoe-featured-pins --all-features --all-targets -- -D warnings
