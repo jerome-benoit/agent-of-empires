@@ -1,0 +1,81 @@
+name: S3 exact pane input and Restore proof
+on:
+  push:
+    branches: [ci/5083-njbrake-8c86d3bf]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 38
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code and compile
+        id: compile
+        run: |
+          set -euo pipefail
+          code=8c86d3bfe4f1877734d70e9e9555877e924d1f3a
+          test "$(git diff --name-only "$code" HEAD)" = .github/workflows/isolated-s3-njbrake-proof.yml
+          git switch --detach "$code"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse 'HEAD^{tree}')" = 24bd68bab8282e0c702ce247d03e0a176cdfea58
+          tmux -V
+          cargo fmt --all --check
+          cargo test --locked --features web,e2e-tests --lib --no-run
+          cargo test --locked --features web,e2e-tests --test e2e --no-run
+      - name: Verify WebSocket behavior and terminal guards
+        run: |
+          set -euo pipefail
+          run_case() {
+            log=$(mktemp)
+            if ! cargo test --locked --features web,e2e-tests --lib "$1" -- --test-threads=1 2>&1 | tee "$log"; then failed=1; fi
+            if ! grep -Eq "^test .*${1}.* \.\.\. ok$" "$log"; then failed=1; fi
+          }
+          failed=0
+          run_case server::live_ws::tests::
+          for case in \
+            persisted_shapes_match_the_snapshot \
+            guarded_receipt_write \
+            recovered_composed_send_rechecks_the_foreground_before_enter \
+            observed_input_refuses_a_replacement_before_text_or_delayed_enter \
+            guarded_input_refuses_tmux_modes_that_do_not_write_only_to_the_receipt \
+            guarded_input_uses_the_admitted_session_for_a_linked_pane \
+            observed_input_rechecks_authorization_between_tmux_chunks \
+            observed_input_delivers_long_bytes_and_alt_hash_exactly \
+            stalled_paste_load_times_out_without_attempting_the_effect \
+            forwarder_exits_when_the_reader_closes_an_idle_pane_socket \
+            live_channel_survives_a_split_before_its_pane \
+            worker_claims_vacant_lock_when_session_appears_late \
+            recovered_live_send_worker_keeps_every_input_on_the_receipt_pane \
+            pinned_heartbeat_tolerates_one_missed_probe_without_signalling_loss \
+            pinned_preview_keeps_the_last_frame_on_timeout_and_clears_a_missing_pane \
+            live_send_drops_a_queued_batch_when_its_pane_is_respawned \
+            live_dispatch_delivers_named_keys_and_repeats_to_the_bound_pane \
+            input_refused_before_resize_reports_the_skipped_resize \
+            queued_resize_batch_does_not_dispatch_after_its_native_lease_is_revoked \
+            fresh_send_uses_peer_launch_committed_before_admission; do
+            run_case "$case"
+          done
+          exit "$failed"
+      - name: Check Restore and VT revocation through the binary
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          for case in purge_restore_race live_vt_revocation_e2e live_send_paste_e2e; do
+            log=$(mktemp)
+            cargo test --locked --features web,e2e-tests --test e2e "$case" -- --test-threads=1 --nocapture 2>&1 | tee "$log"
+            grep -Eq '^test result: ok\. [1-9][0-9]* passed' "$log"
+            ! grep -Ei 'skipping test|not available' "$log"
+          done
