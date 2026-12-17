@@ -1,7 +1,7 @@
 name: S3 real terminal reconnect demo
 on:
   push:
-    branches: [ci/5083-real-not-sent-demo-c440e35]
+    branches: [ci/5083-real-not-sent-demo-c440e35-v2]
 permissions:
   contents: read
 jobs:
@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
@@ -26,7 +26,7 @@ jobs:
       - name: Confirm exact code tree plus recorder only
         run: |
           code=c440e359b9c934be51c61016aee580f229e7c2f4
-          test "$(git rev-parse HEAD^1)" = "$code"
+          test "$(git rev-parse HEAD~2)" = "$code"
           git show -s --format='%H %T' "$code"
           git diff --exit-code "$code" HEAD -- . ':!.github/workflows/isolated-s3-not-sent-demo.yml' ':!web/tests/live/isolated-not-sent-demo.spec.ts'
           tmux -V
@@ -36,6 +36,7 @@ jobs:
         working-directory: web
         env:
           AOE_E2E_BINARY: ${{ github.workspace }}/target/debug/aoe
+          AOE_E2E_DEBUG: '1'
         run: |
           test -x node_modules/.bin/playwright || npm ci
           npx playwright install chromium

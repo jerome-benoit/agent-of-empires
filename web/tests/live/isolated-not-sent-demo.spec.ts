@@ -9,7 +9,7 @@ test("refuses typing during reconnect without replay and clears the notice once 
   page,
   spawnServe,
 }) => {
-  const title = "Terminal reconnect";
+  const title = "terminal-reconnect";
   const serve = await spawnServe({
     seedFn: seedSessionViaAoeAdd({
       title,
