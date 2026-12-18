@@ -1,0 +1,36 @@
+name: S3 exact Compose migration reconciliation
+on:
+  push:
+    branches: [ci/5083-refusal-source-b0b0f64]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: b0b0f64eee57c42beaa85776a8a0e7a63ec7c58c
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = b0b0f64eee57c42beaa85776a8a0e7a63ec7c58c
+          test "$(git rev-parse HEAD^{tree})" = b8663a06f19f8eb550464ab48181fafb06f33f32
+      - name: Verify refusal, confirmed pane loss and receipt ordering
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for i in $(seq 1 32); do
+            result=$("$bin" --exact server::live_ws::tests::writable_snapshot_follows_its_bound_pane_across_windows --nocapture)
+            printf 'Resize iteration %s\n%s\n' "$i" "$result"
+            grep -q '1 passed; 0 failed' <<<"$result"
+          done
