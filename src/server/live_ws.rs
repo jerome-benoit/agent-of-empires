@@ -1181,7 +1181,7 @@ async fn handle_live_ws(
 type RearmHook = Arc<dyn Fn() + Send + Sync>;
 
 #[cfg(test)]
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct TestHooks {
     witness_cycles: bool,
     rearm: Option<RearmHook>,
@@ -2318,6 +2318,12 @@ async fn handle_live_ws_inner(
                             continue;
                         }
                         if !input_allowed(read_only, settings.is_owner.load(Ordering::Relaxed)) {
+                            #[cfg(test)]
+                            if test_hooks.witness_cycles {
+                                let _ = out_tx.send(Message::Text(
+                                    r#"{"type":"test_binary_refusal","reason":"not_owner"}"#.into()
+                                )).await;
+                            }
                             let json = live_json(&LiveServerMessage::InputUnconfirmed);
                             let _ = out_tx.send(Message::Text(json.into())).await;
                             continue;
@@ -2337,6 +2343,12 @@ async fn handle_live_ws_inner(
                         })
                         .await;
                         if !matches!(sent, Ok(Ok(()))) {
+                            #[cfg(test)]
+                            if test_hooks.witness_cycles {
+                                let _ = out_tx.send(Message::Text(
+                                    serde_json::json!({"type":"test_binary_refusal","reason":format!("{sent:?}")}).to_string().into()
+                                )).await;
+                            }
                             warn!(target: "terminal.ws", tmux = %tmux_name, "bound input not confirmed");
                             let json = live_json(&LiveServerMessage::InputUnconfirmed);
                             let _ = out_tx.send(Message::Text(json.into())).await;
@@ -3575,18 +3587,26 @@ mod tests {
         selected: Option<InputSelection>,
         transport: LiveTransport,
     ) -> LiveServer {
-        spawn_live_server_for_row_with_hook(name, rearm_hook, read_only, selected, transport, None)
-            .await
+        spawn_live_server_for_row_with_hooks(
+            name,
+            read_only,
+            selected,
+            transport,
+            TestHooks {
+                rearm: rearm_hook,
+                ..TestHooks::default()
+            },
+        )
+        .await
     }
 
     #[cfg(unix)]
-    async fn spawn_live_server_for_row_with_hook(
+    async fn spawn_live_server_for_row_with_hooks(
         name: &str,
-        rearm_hook: Option<RearmHook>,
         read_only: bool,
         selected: Option<InputSelection>,
         transport: LiveTransport,
-        pasted_body: Option<RearmHook>,
+        hooks: TestHooks,
     ) -> LiveServer {
         let (closed_tx, closed_rx) = tokio::sync::mpsc::unbounded_channel();
         let shutdown = tokio_util::sync::CancellationToken::new();
@@ -3598,8 +3618,7 @@ mod tests {
                 let name = name.clone();
                 let shutdown = route_shutdown.clone();
                 let closed_tx = closed_tx.clone();
-                let rearm_hook = rearm_hook.clone();
-                let pasted_body = pasted_body.clone();
+                let hooks = hooks.clone();
                 let selected = selected.clone();
                 async move {
                     ws.on_upgrade(move |socket| async move {
@@ -3614,11 +3633,7 @@ mod tests {
                             shutdown,
                             transport,
                             0,
-                            TestHooks {
-                                rearm: rearm_hook,
-                                pasted_body,
-                                ..TestHooks::default()
-                            },
+                            hooks,
                         )
                         .await;
                         let _ = closed_tx.send(());
@@ -4182,19 +4197,21 @@ mod tests {
         );
         let mut row = crate::session::Instance::new("partial compose", "/tmp");
         row.source_profile = "default".into();
-        let mut server = spawn_live_server_for_row_with_hook(
+        let mut server = spawn_live_server_for_row_with_hooks(
             guard.name(),
-            None,
             false,
             Some(InputSelection::Agent(row)),
             LiveTransport::Snapshot,
-            Some(Arc::new(move || {
-                let output = crate::tmux::tmux_command()
-                    .args(["respawn-pane", "-k", "-t", &target, &command])
-                    .output()
-                    .unwrap();
-                assert!(output.status.success(), "{:?}", output.stderr);
-            })),
+            TestHooks {
+                pasted_body: Some(Arc::new(move || {
+                    let output = crate::tmux::tmux_command()
+                        .args(["respawn-pane", "-k", "-t", &target, &command])
+                        .output()
+                        .unwrap();
+                    assert!(output.status.success(), "{:?}", output.stderr);
+                })),
+                ..TestHooks::default()
+            },
         )
         .await;
         let (mut client, _) =
@@ -4256,12 +4273,15 @@ mod tests {
         let row = crate::session::Storage::new_unwatched("default")?
             .load()?
             .remove(0);
-        let mut server = spawn_live_server_for_row(
+        let mut server = spawn_live_server_for_row_with_hooks(
             pane.name(),
-            None,
             false,
             Some(InputSelection::Agent(row)),
             LiveTransport::Snapshot,
+            TestHooks {
+                witness_cycles: true,
+                ..TestHooks::default()
+            },
         )
         .await;
         let (mut client, _) =
@@ -4324,14 +4344,17 @@ mod tests {
         ws_send(&mut client, Ws::Text(r#"{"type":"resync"}"#.into())).await;
         let mut last_owner = None;
         let mut last_frame = None;
-        let mut refused = false;
+        let mut refusal = None;
         let received = tokio::time::timeout(timeout, async {
             while let Some(message) = client.next().await {
                 let Ws::Text(text) = message? else { continue };
                 let value: serde_json::Value = serde_json::from_str(&text)?;
                 match value["type"].as_str() {
                     Some("size_owner") => last_owner = Some(value),
-                    Some("input_unconfirmed") => refused = true,
+                    Some("test_binary_refusal") => {
+                        refusal = Some(value);
+                        return Ok(false);
+                    }
                     Some("frame") => {
                         anyhow::ensure!(
                             !content_has(&value, "WRONG_WINDOW"),
@@ -4353,7 +4376,7 @@ mod tests {
                 .args(["capture-pane", "-p", "-t", &original])
                 .output()?;
             anyhow::bail!(
-                "missing bound frame: {received:?}, owner={last_owner:?}, refused={refused}, \
+                "missing bound frame: {received:?}, owner={last_owner:?}, refusal={refusal:?}, \
                  frame={last_frame:?}, tmux={:?}, contents={:?}",
                 observation(&original, "#{window_width}x#{window_height} #{pane_width}x#{pane_height} #{pane_dead} #{pane_input_off} #{@aoe_size_owner}")?,
                 String::from_utf8_lossy(&pane_contents.stdout),
