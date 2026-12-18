@@ -1,0 +1,85 @@
+name: S3 exact Compose migration reconciliation
+on:
+  push:
+    branches: [ci/5083-resize-barrier-ce1a30f]
+permissions:
+  contents: read
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ce1a30f7a2dbdf6fbf4591a86b70508ce576b030
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = ce1a30f7a2dbdf6fbf4591a86b70508ce576b030
+          test "$(git rev-parse HEAD^{tree})" = 3380c12009a74fcf49618412b2859761c577ae65
+      - name: Clippy (all features)
+        run: |
+          mkdir -p target/ci-web-dist
+          printf '<!doctype html><title>aoe clippy placeholder</title>\n' > target/ci-web-dist/index.html
+          AOE_WEB_DIST="$PWD/target/ci-web-dist" cargo clippy -p agent-of-empires -p aoe-daemon-client -p aoe-featured-pins --all-features --all-targets -- -D warnings
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ce1a30f7a2dbdf6fbf4591a86b70508ce576b030
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          git show -s --format='%H %T'
+          test "$(git rev-parse HEAD)" = ce1a30f7a2dbdf6fbf4591a86b70508ce576b030
+          test "$(git rev-parse HEAD^{tree})" = 3380c12009a74fcf49618412b2859761c577ae65
+      - name: Verify refusal, confirmed pane loss and receipt ordering
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib --no-run
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            tmux::session::tests::guarded_multiline_paste_preserves_bracket_markers_in_copy_mode \
+            tmux::session::tests::guarded_input_exits_copy_mode_without_broadcasting_to_synchronized_panes \
+            server::api::sessions::tests::a_restart_whose_preferred_account_is_limited_stays_on_its_account \
+            server::live_ws::tests::bound_websocket_closes_on_stale_input_or_idle_replacement \
+            server::live_ws::tests::interrupted_paste_reports_before_stale_pane_disconnect \
+            server::api::sessions::tests::auxiliary_ensure_returns_the_pane_it_prepared \
+            server::api::sessions::tests::container_terminal_refuses_archived_trashed_and_purged_sessions \
+            server::mcp::tests::an_mcp_send_types_into_the_pane_it_checked \
+            server::mcp::tests::an_mcp_send_without_a_checked_pane_is_refused \
+            tui::home::live_send::tests::passive_preview_input_cannot_retarget_after_the_frame \
+            tui::home::tests::scroll_pane_isolation::wheel_over_preview_forwards_only_for_alternate_screen \
+            tui::home::tests::scroll_pane_isolation::hover_never_reaches_a_stale_preview_before_repaint \
+            tui::home::tests::scroll_pane_isolation::preview_mouse_gestures_never_retarget_after_a_rejected_press \
+            tui::home::live_send::tests::live_send_drops_a_queued_batch_when_its_pane_is_respawned \
+            tui::home::live_send::tests::live_preview_uses_the_same_ensure_receipt_as_input_after_a_window_move \
+            tui::home::live_send::tests::pinned_preview_keeps_the_last_frame_on_timeout_and_clears_a_missing_pane \
+            server::api::sessions::ensure::tests::ensure_agent_confirms_the_foreground_process_not_the_hook \
+            server::session_store::tests::refused_launch_release_republishes_an_already_committed_status \
+            server::session_service::tests::direct_input_clears_an_ignore_the_snapshot_has_not_seen \
+            server::session_service::tests::direct_input_clears_ignore_only_on_a_startable_row \
+            tmux::vt::tests::osc52_arm_follows_the_bound_pane_but_refuses_a_respawn \
+            tmux::vt::tests::osc52_shutdown_closes_only_its_own_live_pipe \
+            server::live_ws::tests::unverified_capture_retries_after_consuming_the_only_output_notification \
+            server::live_ws::tests::writable_snapshot_follows_its_bound_pane_across_windows \
+            server::live_ws::tests::archived_agent_socket_observes_retained_pane_without_claiming; do
+            result=$("$bin" --exact "$test" --nocapture)
+            printf '%s\n' "$result"
+            grep -q '1 passed; 0 failed' <<<"$result"
+          done
+          for i in $(seq 1 16); do
+            result=$("$bin" --exact server::live_ws::tests::writable_snapshot_follows_its_bound_pane_across_windows --nocapture)
+            printf 'Resize iteration %s\n%s\n' "$i" "$result"
+            grep -q '1 passed; 0 failed' <<<"$result"
+          done
