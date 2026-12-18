@@ -28,17 +28,28 @@ while IFS= read -r line; do printf 'Received: %s\n' "$line"; done
   const tmuxPane = tmux("list-panes", "-a", "-F", "#{pane_id}");
   expect(tmuxPane).toMatch(/^%\d+$/);
   let first: WebSocketRoute | undefined;
-  let second: WebSocketRoute | undefined;
+  let firstServer: WebSocketRoute | undefined;
+  let redialEntered = false;
   let replacementOwns = false;
-  await page.routeWebSocket(/\/sessions\/[^/]+\/live-ws(\?.*)?$/, (route) => {
+  let releaseRedial!: () => void;
+  const redialGate = new Promise<void>((resolve) => { releaseRedial = resolve; });
+  await page.routeWebSocket(/\/sessions\/[^/]+\/live-ws(\?.*)?$/, async (route) => {
     if (!first) {
       first = route;
-      route.connectToServer();
-    } else if (!second) {
-      second = route;
-    } else {
-      route.connectToServer();
+      firstServer = route.connectToServer();
+      return;
     }
+    if (!redialEntered) {
+      redialEntered = true;
+      // Do not return or Playwright opens a synthetic socket before the real handshake.
+      await redialGate;
+    }
+    route.connectToServer().onMessage((frame) => {
+      if (typeof frame === "string" && frame.includes('"type":"size_owner"')) {
+        replacementOwns = JSON.parse(frame).is_owner === true;
+      }
+      route.send(frame);
+    });
   });
   await page.goto(serve.baseUrl);
   await openMobileSidebar(page);
@@ -52,21 +63,21 @@ while IFS= read -r line; do printf 'Received: %s\n' "$line"; done
   await page.keyboard.press("Enter");
   await expect(content).toContainText("Received: before");
 
-  await first!.close({ code: 1012, reason: "diagnostic transport interruption" });
-  await expect.poll(() => second !== undefined, { intervals: [20, 50, 100] }).toBe(true);
-  await page.keyboard.type("q");
-  await expect(notice).toContainText("Not sent");
-  await expect(page.getByText("Reconnecting…", { exact: true })).toBeVisible();
-  await expect(page.getByText("Not sent", { exact: false })).toHaveCount(0);
-  // Hold the real banner on screen briefly before letting the real server accept the redial.
-  await page.waitForTimeout(1000);
-  const restored = second!;
-  restored.connectToServer().onMessage((frame) => {
-    if (typeof frame === "string" && frame.includes('"type":"size_owner"')) {
-      replacementOwns = JSON.parse(frame).is_owner === true;
-    }
-    restored.send(frame);
-  });
+  await Promise.all([
+    first!.close({ code: 1012, reason: "diagnostic transport interruption" }),
+    firstServer!.close({ code: 1012, reason: "diagnostic transport interruption" }),
+  ]);
+  try {
+    await expect.poll(() => redialEntered, { intervals: [20, 50, 100] }).toBe(true);
+    await page.keyboard.type("q");
+    await expect(notice).toContainText("Not sent");
+    await expect(page.getByText("Reconnecting…", { exact: true })).toBeVisible();
+    await expect(page.getByText("Not sent", { exact: false })).toHaveCount(0);
+    // Keep the real banner legible before letting the server accept the redial.
+    await page.waitForTimeout(1000);
+  } finally {
+    releaseRedial();
+  }
   const takeControl = page.locator("[data-live-take-control]");
   await expect.poll(async () => replacementOwns || (await takeControl.isVisible())).toBe(true);
   if (!replacementOwns) await takeControl.click();
