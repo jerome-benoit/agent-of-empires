@@ -4322,19 +4322,43 @@ mod tests {
         // Echo of the following key proves the receive loop processed it.
         ws_send(&mut client, Ws::Binary(b"BOUND_KEY\r".to_vec().into())).await;
         ws_send(&mut client, Ws::Text(r#"{"type":"resync"}"#.into())).await;
-        until(
-            &mut client,
-            timeout,
-            "updated bound frame after moving windows",
-            |v| {
-                assert!(
-                    !content_has(v, "WRONG_WINDOW"),
-                    "display switched away from the writable pane"
-                );
-                content_has(v, "BOUND_KEY")
-            },
-        )
+        let mut last_owner = None;
+        let mut last_frame = None;
+        let mut refused = false;
+        let received = tokio::time::timeout(timeout, async {
+            while let Some(message) = client.next().await {
+                let Ws::Text(text) = message? else { continue };
+                let value: serde_json::Value = serde_json::from_str(&text)?;
+                match value["type"].as_str() {
+                    Some("size_owner") => last_owner = Some(value),
+                    Some("input_unconfirmed") => refused = true,
+                    Some("frame") => {
+                        anyhow::ensure!(
+                            !content_has(&value, "WRONG_WINDOW"),
+                            "display switched away from the writable pane"
+                        );
+                        if content_has(&value, "BOUND_KEY") {
+                            return Ok(true);
+                        }
+                        last_frame = Some(value);
+                    }
+                    _ => {}
+                }
+            }
+            Ok(false)
+        })
         .await;
+        if !matches!(received, Ok(Ok(true))) {
+            let pane_contents = crate::tmux::tmux_command()
+                .args(["capture-pane", "-p", "-t", &original])
+                .output()?;
+            anyhow::bail!(
+                "missing bound frame: {received:?}, owner={last_owner:?}, refused={refused}, \
+                 frame={last_frame:?}, tmux={:?}, contents={:?}",
+                observation(&original, "#{window_width}x#{window_height} #{pane_width}x#{pane_height} #{pane_dead} #{pane_input_off} #{@aoe_size_owner}")?,
+                String::from_utf8_lossy(&pane_contents.stdout),
+            );
+        }
         assert_eq!(observation(&original, "#{window_width}")?, "73");
         assert_eq!(observation(&first, "#{window_width}")?, before);
         drop(client);
