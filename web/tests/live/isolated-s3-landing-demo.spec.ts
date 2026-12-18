@@ -25,8 +25,6 @@ while IFS= read -r line; do printf 'Received: %s\n' "$line"; done
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
   };
-  const tmuxPane = tmux("list-panes", "-a", "-F", "#{pane_id}");
-  expect(tmuxPane).toMatch(/^%\d+$/);
   let first: WebSocketRoute | undefined;
   let firstServer: WebSocketRoute | undefined;
   let redialEntered = false;
@@ -58,6 +56,8 @@ while IFS= read -r line; do printf 'Received: %s\n' "$line"; done
   const content = terminal.locator("[data-live-content]");
   const notice = page.locator("[data-live-control-strip]").getByRole("status");
   await expect(content).toContainText("Terminal ready.", { timeout: 30_000 });
+  const tmuxPane = tmux("list-panes", "-a", "-F", "#{pane_id}");
+  expect(tmuxPane).toMatch(/^%\d+$/);
   await terminal.click();
   await page.keyboard.type("before");
   await page.keyboard.press("Enter");

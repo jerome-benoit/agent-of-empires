@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - uses: actions/setup-node@v7.1.0
         with:
@@ -28,7 +28,7 @@ jobs:
       - name: Confirm exact code tree plus recorder only
         run: |
           code=65fb760ad319432bca69e876f5d311af97936e41
-          test "$(git rev-parse HEAD~2)" = "$code"
+          test "$(git rev-parse HEAD~3)" = "$code"
           git show -s --format='%H %T %P' "$code"
           git diff --exit-code "$code" HEAD -- . ':!.github/workflows/isolated-s3-landing.yml' ':!web/tests/live/isolated-s3-landing-demo.spec.ts'
           tmux -V
