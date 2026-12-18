@@ -1,0 +1,65 @@
+name: S3 exact fullscreen VT regression
+on:
+  push:
+    branches: [ci/5083-vt-cache]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          code=8e5000002ee683428cb7227713cf3c2cb08bea54
+          test "$(git rev-parse HEAD^1)" = "$code"
+          test "$(git rev-parse "$code^{tree}")" = 489c6516f1b282a8af1d1d4a1448e26ffd289c7f
+          git show -s --format='%H %T %P' "$code"
+          git diff --exit-code "$code" HEAD -- . ':!.github/workflows/isolated-s3-vt-cache.yml' ':!.github/isolated-s3-vt-cache.patch'
+          tmux -V
+      - name: Red on the pre-fix capture branch after a cached frame is observed
+        run: |
+          set -euo pipefail
+          git apply --reverse .github/isolated-s3-vt-cache.patch
+          test "$(git hash-object src/tui/home/live_send.rs)" = 68a1fa8b253fd1c2e58d2b51084e7c6699638c3a
+          test_name=fullscreen_preview_arms_vt_after_publishing_a_cached_capture
+          if cargo test --locked --features e2e-tests --lib "$test_name" -- --nocapture > "$RUNNER_TEMP/red.log" 2>&1; then
+            cat "$RUNNER_TEMP/red.log"; exit 1
+          fi
+          cat "$RUNNER_TEMP/red.log"
+          grep -F 'timed out waiting for VT arm on the same fullscreen pane' "$RUNNER_TEMP/red.log"
+          grep -F 'test result: FAILED. 0 passed; 1 failed' "$RUNNER_TEMP/red.log"
+          git apply .github/isolated-s3-vt-cache.patch
+          git diff --exit-code
+      - name: Green including OSC 52, native custody and read-only input
+        run: |
+          set -euo pipefail
+          bin=$(cargo test --locked --features e2e-tests --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            fullscreen_preview_arms_vt_after_publishing_a_cached_capture \
+            passive_preview_input_cannot_retarget_after_the_frame \
+            live_preview_uses_the_same_ensure_receipt_as_input_after_a_window_move \
+            retarget_invalidates_capture_and_clipboard_mailboxes \
+            wheel_over_preview_forwards_only_for_alternate_screen \
+            queued_preview_input_cannot_inherit_a_regranted_native_capability; do
+            result=$("$bin" "$test" --nocapture)
+            printf '%s\n' "$result"
+            grep -q 'test result: ok\. 1 passed; 0 failed' <<<"$result"
+          done
+      - name: Exercise the VT takeover and lease-revocation callers
+        run: |
+          set -euo pipefail
+          for test in test_web_claim_moves_the_socket_onto_the_tuis_released_pipe stale_pending_vt_arm_is_fenced_after_disconnect; do
+            cargo test --locked --features e2e-tests --test e2e "$test" -- --nocapture | tee "$RUNNER_TEMP/$test.log"
+            grep -q 'test result: ok\. 1 passed; 0 failed' "$RUNNER_TEMP/$test.log"
+          done
