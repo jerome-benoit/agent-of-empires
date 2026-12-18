@@ -1184,6 +1184,7 @@ type RearmHook = Arc<dyn Fn() + Send + Sync>;
 #[derive(Clone, Default)]
 struct TestHooks {
     witness_cycles: bool,
+    witness_binary_refusal: bool,
     rearm: Option<RearmHook>,
     pasted_body: Option<RearmHook>,
 }
@@ -2319,7 +2320,7 @@ async fn handle_live_ws_inner(
                         }
                         if !input_allowed(read_only, settings.is_owner.load(Ordering::Relaxed)) {
                             #[cfg(test)]
-                            if test_hooks.witness_cycles {
+                            if test_hooks.witness_binary_refusal {
                                 let _ = out_tx.send(Message::Text(
                                     r#"{"type":"test_binary_refusal","reason":"not_owner"}"#.into()
                                 )).await;
@@ -2344,7 +2345,7 @@ async fn handle_live_ws_inner(
                         .await;
                         if !matches!(sent, Ok(Ok(()))) {
                             #[cfg(test)]
-                            if test_hooks.witness_cycles {
+                            if test_hooks.witness_binary_refusal {
                                 let _ = out_tx.send(Message::Text(
                                     serde_json::json!({"type":"test_binary_refusal","reason":format!("{sent:?}")}).to_string().into()
                                 )).await;
@@ -4279,7 +4280,7 @@ mod tests {
             Some(InputSelection::Agent(row)),
             LiveTransport::Snapshot,
             TestHooks {
-                witness_cycles: true,
+                witness_binary_refusal: true,
                 ..TestHooks::default()
             },
         )
