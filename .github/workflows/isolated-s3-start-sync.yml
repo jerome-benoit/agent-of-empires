@@ -1,0 +1,51 @@
+name: S3 exact Start and Send reconciliation
+on:
+  push:
+    branches: [ci/5083-start-d786b080]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          code=fff7a7de67ea1c41d190d046ec3eaac2af7fa3c0
+          test "$(git rev-parse HEAD^1)" = "$code"
+          test "$(git rev-parse "$code^{tree}")" = 8362398c387929bad8062ad1db7945c53b0d5f64
+          git show -s --format='%H %T %P' "$code"
+          git diff --exit-code "$code" HEAD -- . ':!.github/workflows/isolated-s3-start-sync.yml'
+          tmux -V
+      - name: Verify guarded CLI Start, Send receipts, and pane custody
+        run: |
+          set -euo pipefail
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            guarded_start_only_shares_launch_failure_details_with_the_local_owner \
+            guarded_start_refuses_another_profile_view_or_epoch_without_effect \
+            terminal_start_repairs_stale_running_status_and_reuses_the_pane \
+            terminal_start_refuses_an_unproven_agent_pane_without_effect \
+            terminal_start_shares_the_launch_reservation_with_start_and_restart \
+            guarded_terminal_start_retries_only_sandbox_transcripts_that_cannot_be_rebound \
+            queued_send_refuses_a_durable_command_edit_before_ensure \
+            send_refuses_a_live_pane_a_peer_shelved \
+            post_preparation_send_failure_preserves_receipt_and_http_error \
+            live_send_drops_a_queued_batch_when_its_pane_is_respawned \
+            recovered_live_send_worker_keeps_every_input_on_the_receipt_pane \
+            live_mode_ends_once_a_shell_replaced_the_agent \
+            writable_snapshot_follows_its_bound_pane_across_windows; do
+            result=$("$bin" "$test" --nocapture)
+            printf '%s\n' "$result"
+            grep -q '1 passed; 0 failed' <<<"$result"
+          done
