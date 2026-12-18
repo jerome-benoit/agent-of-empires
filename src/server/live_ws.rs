@@ -488,9 +488,13 @@ impl LiveSizing {
             return session.resize_window_if_owner(owner, cols, rows);
         };
         let mut windows = self.resized_windows.lock().unwrap();
-        session
-            .resize_bound_window_if_owner(&route.pane, owner, cols, rows, &mut windows)
-            .unwrap_or(false)
+        let result =
+            session.resize_bound_window_if_owner(&route.pane, owner, cols, rows, &mut windows);
+        #[cfg(test)]
+        if std::env::var_os("AOE_TEST_RESIZE_WITNESS").is_some() {
+            eprintln!("bound resize: {cols}x{rows}, {result:?}");
+        }
+        result.unwrap_or(false)
     }
 
     fn release(&self, session: &crate::tmux::Session, owner: &str) {

@@ -2889,15 +2889,18 @@ impl Session {
         );
         let mut command = crate::tmux::tmux_command();
         command.args(["if-shell", "-t", &guard_target, "-F", &condition, &resize]);
-        deadline
-            .run(&mut command)
-            .is_ok_and(|output| {
-                output.status.success()
-                    && String::from_utf8_lossy(&output.stdout)
-                        .lines()
-                        .any(|line| line.trim() == "aoe-resize-applied")
-            })
-            .then_some(window_rows)
+        let result = deadline.run(&mut command);
+        let applied = result.as_ref().is_ok_and(|output| {
+            output.status.success()
+                && String::from_utf8_lossy(&output.stdout)
+                    .lines()
+                    .any(|line| line.trim() == "aoe-resize-applied")
+        });
+        #[cfg(test)]
+        if !applied && std::env::var_os("AOE_TEST_RESIZE_WITNESS").is_some() {
+            eprintln!("resize guard declined: target={guard_target:?} {cols}x{window_rows}, condition={condition}, result={result:?}");
+        }
+        applied.then_some(window_rows)
     }
 
     fn release_owner_at_with_deadline(
