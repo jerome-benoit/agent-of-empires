@@ -1908,9 +1908,7 @@ impl LiveCaptureWorker {
                     #[cfg(not(unix))]
                     let from_grid = false;
                     #[cfg(unix)]
-                    let (capture, cursor_now) = if let Some(capture) =
-                        capture_override.or(cached_capture)
-                    {
+                    let (capture, cursor_now) = if let Some(capture) = capture_override {
                         capture
                     } else if vt_enabled {
                         if vt_authorized
@@ -2013,15 +2011,26 @@ impl LiveCaptureWorker {
                                     }
                                 }
                             }
-                            // No grid for pane 0, so every pane comes from the
-                            // fork instead.
-                            None if composite => {
-                                capture_composited(name, lines, forward_empty, &command_deadline)
-                            }
-                            None => {
-                                capture_via_tmux(&target, lines, forward_empty, &command_deadline)
-                            }
+                            None => cached_capture.unwrap_or_else(|| {
+                                if composite {
+                                    capture_composited(
+                                        name,
+                                        lines,
+                                        forward_empty,
+                                        &command_deadline,
+                                    )
+                                } else {
+                                    capture_via_tmux(
+                                        &target,
+                                        lines,
+                                        forward_empty,
+                                        &command_deadline,
+                                    )
+                                }
+                            }),
                         }
+                    } else if let Some(capture) = cached_capture {
+                        capture
                     } else if composite {
                         capture_composited(name, lines, forward_empty, &command_deadline)
                     } else {
@@ -3518,6 +3527,75 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(25));
         }
         panic!("timed out waiting for {what}");
+    }
+
+    #[cfg(all(unix, feature = "e2e-tests"))]
+    #[test]
+    #[serial_test::serial]
+    fn fullscreen_preview_arms_vt_after_publishing_a_cached_capture() -> anyhow::Result<()> {
+        use crate::tmux::test_helpers::{only_pane_id, pane_field, TmuxTestSession};
+        use std::{sync::Arc, time::Duration};
+
+        if !crate::tmux::is_tmux_available() {
+            crate::test_require::skip_or_fail("tmux not available");
+            return Ok(());
+        }
+        let version = crate::tmux::tmux_command().arg("-V").output()?;
+        if !crate::tmux::tmux_pipe_version_supported(&String::from_utf8_lossy(&version.stdout)) {
+            crate::test_require::skip_or_fail("tmux 3.4+ required for VT output");
+            return Ok(());
+        }
+        let _home = crate::session::test_support::isolate_app_dir();
+        let guard = TmuxTestSession::new("aoe_test_cached_fullscreen");
+        let session = crate::tmux::Session::from_name(guard.name());
+        session.create(
+            "/tmp",
+            Some(r#"printf '\033[?1049hFULLSCREEN_READY'; IFS= read -r line; printf '\033]52;c;Y2FjaGVkLXZ0\007'; exec cat"#),
+            "default",
+        )?;
+        let pane = only_pane_id(guard.name());
+        wait_until(
+            "agent entered the alternate screen",
+            Duration::from_secs(5),
+            || pane_field(&pane, "#{alternate_on}") == "1",
+        );
+
+        let mut worker = LiveCaptureWorker::spawn(Arc::new(tokio::sync::Notify::new()));
+        worker.set_capture_lines(20);
+        worker.set_target(guard.name(), None);
+        wait_until(
+            "fullscreen frame with a cached receipt",
+            Duration::from_secs(5),
+            || {
+                worker.take_latest().is_some_and(|frame| {
+                    frame.content.contains("FULLSCREEN_READY")
+                        && frame.cursor.is_some_and(|cursor| cursor.alternate_on)
+                        && frame
+                            .input_receipt
+                            .is_some_and(|receipt| receipt.identity.pane_id == pane)
+                })
+            },
+        );
+        assert_eq!(pane_field(&pane, "#{pane_pipe}"), "0");
+
+        worker.set_native_input_lease(Some(
+            crate::tui::session_feed::NativeInputLease::valid_for_test(),
+        ));
+        wait_until(
+            "VT arm on the same fullscreen pane",
+            Duration::from_secs(8),
+            || pane_field(&pane, "#{pane_pipe}") == "1",
+        );
+        let result = crate::tmux::tmux_command()
+            .args(["send-keys", "-t", &pane, "Enter"])
+            .output()?;
+        assert!(result.status.success(), "{:?}", result.stderr);
+        wait_until(
+            "OSC 52 from the fullscreen pane",
+            Duration::from_secs(5),
+            || worker.take_agent_clipboard().as_deref() == Some("cached-vt"),
+        );
+        Ok(())
     }
 
     #[test]
