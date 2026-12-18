@@ -1,0 +1,65 @@
+name: S3 exact fullscreen VT regression E2E
+on:
+  push:
+    branches: [ci/5083-vt-cache-e2e]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree
+        run: |
+          code=0bd3629f4c5550b4bcf30a0b1361dbb1a4bb7e25
+          test "$(git rev-parse HEAD^1)" = "$code"
+          test "$(git rev-parse "$code^{tree}")" = 7e5f00de634c5ae96fb12246cf290cd2cb964943
+          git show -s --format='%H %T %P' "$code"
+          git diff --exit-code "$code" HEAD -- . ':!.github/workflows/isolated-s3-vt-cache.yml' ':!.github/isolated-s3-vt-cache.patch'
+          tmux -V
+      - name: Red on the pre-fix capture branch after cached fullscreen repaint
+        run: |
+          set -euo pipefail
+          git apply --reverse .github/isolated-s3-vt-cache.patch
+          test "$(git hash-object src/tui/home/live_send.rs)" = 865952347563c847a86c8b3587d342e93a6314ab
+          test_name=fullscreen_preview_arms_vt_after_publishing_a_cached_capture
+          if cargo test --locked --features e2e-tests --test e2e "$test_name" -- --nocapture > "$RUNNER_TEMP/red.log" 2>&1; then
+            cat "$RUNNER_TEMP/red.log"; exit 1
+          fi
+          cat "$RUNNER_TEMP/red.log"
+          grep -F 'VT did not arm on the cached fullscreen pane' "$RUNNER_TEMP/red.log"
+          grep -F 'test result: FAILED. 0 passed; 1 failed' "$RUNNER_TEMP/red.log"
+          git apply .github/isolated-s3-vt-cache.patch
+          git diff --exit-code
+      - name: Green fullscreen, takeover and pending-arm revocation
+        run: |
+          set -euo pipefail
+          for test in fullscreen_preview_arms_vt_after_publishing_a_cached_capture test_web_claim_moves_the_socket_onto_the_tuis_released_pipe stale_pending_vt_arm_is_fenced_after_disconnect; do
+            cargo test --locked --features e2e-tests --test e2e "$test" -- --nocapture | tee "$RUNNER_TEMP/$test.log"
+            grep -q 'test result: ok\. 1 passed; 0 failed' "$RUNNER_TEMP/$test.log"
+            ! grep -qi 'skipping test' "$RUNNER_TEMP/$test.log"
+          done
+      - name: Validate passive input, receipt identity and clipboard retargeting
+        run: |
+          set -euo pipefail
+          bin=$(cargo test --locked --features e2e-tests --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            passive_preview_input_cannot_retarget_after_the_frame \
+            live_preview_uses_the_same_ensure_receipt_as_input_after_a_window_move \
+            retarget_invalidates_capture_and_clipboard_mailboxes \
+            wheel_over_preview_forwards_only_for_alternate_screen \
+            queued_preview_input_cannot_inherit_a_regranted_native_capability; do
+            result=$("$bin" "$test" --nocapture)
+            printf '%s\n' "$result"
+            grep -q 'test result: ok\. 1 passed; 0 failed' <<<"$result"
+          done
