@@ -1,0 +1,74 @@
+name: S3 exact main reconciliation and real terminal demo
+on:
+  push:
+    branches: [ci/5083-landing-827b]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_TOOLS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code tree plus recorder only
+        run: |
+          git show -s --format='%H %T %P' HEAD^1
+          git diff --exit-code HEAD^1 HEAD -- . ':!.github/workflows/isolated-s3-landing.yml' ':!web/tests/live/isolated-s3-landing-demo.spec.ts'
+          tmux -V
+      - name: Validate Native, bracketed paste, ownership and both review cases
+        run: |
+          set -euo pipefail
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            tui::home::tests::live_send_mode::live_mode_ends_once_a_shell_replaced_the_agent \
+            tui::home::live_send::tests::a_pane_that_is_a_shell_never_counts_as_replaced \
+            tui::home::live_send::tests::live_send_drops_a_queued_batch_when_its_pane_is_respawned \
+            tui::home::live_send::tests::recovered_live_send_worker_keeps_every_input_on_the_receipt_pane \
+            tui::home::live_send::tests::live_preview_uses_the_same_ensure_receipt_as_input_after_a_window_move \
+            tui::home::tests::scroll_pane_isolation::wheel_over_preview_forwards_only_for_alternate_screen \
+            tmux::session::tests::guarded_input_exits_copy_mode_without_broadcasting_to_synchronized_panes \
+            tmux::session::tests::guarded_multiline_paste_preserves_bracket_markers_in_copy_mode \
+            tmux::session::tests::bound_resize_retries_a_window_move_without_releasing_ownership \
+            server::live_ws::tests::bound_paste_submits_after_a_real_session_id_capture \
+            server::live_ws::tests::bound_websocket_paste_does_not_submit_to_a_respawned_pane \
+            server::live_ws::tests::partial_binary_input_wakes_only_the_pane_that_accepted_it \
+            server::live_ws::tests::writable_snapshot_follows_its_bound_pane_across_windows; do
+            result=$("$bin" --exact "$test" --nocapture)
+            printf '%s\n' "$result"
+            grep -q '1 passed; 0 failed' <<<"$result"
+          done
+      - name: Build the real daemon and its web bundle
+        run: cargo build --locked --features web
+      - name: Record and assert the live interruption and input-disabled pane
+        working-directory: web
+        env:
+          AOE_E2E_BINARY: ${{ github.workspace }}/target/debug/aoe
+          AOE_E2E_DEBUG: '1'
+        run: |
+          test -x node_modules/.bin/playwright || npm ci
+          npx playwright install chromium
+          npx playwright test --config=playwright.live.config.ts --workers=1 isolated-s3-landing-demo.spec.ts
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: terminal-reconnect-recording
+          path: |
+            web/test-results/**/video.webm
+            web/test-results/**/trace.zip
+          if-no-files-found: warn
+          retention-days: 7
