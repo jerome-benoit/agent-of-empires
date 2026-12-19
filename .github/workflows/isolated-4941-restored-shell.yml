@@ -1,0 +1,70 @@
+name: Restored tmux shell focused verification
+on:
+  push:
+    branches: [ci/4941-restored-shell-final]
+permissions:
+  contents: read
+jobs:
+  restored-shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_LOCAL_NETWORK_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code parent and isolated carrier
+        run: |
+          git show -s --format='%H %T %P'
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/isolated-4941-restored-shell.yml
+      - name: Install local terminal test prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y asciinema build-essential bison libevent-dev libncurses-dev pkg-config
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --connect-timeout 20 --retry 2 https://github.com/tmux/tmux/releases/download/3.8/tmux-3.8.tar.gz
+          echo 'e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e  tmux-3.8.tar.gz' | sha256sum -c -
+          tar -xzf tmux-3.8.tar.gz
+          cd tmux-3.8
+          ./configure --prefix="$RUNNER_TEMP/tmux"
+          make -j2
+          make install
+          echo "$RUNNER_TEMP/tmux/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tmux/bin/tmux" -V
+          asciinema --version
+      - name: Test daemon effect and admission
+        run: |
+          set -euo pipefail
+          bin=$(cargo test --locked --lib --features e2e-tests --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            restored_shell_recovery_preserves_row_and_refuses_changed_or_shared_pane \
+            terminal_start_refuses_an_unproven_agent_pane_without_effect \
+            ensure_agent_accepts_a_matching_live_pane_after_a_request_error \
+            mutating_handlers_guard_read_only_before_body_extraction \
+            every_mutating_route_is_cityhall_classified \
+            every_mutating_route_has_an_elevation_classification; do
+            log="$RUNNER_TEMP/$test.log"
+            "$bin" "$test" --nocapture | tee "$log"
+            grep -q 'test result: ok\. 1 passed; 0 failed' "$log"
+          done
+      - name: Exercise actual TUI in tmux PTY and record confirmation
+        env:
+          RECORD_E2E: '1'
+        run: |
+          set -euo pipefail
+          cargo test --locked --features e2e-tests --test e2e live_send_unknown_status_e2e:: -- --nocapture | tee "$RUNNER_TEMP/e2e.log"
+          grep -q 'restored_tmux_shell_moves_aside_only_after_confirmation ... ok' "$RUNNER_TEMP/e2e.log"
+          test -s target/e2e-media/restored_tmux_shell.cast
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: restored-shell-pty-demo
+          path: target/e2e-media/restored_tmux_shell.cast
+          if-no-files-found: warn
+          retention-days: 30
