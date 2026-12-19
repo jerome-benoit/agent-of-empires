@@ -1703,6 +1703,97 @@ async fn parked_callback_refuses_clear_until_a_new_explicit_reset() {
 }
 
 #[tokio::test]
+async fn request_error_then_eof_survives_public_event_backpressure() {
+    const CHUNKS: usize = 80;
+    const TIMEOUT: Duration = Duration::from_secs(10);
+
+    let mut fake = spawn_fake_connection("s-backpressure", None, true, |id| {
+        let mut lines: Vec<_> = (0..CHUNKS)
+            .map(|index| {
+                serde_json::json!({
+                    "jsonrpc": "2.0", "method": "session/update",
+                    "params": {"sessionId": "s-backpressure", "update": {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {"type": "text", "text": format!("partial output {index}\n")}
+                    }}
+                })
+                .to_string()
+            })
+            .collect();
+        lines.push(
+            serde_json::json!({
+                "jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "request failed"}
+            })
+            .to_string(),
+        );
+        lines
+    })
+    .await;
+    assert!(fake.event_rx.max_capacity() < CHUNKS);
+    fake.cmd_tx
+        .send(ClientCmd::Prompt(Vec::new().into()))
+        .await
+        .unwrap();
+
+    tokio::time::timeout(TIMEOUT, async {
+        while fake.event_rx.capacity() != 0 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("public queue saturates before draining");
+    // The fake agent only exits after writing the correlated rejection and shutting down its writer.
+    tokio::time::timeout(TIMEOUT, &mut fake.agent)
+        .await
+        .expect("peer publishes the rejection and EOF without a public reader")
+        .unwrap();
+    assert_eq!(fake.event_rx.capacity(), 0);
+
+    let events = tokio::time::timeout(TIMEOUT, async {
+        let mut events = Vec::new();
+        while let Some(event) = fake.event_rx.recv().await {
+            events.push(event);
+        }
+        events
+    })
+    .await
+    .expect("public queue drains after EOF");
+    tokio::time::timeout(TIMEOUT, &mut fake.connection)
+        .await
+        .expect("connection terminates after EOF")
+        .unwrap();
+
+    let outcomes: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::PromptRuntimeError { message, .. } => {
+                assert!(message.contains("request failed"), "{message}");
+                Some("rejected")
+            }
+            Event::Stopped { reason, .. } => Some(reason.as_str()),
+            Event::AgentStartupError { .. } => Some("connection_closed"),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        outcomes,
+        ["rejected", "prompt_rejected", "connection_closed"]
+    );
+
+    let chunks: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::AgentMessageChunk { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<_> = (0..CHUNKS)
+        .map(|index| format!("partial output {index}\n"))
+        .collect();
+    assert_eq!(chunks, expected);
+}
+
+#[tokio::test]
 async fn transport_eof_cancels_unanswered_callbacks_after_intervening_progress() {
     use super::super::pending::PendingResolver;
     for kind in ["permission", "elicitation"] {
