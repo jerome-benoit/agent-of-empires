@@ -1,0 +1,38 @@
+name: 4941 restored shell macOS regression
+on:
+  push:
+    branches: [ci/4941-restored-shell-macos]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_LOCAL_NETWORK_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact code parent
+        run: |
+          git show -s --format='%H %T %P'
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/isolated-4941-shell-macos.yml
+      - name: Install tmux
+        run: |
+          brew install tmux
+          tmux -V
+      - name: Verify the macOS refusal and replay contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in restored_shell_recovery_preserves_row_and_refuses_changed_or_shared_pane restored_shell_receipt_waits_for_a_draw_after_an_existing_dialog terminal_start_refuses_an_unproven_agent_pane_without_effect ensure_agent_accepts_a_matching_live_pane_after_a_request_error; do
+            "$bin" "$test" --nocapture | tee "$RUNNER_TEMP/$test.log"
+            grep -q 'test result: ok\. 1 passed; 0 failed' "$RUNNER_TEMP/$test.log"
+          done
