@@ -888,6 +888,11 @@ async fn conditional_stop_loses_authority_before_retirement() {
             },
         )
         .unwrap();
+    state.acp_control_cache.invalidate_fold(id);
+    assert_eq!(
+        state.session_service.fold_control_state(id).await.turn_seq,
+        Some(2)
+    );
     drop(held);
 
     let response = tokio::time::timeout(Duration::from_secs(10), stop)
