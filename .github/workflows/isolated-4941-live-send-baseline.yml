@@ -1,0 +1,45 @@
+name: 4941 Live Send baseline
+on:
+  push:
+    branches: [ci/4941-live-send-baseline]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AOE_REQUIRE_LOCAL_NETWORK_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm baseline source
+        run: |
+          git show -s --format='%H %T %P'
+          test "$(git rev-parse HEAD^)" = 13c21a4987b6fdacd5238a4b97f3e7a3dab030fe
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/isolated-4941-live-send-baseline.yml
+      - name: Install same tmux as candidate
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y asciinema build-essential bison libevent-dev libncurses-dev pkg-config
+          cd "$RUNNER_TEMP"
+          curl -fsSLO --connect-timeout 20 --retry 2 https://github.com/tmux/tmux/releases/download/3.8/tmux-3.8.tar.gz
+          echo 'e79c699c7e949dccd0a4a125e17b8d1261e311b16979dbc8eb34542f3966d82e  tmux-3.8.tar.gz' | sha256sum -c -
+          tar -xzf tmux-3.8.tar.gz
+          cd tmux-3.8
+          ./configure --prefix="$RUNNER_TEMP/tmux"
+          make -j2
+          make install
+          echo "$RUNNER_TEMP/tmux/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/tmux/bin/tmux" -V
+      - name: Compare exact Live Send scenario on main
+        run: |
+          set -euo pipefail
+          cargo test --locked --features e2e-tests --test e2e live_send_unknown_status_e2e::live_send_attaches_to_live_error_pane -- --exact --nocapture | tee "$RUNNER_TEMP/baseline.log"
+          grep -q 'test result: ok\. 1 passed; 0 failed' "$RUNNER_TEMP/baseline.log"
