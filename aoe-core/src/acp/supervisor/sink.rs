@@ -170,7 +170,7 @@ pub struct ChannelSink {
     persister: Arc<Persister>,
     jobs: Option<mpsc::Sender<Job>>,
     writer: Option<std::thread::JoinHandle<()>>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     topic_deletes: std::sync::atomic::AtomicUsize,
 }
 
@@ -210,7 +210,7 @@ enum Job {
         checked: bool,
         done: std::sync::mpsc::SyncSender<anyhow::Result<()>>,
     },
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     Test(Box<dyn FnOnce() + Send>),
 }
 
@@ -342,7 +342,7 @@ impl ChannelSink {
             persister,
             jobs: writer.is_some().then_some(jobs),
             writer,
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             topic_deletes: Default::default(),
         }
     }
@@ -523,7 +523,7 @@ impl BroadcastSink for ChannelSink {
         retired_life: Option<u64>,
         checked: bool,
     ) -> anyhow::Result<()> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.topic_deletes
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (done, wait) = std::sync::mpsc::sync_channel(1);
@@ -779,7 +779,7 @@ impl Persister {
                 drop(retired);
                 let _ = done.send(deleted);
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             Job::Test(run) => run(),
         }
     }

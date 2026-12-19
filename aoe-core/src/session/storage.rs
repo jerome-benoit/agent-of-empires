@@ -108,16 +108,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static WRITE_FAILURES_FOR_TEST: std::sync::LazyLock<Mutex<HashMap<PathBuf, usize>>> =
     std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
-#[cfg(test)]
-pub(crate) struct WriteFailureGuard {
+#[cfg(any(test, feature = "test-support"))]
+pub struct WriteFailureGuard {
     path: PathBuf,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for WriteFailureGuard {
     fn drop(&mut self) {
         let mut failures = WRITE_FAILURES_FOR_TEST
@@ -3022,7 +3022,7 @@ impl Storage {
     }
 
     fn replace_sessions(&self, policy: ReadPolicy<'_>, content: &[u8]) -> Result<()> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if WRITE_FAILURES_FOR_TEST
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

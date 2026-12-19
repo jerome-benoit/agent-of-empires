@@ -92,7 +92,7 @@ impl EventStore {
             Order::Asc,
             None,
         );
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.count_read(rows.len());
         decode_rows(session_id, rows, None).0
     }
@@ -133,7 +133,7 @@ impl EventStore {
             Order::Asc,
             None,
         )?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.count_read(rows.len());
         Ok(decode_rows(session_id, rows, None).0)
     }
@@ -199,7 +199,7 @@ impl EventStore {
             Order::Asc,
             limit,
             |conn| {
-                #[cfg(test)]
+                #[cfg(any(test, feature = "test-support"))]
                 if self.floor_fails.load(std::sync::atomic::Ordering::SeqCst) {
                     return Err(rusqlite::Error::InvalidQuery);
                 }
@@ -403,7 +403,7 @@ impl EventStore {
         let recorded_at = read_recorded_at(&conn, &self.schema, session_id, &rows)?;
         let extra = extra(&conn)?;
         drop(snapshot);
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         self.count_read(rows.len());
         let (events, last_scanned_seq, has_more) = decode_rows(session_id, rows, limit);
         let page = ReplayPage {

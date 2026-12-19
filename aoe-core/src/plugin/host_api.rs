@@ -243,7 +243,7 @@ impl HostApiState {
     }
 
     /// Publishes session-scoped UI entries as one live worker generation of the plugin would.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_ui_entries_for_test(
         &self,
         plugin_id: &str,

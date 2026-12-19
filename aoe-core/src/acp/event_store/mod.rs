@@ -136,14 +136,14 @@ pub struct EventStore {
     /// Bumped after every committed write a projection of the log can see.
     revision: AtomicU64,
     /// Event rows the replay pages have read.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     rows_read: AtomicU64,
     /// Most event rows one replay read returned.
     #[cfg(test)]
     largest_read: AtomicU64,
     #[cfg(test)]
     retained_read_gate: Mutex<Option<test_support::RetainedReadGate>>,
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     floor_fails: std::sync::atomic::AtomicBool,
     #[cfg(test)]
     through_fails: std::sync::atomic::AtomicBool,
@@ -278,13 +278,13 @@ impl EventStore {
             schema,
             max_events_per_session,
             revision: AtomicU64::new(0),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             rows_read: AtomicU64::new(0),
             #[cfg(test)]
             largest_read: AtomicU64::new(0),
             #[cfg(test)]
             retained_read_gate: Mutex::new(None),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             floor_fails: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             through_fails: std::sync::atomic::AtomicBool::new(false),
@@ -332,9 +332,10 @@ impl EventStore {
         self.largest_read.load(Ordering::SeqCst)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn count_read(&self, rows: usize) {
         self.rows_read.fetch_add(rows as u64, Ordering::SeqCst);
+        #[cfg(test)]
         self.largest_read.fetch_max(rows as u64, Ordering::SeqCst);
     }
 

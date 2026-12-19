@@ -36,22 +36,22 @@ thread_local! {
     static FAIL_SERVER_BIRTH_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RetirementCheckpoint {
     Prepared,
     Proven,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 static RETIREMENT_INTERRUPTION: std::sync::Mutex<
     Option<(uuid::Uuid, String, RetirementCheckpoint)>,
 > = std::sync::Mutex::new(None);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 struct RetirementInterruption(uuid::Uuid);
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl Drop for RetirementInterruption {
     fn drop(&mut self) {
         let mut pending = RETIREMENT_INTERRUPTION
@@ -66,7 +66,7 @@ impl Drop for RetirementInterruption {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 fn retirement_checkpoint(id: &str, checkpoint: RetirementCheckpoint) -> Result<()> {
     let interrupted = {
         let mut pending = RETIREMENT_INTERRUPTION
@@ -102,7 +102,7 @@ impl ToolSession {
         Self::interrupt_retirement_for_test(id, RetirementCheckpoint::Proven)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     fn interrupt_retirement_for_test(
         id: &str,
         checkpoint: RetirementCheckpoint,
@@ -686,7 +686,7 @@ impl ToolSession {
             )?,
         };
         tree.settle(std::time::Duration::from_millis(200))?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         retirement_checkpoint(&pending.instance_id, RetirementCheckpoint::Proven)?;
         journal.acknowledge(token)?;
         refresh_session_cache();
@@ -862,7 +862,7 @@ impl ToolSession {
             },
         };
         journal.publish(pending)?;
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         retirement_checkpoint(id, RetirementCheckpoint::Prepared)?;
         Self::finish_retirement(&mut journal, token, Some(tree))
     }

@@ -34,7 +34,7 @@ impl PromptInput {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl From<Vec<ContentBlock>> for PromptInput {
     fn from(blocks: Vec<ContentBlock>) -> Self {
         Self {
