@@ -1647,7 +1647,7 @@ impl CaptureStorage<'_> {
 }
 
 impl dyn SessionStore + '_ {
-    pub(crate) fn launch_configuration(&self, project: &Path) -> Result<LaunchConfig> {
+    pub fn launch_configuration(&self, project: &Path) -> Result<LaunchConfig> {
         let global = self.configuration(None)?;
         let profile = self.configuration(Some(self.storage().profile()))?;
         let sandbox = self.sandbox_configuration(&profile.sandbox, project)?;
@@ -1658,7 +1658,7 @@ impl dyn SessionStore + '_ {
         })
     }
 
-    pub(crate) fn update<F, R>(&self, mutation: F) -> Result<R>
+    pub fn update<F, R>(&self, mutation: F) -> Result<R>
     where
         F: FnOnce(&mut Vec<Instance>, &mut Vec<Group>) -> Result<R>,
     {
@@ -1865,8 +1865,8 @@ pub struct ProfileMoveRejected(&'static str);
 
 #[derive(Debug)]
 pub(crate) struct ProfileMoveCommit {
-    pub(crate) source: (Vec<Instance>, Vec<Group>),
-    pub(crate) target: (Vec<Instance>, Vec<Group>),
+    pub source: (Vec<Instance>, Vec<Group>),
+    pub target: (Vec<Instance>, Vec<Group>),
 }
 
 struct MoveDataFile<'a> {
@@ -1921,7 +1921,7 @@ pub struct GroupMovePlan {
 }
 
 impl GroupMovePlan {
-    pub(crate) fn single(source_path: &str, target_path: &str) -> Self {
+    pub fn single(source_path: &str, target_path: &str) -> Self {
         Self {
             source_path: source_path.to_string(),
             target_path: target_path.to_string(),
@@ -1929,7 +1929,7 @@ impl GroupMovePlan {
         }
     }
 
-    pub(crate) fn subtree(source_path: &str, target_path: &str) -> Self {
+    pub fn subtree(source_path: &str, target_path: &str) -> Self {
         Self {
             source_path: source_path.to_string(),
             target_path: target_path.to_string(),
@@ -2084,7 +2084,7 @@ impl Storage {
     }
 
     /// Read a catalog-admitted component without interpreting it as a profile selector.
-    pub(crate) fn open_inventory_reference(
+    pub fn open_inventory_reference(
         profile: &str,
         file_watch: Arc<FileWatchService>,
     ) -> Result<Self> {
@@ -2186,7 +2186,7 @@ impl Storage {
     }
 
     /// Whether some holder currently has `instance_id`'s lifecycle lock.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn instance_lifecycle_lock_is_held_for_test(&self, instance_id: &str) -> bool {
         let profile_dir = self.sessions_path.parent().expect("profile directory");
         try_acquire_storage_flock(
@@ -2198,7 +2198,7 @@ impl Storage {
     }
 
     /// Fail writes through any handle for this sessions path until the guard drops.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn fail_writes_for_test(&self) -> crate::session::storage::WriteFailureGuard {
         let path = self.sessions_path.clone();
         *WRITE_FAILURES_FOR_TEST
@@ -2243,7 +2243,7 @@ impl Storage {
         )
     }
 
-    pub(crate) fn checkout_claimed_elsewhere(
+    pub fn checkout_claimed_elsewhere(
         selected: &Path,
         id: &str,
         checkout: &Path,
@@ -3695,7 +3695,7 @@ pub(crate) struct ReconciliationOutcome {
     /// the caller must reload from disk before publishing anything.
     pub(crate) repaired: bool,
     /// Duplicates that lack arbitration evidence and remain excluded.
-    pub(crate) reports: Vec<DuplicateIdReport>,
+    pub reports: Vec<DuplicateIdReport>,
 }
 
 /// One ambiguous copy of a duplicated session id.

@@ -1935,7 +1935,7 @@ impl Instance {
     /// `Unlaunched` for a fork whose launch has not happened. The row's own
     /// native agent is resolved to decide a fork's capability, so a wrapper
     /// whose identity cannot be resolved fails instead of forking.
-    pub(crate) fn fork_parent_ref(&self) -> Result<Option<ForkParentRef<'_>>> {
+    pub fn fork_parent_ref(&self) -> Result<Option<ForkParentRef<'_>>> {
         let (sid, binding) = match &self.resume_intent {
             ResumeIntent::Fork { .. } => return Ok(Some(ForkParentRef::Unlaunched)),
             ResumeIntent::Use(sid) => (Some(sid), self.resume_binding.as_ref()),
@@ -2873,7 +2873,7 @@ impl Instance {
         Ok(execution)
     }
 
-    pub(crate) fn conversation_target(&self) -> Option<(&str, Option<&ConversationBinding>, bool)> {
+    pub fn conversation_target(&self) -> Option<(&str, Option<&ConversationBinding>, bool)> {
         Some(match &self.resume_intent {
             ResumeIntent::Cleared => return None,
             ResumeIntent::Use(sid) => (sid.as_str(), self.resume_binding.as_ref(), true),
@@ -3064,7 +3064,7 @@ impl Instance {
     /// masking the configured destination, and the identity match then proves
     /// the conversation's context (cwd, configuration, filesystem) survives
     /// the store relocation.
-    pub(crate) fn attested_carry_destination(&self) -> Result<ExecutionBinding> {
+    pub fn attested_carry_destination(&self) -> Result<ExecutionBinding> {
         let native = self.resolve_native_execution(None)?;
         anyhow::ensure!(
             native.binding.agent == "claude" && native.binding.filesystem == "host",
@@ -3583,7 +3583,7 @@ impl ConversationState {
 }
 
 impl Instance {
-    pub(crate) fn conversation_state(&self) -> ConversationState {
+    pub fn conversation_state(&self) -> ConversationState {
         ConversationState {
             tool: self.tool.clone(),
             session_id: self.agent_session_id.clone(),
@@ -3595,7 +3595,7 @@ impl Instance {
         }
     }
 
-    pub(crate) fn set_agent_conversation(
+    pub fn set_agent_conversation(
         &mut self,
         sid: Option<String>,
         binding: Option<ConversationBinding>,
@@ -3691,7 +3691,7 @@ impl Instance {
         resume_contract(execution, &self.tool, self.declared_agent())
     }
 
-    pub(crate) fn asserted_resume_binding(
+    pub fn asserted_resume_binding(
         &self,
         sid: &str,
         store: Option<&std::path::Path>,
@@ -3795,7 +3795,7 @@ impl Instance {
         })
     }
 
-    pub(crate) fn adopt_conversation_state(&mut self, state: ConversationState) {
+    pub fn adopt_conversation_state(&mut self, state: ConversationState) {
         self.capture_poller
             .settle(Held::new(&self.tool, state.active.as_ref()));
         self.set_agent_conversation(state.session_id, state.binding, state.pi_session_path);

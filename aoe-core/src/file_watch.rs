@@ -559,7 +559,7 @@ pub mod test_support {
 
     #[cfg(any(test, feature = "test-support"))]
     impl ManualBackend {
-        pub(crate) fn complete_watch(&self, result: notify::Result<()>) -> std::path::PathBuf {
+        pub fn complete_watch(&self, result: notify::Result<()>) -> std::path::PathBuf {
             loop {
                 match self
                     .requests
@@ -585,7 +585,7 @@ pub mod test_support {
             }
         }
 
-        pub(crate) fn allow_retry(&self, dir: &Path) {
+        pub fn allow_retry(&self, dir: &Path) {
             let service = self.service.upgrade().unwrap();
             let mut inner = service.inner.lock().unwrap();
             inner

@@ -28,10 +28,10 @@ const SESSION_COOKIE_FILENAME: &str = "cli_login_session";
 #[derive(Debug, Clone)]
 pub(crate) struct PassphraseSession {
     /// Full `aoe_session=<id>` pair, ready to send as the `Cookie` header.
-    pub(crate) cookie: String,
+    pub cookie: String,
     /// Base64url (no padding) encoded 32-byte secret, sent as
     /// `X-Aoe-Device-Binding` on every request that uses `cookie`.
-    pub(crate) binding_secret: String,
+    pub binding_secret: String,
 }
 
 /// In-memory cache for one `HttpClient`, backed by an on-disk cache (see

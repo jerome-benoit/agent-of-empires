@@ -18,7 +18,7 @@ pub enum RuntimeWorkError {
 }
 
 impl RuntimeWork {
-    pub(crate) fn with_shutdown(shutdown: tokio_util::sync::CancellationToken) -> Self {
+    pub fn with_shutdown(shutdown: tokio_util::sync::CancellationToken) -> Self {
         Self {
             tasks: std::sync::Mutex::new(JoinSet::new()),
             shutdown,

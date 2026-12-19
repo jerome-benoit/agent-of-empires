@@ -116,7 +116,7 @@ impl PullContext<'_> {
     }
 
     /// The digest a successful pull installed, for its `Done`.
-    pub(crate) fn installed(&self, digest: Option<String>) {
+    pub fn installed(&self, digest: Option<String>) {
         *lock(self.installed) = digest;
     }
 }
@@ -286,7 +286,7 @@ impl Waiter {
     /// Waits for the pull. A cancelled caller leaves it running for the other waiters. The last
     /// one kills it and waits for the outcome, so no runtime process outlives the caller and a
     /// pull that finishes inside the kill's grace still counts.
-    pub(crate) fn wait(mut self, cancel: &CancellationToken) -> Result<()> {
+    pub fn wait(mut self, cancel: &CancellationToken) -> Result<()> {
         let mut state = lock(&self.flight.state);
         loop {
             if let Some(outcome) = &state.outcome {
@@ -316,7 +316,7 @@ impl Waiter {
         }
     }
 
-    pub(crate) fn flight_id(&self) -> u64 {
+    pub fn flight_id(&self) -> u64 {
         self.flight.id
     }
 }

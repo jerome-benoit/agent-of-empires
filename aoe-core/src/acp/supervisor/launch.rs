@@ -46,7 +46,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     /// Reserve a worker slot for callers that perform the launch body
     /// themselves. Keep this compatibility path on the same admission logic
     /// as the request-aware spawn helpers.
-    pub(crate) async fn reserve_spawn(
+    pub async fn reserve_spawn(
         &self,
         session_id: &str,
         kind: ResumeKind,
@@ -60,7 +60,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// [`Self::reserve_spawn`] under the restart claim that excludes concurrent ordinary starts,
     /// so a restart is refused at capacity before it shows anything.
-    pub(crate) async fn reserve_for_restart(
+    pub async fn reserve_for_restart(
         &self,
         session_id: &str,
         kind: ResumeKind,
@@ -91,7 +91,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// Admit a resume and reserve its capacity slot; only spawns count, since
     /// an attach takes over a runner the registry already counts.
-    pub(crate) async fn begin_resume(
+    pub async fn begin_resume(
         &self,
         session_id: &str,
         kind: ResumeKind,
@@ -103,7 +103,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// [`Self::begin_resume`] admitting against `observed_stop` (`Some`: the stop intent the
     /// caller already observed) so a newer stop is refused instead of cleared.
-    pub(crate) async fn begin_resume_observing(
+    pub async fn begin_resume_observing(
         &self,
         session_id: &str,
         kind: ResumeKind,
@@ -260,7 +260,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Spawn body, run under the reservation from `begin_resume`.
-    pub(crate) async fn spawn_inner(
+    pub async fn spawn_inner(
         &self,
         mut req: SpawnRequest,
         reservation: ResumeReservation,
@@ -1065,7 +1065,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Attach body, run under a reservation from `begin_resume`.
-    pub(crate) async fn attach_inner(
+    pub async fn attach_inner(
         &self,
         session_id: String,
         cwd: PathBuf,

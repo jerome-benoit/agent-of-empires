@@ -51,7 +51,7 @@ pub fn install_test_reconcile_probes(
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct ContentRoot {
-    pub(crate) path: PathBuf,
+    pub path: PathBuf,
     pub(crate) host: PathBuf,
     pub(crate) roles: Vec<String>,
 }

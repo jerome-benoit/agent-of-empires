@@ -1726,19 +1726,17 @@ fn report_failure_after_rollback(inst: &mut Instance, status_tx: &broadcast::Sen
     apply_status_intent(inst, StatusPolicy::Authoritative, Status::Error, status_tx);
 }
 
-impl RetryOrigin {
-    fn policy(self) -> StatusPolicy {
-        match self {
-            Self::Error => StatusPolicy::Launch,
-            Self::ResumedStop => StatusPolicy::ResumedLaunch,
-        }
+fn retry_origin_policy(origin: RetryOrigin) -> StatusPolicy {
+    match origin {
+        RetryOrigin::Error => StatusPolicy::Launch,
+        RetryOrigin::ResumedStop => StatusPolicy::ResumedLaunch,
     }
+}
 
-    fn prior(self) -> Status {
-        match self {
-            Self::Error => Status::Error,
-            Self::ResumedStop => Status::Idle,
-        }
+fn retry_origin_prior(origin: RetryOrigin) -> Status {
+    match origin {
+        RetryOrigin::Error => Status::Error,
+        RetryOrigin::ResumedStop => Status::Idle,
     }
 }
 
@@ -1814,7 +1812,12 @@ impl RetryStartingGuard {
             (Status::Starting, Some(earlier)) if !earlier.rolled_back => earlier.origin,
             (Status::Starting, _) => return None,
             _ => {
-                apply_status_intent(inst, origin.policy(), Status::Starting, &state.status_tx);
+                apply_status_intent(
+                    inst,
+                    retry_origin_policy(origin),
+                    Status::Starting,
+                    &state.status_tx,
+                );
                 if inst.status != Status::Starting {
                     return None;
                 }
@@ -2021,7 +2024,11 @@ async fn revert_retry_starting(
             }
             return;
         }
-        let restored = commit_status_intent(inst, StatusPolicy::Authoritative, origin.prior());
+        let restored = commit_status_intent(
+            inst,
+            StatusPolicy::Authoritative,
+            retry_origin_prior(origin),
+        );
         tracing::info!(
             target: "acp.retry_starting",
             session = %id,

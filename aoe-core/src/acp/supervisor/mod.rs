@@ -435,7 +435,7 @@ impl Drop for PendingSpawnGuard {
 }
 
 impl PendingSpawnGuard {
-    pub(crate) fn cancellation(&self) -> &CancellationToken {
+    pub fn cancellation(&self) -> &CancellationToken {
         &self.cancellation
     }
 }
@@ -485,11 +485,11 @@ impl Drop for RestartRequestGuard {
 }
 
 impl RestartRequestGuard {
-    pub(crate) fn cancellation(&self) -> &CancellationToken {
+    pub fn cancellation(&self) -> &CancellationToken {
         &self.cancellation
     }
 
-    pub(crate) fn is_cancelled(&self) -> bool {
+    pub fn is_cancelled(&self) -> bool {
         self.cancellation.is_cancelled()
     }
 
@@ -498,7 +498,7 @@ impl RestartRequestGuard {
     }
 
     /// Prompts this restart hands to its replacement worker.
-    pub(crate) fn carried(&self) -> &crate::acp::acp_client::CarriedPrompts {
+    pub fn carried(&self) -> &crate::acp::acp_client::CarriedPrompts {
         &self.carried
     }
 }

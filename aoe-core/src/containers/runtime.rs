@@ -166,7 +166,7 @@ impl ContainerRuntime {
         })
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn pull_state(&self, image: &str) -> image_pull::PullState {
         image_pull::state(&self.pull_key(image))
     }

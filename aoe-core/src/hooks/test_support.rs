@@ -1,8 +1,6 @@
 //! Shared hook test helpers. Hook-base tests must also run under
 //! `serial_test::serial(hook_base)`, since the base override is thread-local.
 
-#![cfg(test)]
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;

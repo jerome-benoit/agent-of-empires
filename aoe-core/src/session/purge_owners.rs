@@ -992,7 +992,7 @@ impl PurgeCapture {
 }
 
 impl PurgeOwner {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn record(storage: &Storage, row: &Instance, capture: PurgeCapture) -> Result<Self> {
         Self::record_plan(storage, row, row.lifecycle_generation, None, None, capture)
     }

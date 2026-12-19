@@ -124,7 +124,7 @@ impl GroupTree {
         )
     }
 
-    pub(crate) fn new_with_group_paths<'a>(
+    pub fn new_with_group_paths<'a>(
         paths: impl IntoIterator<Item = &'a str>,
         existing_groups: &[Group],
     ) -> Self {

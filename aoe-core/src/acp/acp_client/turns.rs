@@ -82,7 +82,7 @@ impl TurnTracker {
         identity
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn begin_for_test(&self) -> TurnIdentity {
         self.begin()
     }

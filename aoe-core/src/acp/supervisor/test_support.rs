@@ -35,7 +35,7 @@ pub struct AgentKeyGate {
 }
 
 impl<S: BroadcastSink> Supervisor<S> {
-    pub(crate) fn test_gate_prompt_publish(&self, gate: Arc<tokio::sync::Barrier>) {
+    pub fn test_gate_prompt_publish(&self, gate: Arc<tokio::sync::Barrier>) {
         *self.prompt_publish_gate.lock().unwrap() = Some(gate);
     }
 
@@ -48,46 +48,46 @@ impl<S: BroadcastSink> Supervisor<S> {
         }
     }
 
-    pub(crate) fn test_gate_agent_key(&self, gate: AgentKeyGate) {
+    pub fn test_gate_agent_key(&self, gate: AgentKeyGate) {
         *self.agent_key_gate.lock().unwrap() = Some(gate);
     }
 
-    pub(crate) fn with_process_control(mut self, control: Arc<dyn ProcessControl>) -> Self {
+    pub fn with_process_control(mut self, control: Arc<dyn ProcessControl>) -> Self {
         self.process_control = control;
         self
     }
 
-    pub(crate) fn with_launcher(mut self, launcher: Launcher) -> Self {
+    pub fn with_launcher(mut self, launcher: Launcher) -> Self {
         self.launcher = launcher;
         self.installs_adapters = false;
         self
     }
 
-    pub(crate) fn test_cancel_requested(&self, lease: &Lease) -> bool {
+    pub fn test_cancel_requested(&self, lease: &Lease) -> bool {
         lock_recover(&self.lifecycle)
             .cancel_requested(lease)
             .is_some()
     }
 
     /// What the drain task records for a worker that failed before establishing a session.
-    pub(crate) fn note_startup_failure(&self, session_id: &str) {
+    pub fn note_startup_failure(&self, session_id: &str) {
         lock_recover(&self.startup_failures).insert(session_id.to_string());
     }
 
     /// Leave the session mid-teardown, where an unproven settlement parks it.
-    pub(crate) fn test_hold_stopping(&self, session_id: &str) -> Option<Lease> {
+    pub fn test_hold_stopping(&self, session_id: &str) -> Option<Lease> {
         lock_recover(&self.lifecycle).adopt_for_stop(session_id)
     }
 
     /// Leave the session mid-start, as an explicit resume does before its worker is ready.
-    pub(crate) fn test_hold_starting(&self, session_id: &str) -> Lease {
+    pub fn test_hold_starting(&self, session_id: &str) -> Lease {
         lock_recover(&self.lifecycle)
             .admit(session_id, ResumeKind::Spawn)
             .expect("admit")
     }
 
     /// Finish a start `test_hold_starting` left open, as installation does.
-    pub(crate) fn test_finish_starting(&self, lease: &Lease) {
+    pub fn test_finish_starting(&self, lease: &Lease) {
         lock_recover(&self.lifecycle)
             .install(lease, None)
             .expect("install");
@@ -95,7 +95,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// Land a command-recording worker on a start `test_hold_starting` left open, as a resume
     /// does once its worker is ready, waking anyone waiting for it.
-    pub(crate) async fn test_land_worker_cmd_recording(
+    pub async fn test_land_worker_cmd_recording(
         &self,
         session_id: &str,
         lease: &Lease,
@@ -125,16 +125,16 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// End a teardown `test_hold_stopping` left open.
-    pub(crate) fn test_settle_stopping(&self, lease: &Lease) {
+    pub fn test_settle_stopping(&self, lease: &Lease) {
         lock_recover(&self.lifecycle).settle(lease, Settlement::Proven);
     }
 
     /// Reports each session a `wait_for_worker` call starts parking on.
-    pub(crate) fn watch_worker_waits(&self) -> broadcast::Receiver<String> {
+    pub fn watch_worker_waits(&self) -> broadcast::Receiver<String> {
         self.worker_waits.subscribe()
     }
 
-    pub(crate) async fn test_flush_worker_commands(&self, session_id: &str) {
+    pub async fn test_flush_worker_commands(&self, session_id: &str) {
         self.client_for_session(session_id)
             .await
             .unwrap()
@@ -143,7 +143,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Occupy a slot with a fake in-memory worker; returns its epoch.
-    pub(crate) async fn test_insert_worker(&self, session_id: &str) -> u64 {
+    pub async fn test_insert_worker(&self, session_id: &str) -> u64 {
         let (client, _tx) = AcpClient::fake_for_test(AcpSessionId(format!("acp-{session_id}")));
         self.test_install_handle(session_id, client, WorkerKind::Stdio, None)
             .await
@@ -151,7 +151,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// The turn tracker of an installed fake worker.
-    pub(crate) async fn test_turns(&self, session_id: &str) -> Arc<TurnTracker> {
+    pub async fn test_turns(&self, session_id: &str) -> Arc<TurnTracker> {
         let client = self
             .client_for_session(session_id)
             .await
@@ -160,7 +160,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Admit a prompt without storing it, as `publish_user_prompt` does first.
-    pub(crate) fn test_note_admission(
+    pub fn test_note_admission(
         &self,
         session_id: &str,
     ) -> Option<crate::acp::runner_lifecycle::AdmissionGuard> {
@@ -170,7 +170,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     /// Occupy a slot with a fake worker already carrying what a real drain
     /// publishes before the assigned frame reaches the listener: the
     /// agent-assigned id, and the store the launch observed (#4127).
-    pub(crate) async fn test_insert_worker_with_native_handoff(
+    pub async fn test_insert_worker_with_native_handoff(
         &self,
         session_id: &str,
         acp_session_id: &str,
@@ -190,7 +190,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Replace a fixture's client under a fresh respawn epoch, as a respawn does.
-    pub(crate) async fn test_respawn_worker(&self, session_id: &str) -> u64 {
+    pub async fn test_respawn_worker(&self, session_id: &str) -> u64 {
         let (client, _tx) = AcpClient::fake_for_test(AcpSessionId(format!("acp-{session_id}")));
         let mut workers = self.workers.lock().await;
         let handle = workers.get_mut(session_id).expect("test worker");
@@ -207,7 +207,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Leave a running fixture part-way through a respawn, so it reports `Resuming`.
-    pub(crate) async fn test_begin_respawn(&self, session_id: &str) {
+    pub async fn test_begin_respawn(&self, session_id: &str) {
         let mut workers = self.workers.lock().await;
         let handle = workers.get_mut(session_id).expect("test worker");
         let (respawn, _) = lock_recover(&self.lifecycle)
@@ -218,7 +218,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// Parks an approval on the session's installed worker; see
     /// [`AcpClient::test_park_approval`].
-    pub(crate) async fn test_park_approval(
+    pub async fn test_park_approval(
         &self,
         session_id: &str,
         nonce: &str,
@@ -233,14 +233,14 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// A fake worker whose runner write fails for every named cancel.
-    pub(crate) async fn test_insert_worker_cancel_write_fails(&self, session_id: &str) {
+    pub async fn test_insert_worker_cancel_write_fails(&self, session_id: &str) {
         let (client, _tx) =
             AcpClient::fake_for_test_cancel_write_fails(AcpSessionId(format!("acp-{session_id}")));
         self.test_install_handle(session_id, client, WorkerKind::Stdio, None)
             .await;
     }
 
-    pub(crate) async fn test_insert_worker_reset_error(
+    pub async fn test_insert_worker_reset_error(
         &self,
         session_id: &str,
         outcome: crate::acp::acp_client::ResetSessionOutcome,
@@ -254,7 +254,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Pin `execution` for `agent` on the session's installed fixture worker.
-    pub(crate) async fn test_pin(
+    pub async fn test_pin(
         &self,
         session_id: &str,
         agent: &str,
@@ -272,7 +272,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// A fake worker whose command loop records every command it receives.
-    pub(crate) async fn test_insert_worker_cmd_recording(
+    pub async fn test_insert_worker_cmd_recording(
         &self,
         session_id: &str,
     ) -> Arc<std::sync::Mutex<Vec<&'static str>>> {
@@ -284,7 +284,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// A fake worker that records the text of every prompt it receives.
-    pub(crate) async fn test_insert_worker_prompt_recording(
+    pub async fn test_insert_worker_prompt_recording(
         &self,
         session_id: &str,
     ) -> Arc<std::sync::Mutex<Vec<String>>> {
@@ -299,7 +299,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// A fake worker whose session is not assigned yet, as in a fresh start.
-    pub(crate) async fn test_insert_unassigned_worker(&self, session_id: &str) {
+    pub async fn test_insert_unassigned_worker(&self, session_id: &str) {
         let (client, _tx, _cmds) =
             AcpClient::fake_for_test_cmd_recording(AcpSessionId(format!("acp-{session_id}")));
         self.test_install_handle(
@@ -312,16 +312,16 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Owes `session_id` a `Stopped` with `reason`, as a failed teardown write leaves it.
-    pub(crate) fn test_owe_stop(&self, session_id: &str, reason: &'static str) {
+    pub fn test_owe_stop(&self, session_id: &str, reason: &'static str) {
         lock_recover(&self.orphan_stops)
             .insert(session_id.into(), super::teardown::OrphanStop::owed(reason));
     }
 
-    pub(crate) fn test_current_lease(&self, session_id: &str) -> Option<Lease> {
+    pub fn test_current_lease(&self, session_id: &str) -> Option<Lease> {
         lock_recover(&self.lifecycle).current_lease(session_id)
     }
 
-    pub(crate) async fn test_mark_worker_assigned(&self, session_id: &str) {
+    pub async fn test_mark_worker_assigned(&self, session_id: &str) {
         self.client_for_session(session_id)
             .await
             .expect("worker installed")
@@ -329,7 +329,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// The event a fresh worker publishes once attached; it clears a startup error.
-    pub(crate) fn test_publish_worker_attached(&self, session_id: &str) {
+    pub fn test_publish_worker_attached(&self, session_id: &str) {
         self.publish_next(
             session_id,
             &Event::AcpSessionAssigned {
@@ -338,7 +338,7 @@ impl<S: BroadcastSink> Supervisor<S> {
         );
     }
 
-    pub(crate) async fn test_install_attached(&self, session_id: &str, identity: RunnerIdentity) {
+    pub async fn test_install_attached(&self, session_id: &str, identity: RunnerIdentity) {
         let (client, _tx) = AcpClient::fake_for_test(AcpSessionId(session_id.into()));
         self.test_install_handle(session_id, client, WorkerKind::Attached, Some(identity))
             .await;
@@ -361,7 +361,7 @@ impl<S: BroadcastSink> Supervisor<S> {
         .await
     }
 
-    pub(crate) async fn test_install_attached_without_runner(&self, session_id: &str) {
+    pub async fn test_install_attached_without_runner(&self, session_id: &str) {
         let (client, _tx) = AcpClient::fake_for_test(AcpSessionId(session_id.into()));
         self.test_install_handle(session_id, client, WorkerKind::Attached, None)
             .await;
@@ -454,7 +454,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Drop a fake worker, freeing its capacity slot.
-    pub(crate) async fn test_remove_worker(&self, session_id: &str) {
+    pub async fn test_remove_worker(&self, session_id: &str) {
         let mut workers = self.workers.lock().await;
         if let Some(handle) = workers.remove(session_id) {
             lock_recover(&self.lifecycle).release_running(&handle.lease);

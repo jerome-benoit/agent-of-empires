@@ -42,8 +42,8 @@ pub enum LocalRuntimeError {
 /// How a reachable local Daemon's protocol differs from this client's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ProtocolSkew {
-    pub(crate) daemon_older: bool,
-    pub(crate) summary: String,
+    pub daemon_older: bool,
+    pub summary: String,
 }
 
 /// One process incarnation of the local Daemon; a PID alone can be reused.
@@ -63,7 +63,7 @@ impl DaemonIncarnation {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn sample(start_id: &str) -> Self {
         let birth = crate::process::ProcessBirthIdentity {
             boot_id: "boot".into(),
@@ -94,7 +94,7 @@ pub enum OutdatedDaemonRemedy {
 pub struct PinnedProtocolSkew {
     pub message: String,
     pub summary: String,
-    pub(crate) remedy: Option<OutdatedDaemonRemedy>,
+    pub remedy: Option<OutdatedDaemonRemedy>,
 }
 
 impl LocalRuntimeError {

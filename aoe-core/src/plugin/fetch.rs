@@ -2665,7 +2665,7 @@ pub mod test_gate {
         phase: &'static str,
     }
     impl Gate {
-        pub(crate) async fn wait_for_preparation(&mut self) {
+        pub async fn wait_for_preparation(&mut self) {
             // Disk-image acquisition has its own bounded backend deadline. Do
             // not charge it to the five-second behavior assertion that follows.
             tokio::time::timeout(std::time::Duration::from_secs(90), &mut self.entered)
@@ -2675,14 +2675,14 @@ pub mod test_gate {
             self.release();
         }
 
-        pub(crate) fn release(&mut self) {
+        pub fn release(&mut self) {
             if let Some(release) = self.release.take() {
                 let _ = release.send(false);
             }
         }
 
         #[cfg(unix)]
-        pub(crate) fn panic_on_release(&mut self) {
+        pub fn panic_on_release(&mut self) {
             if let Some(release) = self.release.take() {
                 let _ = release.send(true);
             }

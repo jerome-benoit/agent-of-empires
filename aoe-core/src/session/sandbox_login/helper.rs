@@ -863,7 +863,7 @@ impl LoginHelper {
     }
 
     /// A code exchange is in progress.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn is_submitting(&self) -> bool {
         self.submit.try_lock().is_err()
     }

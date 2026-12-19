@@ -51,7 +51,7 @@ impl Stored {
     }
 
     /// The outcome a repeat answers with, marked `replayed`.
-    pub(crate) fn replay(&self) -> Outcome {
+    pub fn replay(&self) -> Outcome {
         match self {
             Self::Ok(response) => Ok(MessageSendResponse {
                 replayed: true,
@@ -294,7 +294,7 @@ pub(crate) struct Pending {
 impl Pending {
     /// `taken`: the session has the message (delivered, published, typed or queued), so a
     /// repeat must not deliver it again even when `outcome` is an error.
-    pub(crate) fn finish(mut self, outcome: &Outcome, taken: bool) {
+    pub fn finish(mut self, outcome: &Outcome, taken: bool) {
         let keys = Arc::clone(&self.keys);
         keys.finish_at(&mut self, Stored::of(outcome), taken, now_ms());
     }

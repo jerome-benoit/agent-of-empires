@@ -190,8 +190,8 @@ impl CarriedPrompts {
         taken
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_test(texts: &[&str]) -> Self {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(texts: &[&str]) -> Self {
         let carried = Self::default();
         carried.extend(
             texts
@@ -212,7 +212,7 @@ impl CarriedPrompts {
         state.prompts.iter().map(PromptInput::text).collect()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn take_texts_for_test(&self) -> Vec<String> {
         self.take().iter().map(PromptInput::text).collect()
     }

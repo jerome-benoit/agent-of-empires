@@ -366,7 +366,7 @@ impl Instance {
     /// keep their terminal attached and their output captured, so a CLI user
     /// can still answer an interactive prompt. `cancel` stops the sandbox's
     /// container setup, and kills its image pull.
-    pub(crate) fn run_pre_launch_hooks(
+    pub fn run_pre_launch_hooks(
         &mut self,
         skip_on_launch: bool,
         store: &dyn SessionStore,
@@ -515,14 +515,14 @@ impl Instance {
 
     /// A workspace directory holds no repo config, so a workspace reads it from the
     /// launch repo's checkout, which stays first as projects are added.
-    pub(crate) fn repo_config_path(&self) -> &Path {
+    pub fn repo_config_path(&self) -> &Path {
         let launch_repo = self.workspace_info.as_ref().and_then(|w| w.repos.first());
         Path::new(launch_repo.map_or(&self.project_path, |repo| &repo.worktree_path))
     }
 
     /// The path a registered Project is keyed by: the launch repo's main checkout for a
     /// workspace, else [`Self::repo_path`].
-    pub(crate) fn project_registry_path(&self) -> &str {
+    pub fn project_registry_path(&self) -> &str {
         match self.workspace_info.as_ref().and_then(|w| w.repos.first()) {
             Some(repo) => &repo.main_repo_path,
             None => self.repo_path(),
@@ -531,7 +531,7 @@ impl Instance {
 
     /// Repo hooks run where their config lives; global and profile hooks run in the
     /// session directory.
-    pub(crate) fn hook_workdir(&self, from_repo: bool) -> &Path {
+    pub fn hook_workdir(&self, from_repo: bool) -> &Path {
         if from_repo {
             self.repo_config_path()
         } else {
@@ -539,7 +539,7 @@ impl Instance {
         }
     }
 
-    pub(crate) fn hook_container_workdir(&self, from_repo: bool) -> String {
+    pub fn hook_container_workdir(&self, from_repo: bool) -> String {
         let workdir = self.container_workdir();
         let relative = self
             .workspace_info
@@ -638,7 +638,7 @@ impl Instance {
 
     /// The approval half of `ensure_disclosed_host_hook_path`, which a create checks before
     /// it persists the row so the refusal reaches the form instead of the Session.
-    pub(crate) fn require_host_hook_approval(&mut self) -> Result<()> {
+    pub fn require_host_hook_approval(&mut self) -> Result<()> {
         self.with_hook_agent(|this, agent| {
             let Some(agent) = agent else {
                 return Ok(());

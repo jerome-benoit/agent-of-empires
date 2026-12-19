@@ -1583,7 +1583,7 @@ async fn serve_connection(
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl PluginHost {
     /// Registers a fake worker and returns the receiver of its session-event queue. `None` models a
     /// plugin that did not opt in, so the receiver never gets a line.

@@ -13,7 +13,7 @@ const LOG_LINE_BYTES: usize = 8 * 1024;
 #[derive(Clone, Debug, Default)]
 pub struct LogContext {
     pub lines: Vec<String>,
-    pub(crate) has_process_marker: bool,
+    pub has_process_marker: bool,
 }
 
 pub fn load_or_generate_port() -> u16 {

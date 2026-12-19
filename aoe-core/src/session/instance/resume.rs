@@ -234,7 +234,7 @@ impl Instance {
         self.restart_with_retry_notice(size, skip_on_launch, resume_policy, || {})
     }
 
-    pub(crate) fn restart_with_retry_notice(
+    pub fn restart_with_retry_notice(
         &mut self,
         size: Option<(u16, u16)>,
         skip_on_launch: bool,
@@ -706,11 +706,11 @@ impl Instance {
         self.finish_reserved_launch(storage, size, options, reservation, hook_result)
     }
 
-    pub(crate) fn capture_revival_target(&self) -> Result<Option<RevivalTarget>> {
+    pub fn capture_revival_target(&self) -> Result<Option<RevivalTarget>> {
         self.capture_revival_target_in(false)
     }
 
-    pub(crate) fn capture_exclusive_revival_target(&self) -> Result<Option<RevivalTarget>> {
+    pub fn capture_exclusive_revival_target(&self) -> Result<Option<RevivalTarget>> {
         self.capture_revival_target_in(true)
     }
 
@@ -739,7 +739,7 @@ impl Instance {
     }
 
     /// The boolean marks a ready pane that needs no launch.
-    pub(crate) fn capture_terminal_start_target(&self) -> Result<(Option<RevivalTarget>, bool)> {
+    pub fn capture_terminal_start_target(&self) -> Result<(Option<RevivalTarget>, bool)> {
         use crate::tmux::utils::PaneProbe;
 
         anyhow::ensure!(
@@ -816,7 +816,7 @@ impl Instance {
             })?;
         Ok(StartOutcome::Indeterminate { cause })
     }
-    pub(crate) fn capture_before_restart_in(
+    pub fn capture_before_restart_in(
         &mut self,
         storage: &dyn crate::session::SessionStore,
     ) -> Result<()> {
@@ -853,7 +853,7 @@ impl Instance {
         Ok(())
     }
 
-    pub(crate) fn prepare_reserved_launch_hooks(
+    pub fn prepare_reserved_launch_hooks(
         &mut self,
         storage: &dyn crate::session::SessionStore,
         restart: bool,
@@ -949,7 +949,7 @@ impl Instance {
             .flatten()
     }
 
-    pub(crate) fn finish_reserved_launch(
+    pub fn finish_reserved_launch(
         &mut self,
         storage: &dyn crate::session::SessionStore,
         size: Option<(u16, u16)>,

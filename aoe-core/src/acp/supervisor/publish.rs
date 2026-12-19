@@ -52,7 +52,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     /// session's counter lock; `None` if it no longer does. The claim is released once the seq is
     /// allocated, and queueing can wait on a full write queue. The receipt waits for the store,
     /// which refuses the error if a purge retired this counter's life meanwhile.
-    pub(crate) fn queue_startup_error_for(
+    pub fn queue_startup_error_for(
         &self,
         session_id: &str,
         message: String,
@@ -332,7 +332,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// The execution of the session's agent, read from its worker or registry record. A session
     /// with neither predates the key and runs `claude`.
-    pub(crate) async fn execution_for_session(
+    pub async fn execution_for_session(
         &self,
         session_id: &str,
         text: &str,
@@ -391,7 +391,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// The agent and execution the session's runner was pinned with: the installed worker's,
     /// else that of a live runner not reattached yet, read from its record.
-    pub(crate) async fn pinned(&self, session_id: &str) -> Option<super::Classified> {
+    pub async fn pinned(&self, session_id: &str) -> Option<super::Classified> {
         if let Some(handle) = self.workers.lock().await.get(session_id) {
             return handle.pinned.clone();
         }
@@ -405,7 +405,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// [`Self::pinned`] for each of `session_ids` that has one.
-    pub(crate) async fn pinned_executions(
+    pub async fn pinned_executions(
         &self,
         session_ids: Vec<String>,
     ) -> std::collections::HashMap<String, super::Classified> {
@@ -440,7 +440,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// The session's worker agent key; see [`Self::worker_agent`].
-    pub(crate) async fn worker_agent_key(&self, session_id: &str) -> Option<String> {
+    pub async fn worker_agent_key(&self, session_id: &str) -> Option<String> {
         #[cfg(test)]
         let gate = self.agent_key_gate.lock().unwrap().take();
         #[cfg(test)]
@@ -459,7 +459,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// Bind identity validation to the client that will receive the classified turn.
     /// Also returns the execution the receiving worker was pinned with, read with its client.
-    pub(crate) async fn classified_receiver(
+    pub async fn classified_receiver(
         &self,
         session_id: &str,
     ) -> Option<(
@@ -483,7 +483,7 @@ impl<S: BroadcastSink> Supervisor<S> {
             .then_some((client, agent, epoch, pinned))
     }
 
-    pub(crate) async fn classified_receiver_is_ready(&self, session_id: &str, epoch: u64) -> bool {
+    pub async fn classified_receiver_is_ready(&self, session_id: &str, epoch: u64) -> bool {
         let context_pending =
             super::lock_recover(&self.pending_context_resets).contains(session_id);
         !crate::process::worker_registry::stop_requested(session_id)
@@ -493,7 +493,7 @@ impl<S: BroadcastSink> Supervisor<S> {
 
     /// [`Self::worker_agent_key`] for each of `session_ids` that has one, under one workers lock,
     /// reading registry records off the runtime.
-    pub(crate) async fn worker_agent_keys(
+    pub async fn worker_agent_keys(
         &self,
         session_ids: Vec<String>,
     ) -> std::collections::HashMap<String, String> {

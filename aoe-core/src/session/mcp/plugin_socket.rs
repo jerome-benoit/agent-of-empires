@@ -19,7 +19,7 @@ pub fn container_forwarder() -> String {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::*;
+pub use linux::*;
 
 #[cfg(target_os = "linux")]
 mod linux {

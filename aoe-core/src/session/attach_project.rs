@@ -589,7 +589,7 @@ impl AttachPlan {
         &self.workspace_dir
     }
 
-    pub(crate) fn check_placement_filesystems(&self) -> Result<()> {
+    pub fn check_placement_filesystems(&self) -> Result<()> {
         let workspace = existing_directory(&self.workspace_dir)?;
         check_directory_placement(&workspace)?;
         if let Conversion::MoveIn { from, .. } = &self.conversion {

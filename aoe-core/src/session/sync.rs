@@ -27,7 +27,7 @@ pub(crate) struct SessionIdSyncOutcome {
     /// Instances whose poller observation durably changed the conversation,
     /// confirmed an OMP pin, or stored a Pi transcript path. Only a different
     /// durable sid resets `resume_probe_failed_sid`.
-    pub(crate) applied: Vec<String>,
+    pub applied: Vec<String>,
     /// Instances whose in-memory state was reloaded from disk after a
     /// CAS-Skipped persist (peer wrote a different sid first).
     pub(crate) rolled_back: Vec<String>,
@@ -38,7 +38,7 @@ pub(crate) struct SessionIdSyncOutcome {
     pub(crate) filtered: Vec<String>,
     /// Instances whose Capture lifecycle reservation advanced the durable
     /// generation and was released during this drain.
-    pub(crate) lifecycle_advanced: Vec<String>,
+    pub lifecycle_advanced: Vec<String>,
 }
 
 impl SessionIdSyncOutcome {

@@ -2467,17 +2467,17 @@ struct SampleCache {
 
 /// [`VtChannel::sample_with_deadline`] output and its publishability.
 pub(crate) struct VtSample {
-    pub(crate) content: String,
-    pub(crate) cursor: Option<PaneCursor>,
+    pub content: String,
+    pub cursor: Option<PaneCursor>,
     /// Rows of `content` that soft-wrap onto the next row, ascending.
-    pub(crate) wrapped: Vec<u32>,
+    pub wrapped: Vec<u32>,
     /// True when `content` was serialized from a grid inside an unclosed
     /// synchronized-output bracket, i.e. a half-drawn frame. Decided under the
     /// same parser lock that assembled `content`, so a caller's publish
     /// decision describes the state the payload came from; a later
     /// [`VtChannel::sync_hold_active`] call can see an expired hold or an
     /// entirely different bracket.
-    pub(crate) incomplete: bool,
+    pub incomplete: bool,
 }
 
 impl VtSample {
@@ -2508,7 +2508,7 @@ impl ResizeInFlight<'_> {
     /// another resize is still in flight behind it (see [`ResizeState::finish`]
     /// for why both). Marks rather than acts, so closing the window and
     /// withdrawing the declaration are the one locked step below.
-    pub(crate) fn abandon(mut self) {
+    pub fn abandon(mut self) {
         self.withdrawn = true;
     }
 }
@@ -2524,9 +2524,9 @@ impl Drop for ResizeInFlight<'_> {
 /// One [`VtChannel::sample_rows_padded_with_deadline`] result: the visible grid
 /// as display rows, plus the same publishability [`VtSample`] carries.
 pub(crate) struct VtRowsSample {
-    pub(crate) rows: Vec<String>,
-    pub(crate) cursor: PaneCursor,
-    pub(crate) incomplete: bool,
+    pub rows: Vec<String>,
+    pub cursor: PaneCursor,
+    pub incomplete: bool,
 }
 
 impl VtChannel {
@@ -3860,11 +3860,11 @@ pub(crate) struct HeldVtDrain {
 
 #[cfg(any(test, feature = "test-support"))]
 impl HeldVtDrain {
-    pub(crate) fn observed_probe(&mut self) -> bool {
+    pub fn observed_probe(&mut self) -> bool {
         self.probes.recv_timeout(Duration::from_secs(5)).is_ok()
     }
 
-    pub(crate) fn acknowledge_next(&mut self) {
+    pub fn acknowledge_next(&mut self) {
         use std::io::Write;
         let mut control = self.drain.lock().unwrap();
         control.next_now = Some(Instant::now());

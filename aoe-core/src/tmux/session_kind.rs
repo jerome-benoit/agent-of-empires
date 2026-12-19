@@ -49,7 +49,7 @@ impl SessionKind {
     }
 
     /// The marker if it parses, else the name shape.
-    pub(crate) fn of(name: &str, marker: Option<&str>) -> Option<Self> {
+    pub fn of(name: &str, marker: Option<&str>) -> Option<Self> {
         marker
             .and_then(Self::from_marker)
             .or_else(|| Self::from_name(name))

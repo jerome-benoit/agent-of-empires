@@ -60,7 +60,7 @@ impl RetryAttempt {
     }
 
     /// Marks `id`'s attempt rolled back, keeping its epoch and watermark.
-    pub(crate) fn mark_rolled_back_for_test(retry_starting: &RetryStarting, id: &str) {
+    pub fn mark_rolled_back_for_test(retry_starting: &RetryStarting, id: &str) {
         retry_starting
             .lock()
             .unwrap()

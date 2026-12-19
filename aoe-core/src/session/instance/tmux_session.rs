@@ -101,7 +101,7 @@ impl Instance {
     }
 
     /// [`Self::tmux_env_session_name_in`] for a one-shot pass that cannot retry.
-    pub(crate) fn tmux_env_session_name_in_or_probe(
+    pub fn tmux_env_session_name_in_or_probe(
         &self,
         snapshot: &crate::tmux::LiveSessionSnapshot,
     ) -> Option<String> {

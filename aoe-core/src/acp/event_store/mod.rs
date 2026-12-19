@@ -309,7 +309,7 @@ impl EventStore {
         self.revision.load(Ordering::SeqCst)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn rows_read(&self) -> u64 {
         self.rows_read.load(Ordering::SeqCst)
     }
@@ -384,7 +384,7 @@ impl EventStore {
     }
 
     /// Make every query on the event table fail, or restore it.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn test_set_unavailable(&self, unavailable: bool) {
         let (from, to) = if unavailable {
             ("acp_events", "acp_events_offline")
@@ -397,7 +397,7 @@ impl EventStore {
     }
 
     /// Make only the lookup of pending waits fail.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn test_fail_wait_reads(&self) {
         self.conn()
             .execute_batch(&format!("DROP TABLE {}", wakeups::WAITS_TABLE))
@@ -405,20 +405,20 @@ impl EventStore {
     }
 
     /// Forget the waits and read them back from the log, as the update to their table does.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn test_rebuild_waits(&self) {
         rebuild_waits(&mut self.conn()).unwrap();
     }
 
     /// Make the replay floor read fail while the bounds and row scans keep working.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn test_fail_floor_reads(&self) {
         self.floor_fails
             .store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     /// Make every append fail while reads keep working, or restore appends.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn test_set_writes_failing(&self, failing: bool) {
         let sql = if failing {
             "CREATE TRIGGER fail_writes BEFORE INSERT ON acp_events \
@@ -454,7 +454,7 @@ impl EventStore {
     }
 
     /// Append `events` as seqs `1..` in one transaction, for seeding long logs.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn test_record_all(&self, session_id: &str, events: &[Event]) {
         let now_ms = crate::time::Timestamp::now().as_millis();
         let mut conn = self.conn();
@@ -506,7 +506,7 @@ impl EventStore {
     }
 
     /// [`Self::record_inherited_rate_limit`] with the event's own recorded time.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn record_inherited_rate_limit_at(
         &self,
         session_id: &str,
@@ -666,12 +666,12 @@ impl EventStore {
 
     /// Record with an explicit `created_at` (ms epoch) for recency-sensitive tests.
     /// Hold the writer connection, as a slow save does.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn hold_writer(&self) -> MutexGuard<'_, Connection> {
         self.conn()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn record_at(
         &self,
         session_id: &str,

@@ -839,8 +839,8 @@ pub struct ProfileCatalogueTransaction {
 
 // Configuration or launch publication can fail after the directory has moved.
 pub(crate) struct ProfileRenameOutcome {
-    pub(crate) directory_moved: bool,
-    pub(crate) result: Result<()>,
+    pub directory_moved: bool,
+    pub result: Result<()>,
 }
 
 impl ProfileCatalogueTransaction {

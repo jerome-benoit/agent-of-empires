@@ -140,7 +140,7 @@ impl Instance {
         }
     }
 
-    pub(crate) fn read_pi_sidecar_update(&self) -> Option<PiSidecarUpdate> {
+    pub fn read_pi_sidecar_update(&self) -> Option<PiSidecarUpdate> {
         if !self.uses_pi_session_sidecar() {
             return None;
         }
@@ -371,7 +371,7 @@ impl Instance {
         }
     }
 
-    pub(crate) fn kill_locked(&self) -> Result<()> {
+    pub fn kill_locked(&self) -> Result<()> {
         self.capture_poller.stop();
         let pane = self.tmux_session().and_then(|session| session.kill());
         let native = self
@@ -533,7 +533,7 @@ impl Instance {
         }
     }
 
-    pub(crate) fn kill_ancillary_tmux_sessions_locked(&self) -> Result<()> {
+    pub fn kill_ancillary_tmux_sessions_locked(&self) -> Result<()> {
         crate::tmux::utils::kill_ancillary_sessions_for_id(&self.id)
     }
 
@@ -593,7 +593,7 @@ impl Instance {
         }
     }
 
-    pub(crate) fn stop_resources_locked(
+    pub fn stop_resources_locked(
         &self,
         publication_store: Option<&dyn crate::session::SessionStore>,
     ) -> Result<()> {
@@ -618,7 +618,7 @@ impl Instance {
 
     /// Stops the session's scope, sweeping processes that escaped the pane.
     /// Structured sessions are released by the ACP teardown.
-    pub(crate) fn release_scope(&self) -> Result<()> {
+    pub fn release_scope(&self) -> Result<()> {
         if self.is_structured() {
             return Ok(());
         }

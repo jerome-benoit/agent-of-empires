@@ -92,13 +92,13 @@ fn retirement_checkpoint(id: &str, checkpoint: RetirementCheckpoint) -> Result<(
 }
 
 impl ToolSession {
-    #[cfg(test)]
-    pub(crate) fn interrupt_retirement_after_prepare_for_test(id: &str) -> impl Drop {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn interrupt_retirement_after_prepare_for_test(id: &str) -> impl Drop {
         Self::interrupt_retirement_for_test(id, RetirementCheckpoint::Prepared)
     }
 
-    #[cfg(all(test, target_os = "linux"))]
-    pub(crate) fn interrupt_retirement_before_ack_for_test(id: &str) -> impl Drop {
+    #[cfg(all(any(test, feature = "test-support"), target_os = "linux"))]
+    pub fn interrupt_retirement_before_ack_for_test(id: &str) -> impl Drop {
         Self::interrupt_retirement_for_test(id, RetirementCheckpoint::Proven)
     }
 
@@ -119,7 +119,7 @@ impl ToolSession {
         RetirementInterruption(token)
     }
 
-    pub(crate) fn pending_retirement_targets() -> Result<Vec<(String, String)>> {
+    pub fn pending_retirement_targets() -> Result<Vec<(String, String)>> {
         Ok(super::tool_retirement::LockedJournal::open()?.targets())
     }
 
@@ -229,7 +229,7 @@ impl ToolSession {
         })
     }
 
-    pub(crate) fn metadata_in<'a>(
+    pub fn metadata_in<'a>(
         id: &str,
         title: &str,
         tool_name: &str,
@@ -239,7 +239,7 @@ impl ToolSession {
         Ok(metadata.map(|metadata| (name, metadata)))
     }
 
-    pub(crate) fn from_snapshot(
+    pub fn from_snapshot(
         id: &str,
         title: &str,
         tool_name: &str,
@@ -251,7 +251,7 @@ impl ToolSession {
         })
     }
 
-    pub(crate) fn legacy_metadata_in<'a>(
+    pub fn legacy_metadata_in<'a>(
         id: &str,
         _title: &str,
         tool_name: &str,
@@ -385,7 +385,7 @@ impl ToolSession {
         Ok(())
     }
 
-    pub(crate) fn legacy_identity(
+    pub fn legacy_identity(
         metadata: &crate::tmux::PaneMetadata,
     ) -> Result<crate::session::LegacyToolIdentity> {
         let pane_pid = Self::validate_identity(metadata)?;
@@ -423,7 +423,7 @@ impl ToolSession {
         format!("#{{&&:{pane},{leader}}}")
     }
 
-    pub(crate) fn adopt_legacy_snapshot(
+    pub fn adopt_legacy_snapshot(
         id: &str,
         title: &str,
         tool_name: &str,
@@ -487,7 +487,7 @@ impl ToolSession {
 
     /// Resolve debt before looking up today's pane. `true` means this stop consumed
     /// its original operation; callers must not then stop a same-name replacement.
-    pub(crate) fn settle_pending_retirement(
+    pub fn settle_pending_retirement(
         id: &str,
         tool_name: &str,
         adoption: Option<&crate::session::LegacyToolAdoption>,
@@ -509,7 +509,7 @@ impl ToolSession {
         Ok(true)
     }
 
-    pub(crate) fn has_pending_retirement(id: &str, tool_name: &str) -> Result<bool> {
+    pub fn has_pending_retirement(id: &str, tool_name: &str) -> Result<bool> {
         Ok(super::tool_retirement::LockedJournal::open()?
             .pending(id, tool_name)
             .is_some())
@@ -879,7 +879,7 @@ impl ToolSession {
     }
 
     /// `aoe_tool_<tool>_`: everything before the (movable) title.
-    pub(crate) fn name_prefix(tool_name: &str) -> String {
+    pub fn name_prefix(tool_name: &str) -> String {
         format!("{TOOL_PREFIX}{}_", sanitize_session_name(tool_name))
     }
 

@@ -7,14 +7,14 @@ static PREPARATION_FAULTS: std::sync::Mutex<Vec<(String, Fault)>> =
     std::sync::Mutex::new(Vec::new());
 
 /// Test-only: `id`'s next sandbox preparation fails with `fault()`.
-pub(crate) fn fail_next_preparation(id: &str, fault: Fault) {
+pub fn fail_next_preparation(id: &str, fault: Fault) {
     PREPARATION_FAULTS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push((id.to_owned(), fault));
 }
 
-pub(crate) fn take_preparation_fault(id: &str) -> Option<anyhow::Error> {
+pub fn take_preparation_fault(id: &str) -> Option<anyhow::Error> {
     let mut faults = PREPARATION_FAULTS.lock().unwrap_or_else(|e| e.into_inner());
     let at = faults.iter().position(|(fault, _)| fault == id)?;
     Some(faults.remove(at).1())
@@ -36,7 +36,7 @@ pub struct RevertGate {
 
 impl RevertGate {
     /// The gate, and a receiver that fires when a rollback parks at it.
-    pub(crate) fn arm(id: &str) -> (Self, oneshot::Receiver<()>) {
+    pub fn arm(id: &str) -> (Self, oneshot::Receiver<()>) {
         let (entered_tx, entered_rx) = oneshot::channel();
         let (release_tx, release_rx) = oneshot::channel();
         GATES
@@ -105,7 +105,7 @@ pub struct BlockingGate {
 
 impl BlockingGate {
     /// The gate, and a receiver that fires when an allocation parks at it.
-    pub(crate) fn arm(id: &str) -> (Self, oneshot::Receiver<()>) {
+    pub fn arm(id: &str) -> (Self, oneshot::Receiver<()>) {
         let (entered_tx, entered_rx) = oneshot::channel();
         let (release_tx, release_rx) = std::sync::mpsc::sync_channel(1);
         BLOCKING_GATES

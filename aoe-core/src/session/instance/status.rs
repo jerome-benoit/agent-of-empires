@@ -176,7 +176,7 @@ pub struct PassiveStatusPatch {
 }
 
 impl PassiveStatusPatch {
-    pub(crate) fn from_instance(inst: &Instance) -> Self {
+    pub fn from_instance(inst: &Instance) -> Self {
         Self {
             status: inst.status,
             lifecycle_generation: inst.lifecycle_generation,

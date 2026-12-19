@@ -457,7 +457,7 @@ impl<'a> LockedSandboxCheckpoint<'a> {
 }
 
 impl PreparedSandboxCheckpoint<'_> {
-    pub(crate) fn profiles(&self) -> impl Iterator<Item = &crate::session::Storage> {
+    pub fn profiles(&self) -> impl Iterator<Item = &crate::session::Storage> {
         self.registries
             .iter()
             .filter_map(|registry| match registry {

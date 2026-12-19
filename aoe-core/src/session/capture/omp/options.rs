@@ -259,7 +259,7 @@ fn joined_turns(
 /// (`--model haiku 'fix it'` to `--model sonnet 'fix it'`) keeps the same turn, so the
 /// relaunch still drops the one the conversation already received. An unreadable launch falls
 /// back to comparing the text, which keeps the turn.
-pub(crate) fn replaces_startup_turn(previous: LaunchText<'_>, candidate: LaunchText<'_>) -> bool {
+pub fn replaces_startup_turn(previous: LaunchText<'_>, candidate: LaunchText<'_>) -> bool {
     match joined_turns(previous, candidate) {
         Some(((before_command, before_extra), (after_command, after_extra))) => !before_command
             .iter()
@@ -277,7 +277,7 @@ pub(crate) fn replaces_startup_turn(previous: LaunchText<'_>, candidate: LaunchT
 /// own turns did not change, so every turn it holds is dropped. Those turns are then credited to
 /// that half alone, so a command that repeats one of them still sends it. `Some(vec![])` drops
 /// none, which is also what a half whose text changed gets when either launch can't be read.
-pub(crate) fn delivered_startup_turns(
+pub fn delivered_startup_turns(
     previous: LaunchText<'_>,
     candidate: LaunchText<'_>,
 ) -> (Option<Vec<String>>, Option<Vec<String>>) {

@@ -282,7 +282,7 @@ pub struct FirstTurnHandoff {
 
 impl FirstTurnHandoff {
     /// Bound for a delivered terminal turn whose completion polling cannot see.
-    pub(crate) const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(60);
+    pub const MAX_AGE: std::time::Duration = std::time::Duration::from_secs(60);
 
     pub fn expired(&self) -> bool {
         self.delivered_at
@@ -341,7 +341,7 @@ impl PendingInitialTurn {
     /// A queued turn with nothing attached and no error. Tests build the record
     /// through this, so a new field costs one line here and nothing elsewhere.
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn for_test(text: &str) -> Self {
+    pub fn for_test(text: &str) -> Self {
         Self {
             text: text.to_string(),
             attachments: Vec::new(),
@@ -415,10 +415,7 @@ impl From<TerminalHandoffOutcome> for crate::acp::protocol::TerminalConversation
 
 impl TerminalHandoffOutcome {
     /// A `Discard` continues only when its target resumes.
-    pub(crate) fn of(
-        context: &TerminalHandoffContext,
-        terminal: Option<&ConversationState>,
-    ) -> Self {
+    pub fn of(context: &TerminalHandoffContext, terminal: Option<&ConversationState>) -> Self {
         match (context, terminal) {
             (TerminalHandoffContext::Keep { .. }, _) => Self::Continue,
             (TerminalHandoffContext::Discard, Some(target)) if target.resumes() => Self::Continue,
@@ -429,16 +426,16 @@ impl TerminalHandoffOutcome {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct TerminalHandoffLaunch {
-    pub(crate) generation: u64,
+    pub generation: u64,
     pub(crate) prior: ConversationState,
     pub(crate) launched: ConversationState,
     pub(crate) capture_started_at: Option<SystemTime>,
     pub(crate) omp_capture_metadata: Option<OmpCaptureMetadata>,
     pub(crate) confirm_desired_conversation: bool,
-    pub(crate) receipt: Option<std::sync::Arc<LegacyToolObservation>>,
+    pub receipt: Option<std::sync::Arc<LegacyToolObservation>>,
     /// Negative evidence only; never substitutes for the launch's birth receipt.
     #[serde(default)]
-    pub(crate) birth_inventory: Option<crate::tmux::utils::PaneBirthInventory>,
+    pub birth_inventory: Option<crate::tmux::utils::PaneBirthInventory>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -478,7 +475,7 @@ pub struct TerminalHandoffIntent {
     pub unborn_fence: Option<TerminalHandoffUnbornFence>,
     pub terminal: Option<ConversationState>,
     pub outcome: TerminalHandoffOutcome,
-    pub(crate) launch_required: bool,
+    pub launch_required: bool,
     pub launch_started: bool,
     pub launch: Option<TerminalHandoffLaunch>,
     /// The owed launch was refused for the command's own session selector, so the switch ended

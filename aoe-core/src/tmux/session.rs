@@ -370,10 +370,10 @@ fn chrome_rows(window_height: u16, pane_height: u16) -> u16 {
 /// One live-view capture of a session's window.
 #[derive(Debug, Default)]
 pub(crate) struct WindowCapture {
-    pub(crate) content: String,
-    pub(crate) cursor: Option<PaneCursor>,
+    pub content: String,
+    pub cursor: Option<PaneCursor>,
     /// Rows of `content` that soft-wrap onto the next row, ascending.
-    pub(crate) wrapped: Vec<u32>,
+    pub wrapped: Vec<u32>,
 }
 
 /// A `capture-pane` result: its output, or `None` when tmux reported failure.
@@ -482,7 +482,7 @@ impl Session {
     /// snapshot only, never refreshing. A stale snapshot yields the derived
     /// name until the background snapshot poller refreshes it; paint must
     /// never wait on tmux.
-    pub(crate) fn resolve_name_for_display(id: &str, title: &str) -> String {
+    pub fn resolve_name_for_display(id: &str, title: &str) -> String {
         crate::tmux::agent_session_name_for_display(id, &Self::generate_name(id, title))
     }
 
@@ -2088,7 +2088,7 @@ impl Session {
         super::utils::observe_input_pane(&self.name, pane, &crate::tmux::TmuxCommandDeadline::new())
     }
 
-    pub(crate) fn send_keys_to_observed_pane(
+    pub fn send_keys_to_observed_pane(
         receipt: &crate::session::LegacyToolObservation,
         text: &str,
         enter_delay_ms: u64,
@@ -2118,7 +2118,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn send_observed_input_body(
+    pub fn send_observed_input_body(
         receipt: &crate::session::LegacyToolObservation,
         text: &str,
         submit: bool,
@@ -2131,13 +2131,11 @@ impl Session {
         }
     }
 
-    pub(crate) fn submit_observed_input(
-        receipt: &crate::session::LegacyToolObservation,
-    ) -> Result<()> {
+    pub fn submit_observed_input(receipt: &crate::session::LegacyToolObservation) -> Result<()> {
         Self::guarded_input(receipt, "send-keys", &["Enter"])
     }
 
-    pub(crate) fn send_observed_input_bytes(
+    pub fn send_observed_input_bytes(
         receipt: &crate::session::LegacyToolObservation,
         bytes: &[u8],
         accepted: impl FnOnce(),

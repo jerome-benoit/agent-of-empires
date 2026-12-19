@@ -401,13 +401,13 @@ impl super::Supervisor<ChannelSink> {
 
     /// Wait until every queued worker event is in the store, before a probe that
     /// decides whether to stop or replace a worker.
-    pub(crate) fn flush_events(&self) {
+    pub fn flush_events(&self) {
         self.sink.flush();
     }
 
     /// Queue a gate or fault for deterministic writer tests.
-    #[cfg(test)]
-    pub(crate) fn test_run_on_writer(&self, run: impl FnOnce() + Send + 'static) {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_run_on_writer(&self, run: impl FnOnce() + Send + 'static) {
         self.sink.submit(Job::Test(Box::new(run)));
     }
 
@@ -420,8 +420,8 @@ impl super::Supervisor<ChannelSink> {
     }
 
     /// Topic deletes queued so far, so a test can tell a purge is waiting on the writer.
-    #[cfg(test)]
-    pub(crate) fn test_topic_deletes(&self) -> usize {
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn test_topic_deletes(&self) -> usize {
         self.sink
             .topic_deletes
             .load(std::sync::atomic::Ordering::SeqCst)

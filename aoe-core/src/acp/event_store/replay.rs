@@ -105,12 +105,7 @@ impl EventStore {
 
     /// Events with `since < seq <= through`, oldest first; none when the read fails.
     #[track_caller]
-    pub(crate) fn replay_through(
-        &self,
-        session_id: &str,
-        since: u64,
-        through: u64,
-    ) -> Vec<(u64, Event)> {
+    pub fn replay_through(&self, session_id: &str, since: u64, through: u64) -> Vec<(u64, Event)> {
         self.try_replay_through(session_id, since, through)
             .unwrap_or_else(|e| {
                 warn!(target: "acp.event_store", "replay {session_id} through {through}: {e}");
@@ -282,7 +277,7 @@ impl EventStore {
 
     /// Read one coherent retained page; `None` means the expected identity changed.
     #[track_caller]
-    pub(crate) fn retained_page(
+    pub fn retained_page(
         &self,
         session_id: &str,
         since: u64,

@@ -44,11 +44,11 @@ pub(crate) struct CapturePollerSlot {
 }
 
 impl CapturePollerSlot {
-    pub(crate) fn handle(&self) -> Option<&Arc<Mutex<SessionPoller>>> {
+    pub fn handle(&self) -> Option<&Arc<Mutex<SessionPoller>>> {
         self.handle.as_ref()
     }
 
-    pub(crate) fn is_running(&self) -> bool {
+    pub fn is_running(&self) -> bool {
         self.handle.as_ref().is_some_and(|poller| {
             poller
                 .lock()
@@ -68,7 +68,7 @@ impl CapturePollerSlot {
     }
 
     /// Stops the thread and keeps the handle, which the final drain still reads.
-    pub(crate) fn stop(&self) {
+    pub fn stop(&self) {
         if let Some(poller) = &self.handle {
             match poller.lock() {
                 Ok(mut poller) => poller.stop(),
@@ -83,7 +83,7 @@ impl CapturePollerSlot {
     }
 
     #[cfg(any(test, debug_assertions))]
-    pub(crate) fn set_handle(&mut self, handle: Option<Arc<Mutex<SessionPoller>>>) {
+    pub fn set_handle(&mut self, handle: Option<Arc<Mutex<SessionPoller>>>) {
         self.handle = handle;
     }
 
@@ -94,7 +94,7 @@ impl CapturePollerSlot {
 
     /// Store a freshly spawned poller. The one place a start succeeds, so it also clears the
     /// repair schedule: a stale backoff must not make the next repair wait.
-    pub(crate) fn install(&mut self, poller: SessionPoller) {
+    pub fn install(&mut self, poller: SessionPoller) {
         self.handle = Some(Arc::new(Mutex::new(poller)));
         self.repair.reset();
     }
@@ -149,7 +149,7 @@ impl CapturePollerSlot {
 
     /// Take a prior row's handle and pacing for the row that now runs `held`. The slot settles
     /// its own handle against `held` first, so the caller need not order anything.
-    pub(crate) fn adopt_reload(
+    pub fn adopt_reload(
         &mut self,
         prior: &Self,
         prior_held: Held<'_>,
@@ -185,22 +185,22 @@ impl CapturePollerSlot {
     }
 
     /// Take the outcome of a repair walked on a clone, unless the row started its own poller.
-    pub(crate) fn adopt_repaired(&mut self, repaired: &Self) {
+    pub fn adopt_repaired(&mut self, repaired: &Self) {
         self.retry_after = repaired.retry_after;
         if repaired.is_running() {
             self.handle = repaired.handle.clone();
         }
     }
 
-    pub(crate) fn repair(&self) -> &PollerRepairBackoff {
+    pub fn repair(&self) -> &PollerRepairBackoff {
         &self.repair
     }
 
-    pub(crate) fn set_repair(&mut self, repair: PollerRepairBackoff) {
+    pub fn set_repair(&mut self, repair: PollerRepairBackoff) {
         self.repair = repair;
     }
 
-    pub(crate) fn retry_after(&self) -> Option<Instant> {
+    pub fn retry_after(&self) -> Option<Instant> {
         self.retry_after
     }
 
@@ -233,13 +233,13 @@ impl CapturePollerSlot {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 impl CapturePollerSlot {
-    pub(crate) fn set_retry_after(&mut self, retry_after: Option<Instant>) {
+    pub fn set_retry_after(&mut self, retry_after: Option<Instant>) {
         self.retry_after = retry_after;
     }
 
-    pub(crate) fn repair_mut(&mut self) -> &mut PollerRepairBackoff {
+    pub fn repair_mut(&mut self) -> &mut PollerRepairBackoff {
         &mut self.repair
     }
 }

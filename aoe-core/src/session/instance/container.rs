@@ -501,7 +501,7 @@ impl Instance {
 
     /// A Structured session refuses to replace or create a container whose
     /// workspace mount is not the project; a Terminal session does not.
-    pub(crate) fn ensure_container_with_hook_in(
+    pub fn ensure_container_with_hook_in(
         &mut self,
         store: &dyn SessionStore,
         cancel: &tokio_util::sync::CancellationToken,
@@ -954,7 +954,7 @@ impl Instance {
     /// credential file, so the copy in its store is a token chain the
     /// container is still rotating. Read from the create-time label rather
     /// than from the config, since building the config folds that copy in.
-    pub(crate) fn predates_shared_credential(
+    pub fn predates_shared_credential(
         &self,
         container: &DockerContainer,
         command: &str,
@@ -980,7 +980,7 @@ impl Instance {
     /// This is the hold decision only: a launch the active runtime cannot log in at all
     /// ([`SandboxLoginUnsupported`]) is never held, see [`Self::ensure_sandbox_launchable_for`].
     #[cfg(any(test, feature = "test-support"))]
-    pub(crate) fn ensure_sandbox_login(&self) -> Result<(), SandboxLoginRequired> {
+    pub fn ensure_sandbox_login(&self) -> Result<(), SandboxLoginRequired> {
         self.ensure_sandbox_login_for(None, &[])
     }
 
@@ -988,7 +988,7 @@ impl Instance {
     /// stored agent: reads only what the session already holds (its fresh hook resolution,
     /// never a hook run), so a poller can ask for every held session. `repo_session` is the
     /// profile and repository `session` settings a poller resolved once for many sessions.
-    pub(crate) fn ensure_sandbox_login_with(
+    pub fn ensure_sandbox_login_with(
         &self,
         config: &crate::session::LaunchConfig,
         repo_session: Option<&crate::session::config::SessionConfig>,
@@ -1076,7 +1076,7 @@ impl Instance {
     /// perform ([`SandboxLoginUnsupported`]). The error downcasts to one of the two, or is a
     /// [`BeforeStartHookError`]. The target agent and request environment stay on the row for
     /// the come-up of the same launch.
-    pub(crate) fn ensure_sandbox_launchable_for(
+    pub fn ensure_sandbox_launchable_for(
         &mut self,
         store: &dyn SessionStore,
         launch_agent: Option<&str>,
@@ -1166,10 +1166,7 @@ impl Instance {
     /// margin, or a concurrent come-up consumed it. A restart re-checks with this under the
     /// lifecycle locks, immediately before it stops or discards anything (hooks may call
     /// `aoe` on the session, so none runs there).
-    pub(crate) fn ensure_sandbox_launchable_strict(
-        &self,
-        store: &dyn SessionStore,
-    ) -> anyhow::Result<()> {
+    pub fn ensure_sandbox_launchable_strict(&self, store: &dyn SessionStore) -> anyhow::Result<()> {
         let config = store.launch_configuration(Path::new(&self.project_path))?;
         let gate = self.sandbox_login_gate_with(
             &config,
@@ -1185,7 +1182,7 @@ impl Instance {
     /// resolution that would expire within the restart's safety margin counts as unresolved.
     /// `reconcile` reloads the row from `store` first; a caller that has applied the restart's
     /// settings to a row it reconciled itself passes `false`, so the reload cannot undo them.
-    pub(crate) fn resolve_before_start_for_restart(
+    pub fn resolve_before_start_for_restart(
         &mut self,
         store: &dyn SessionStore,
         reconcile: bool,
@@ -1413,7 +1410,7 @@ impl Instance {
     /// from the gate, with the recovery that runs the same login. Resolves the file the
     /// gate waits on (the session's profile, tool and own command), whether or not it
     /// holds a login now; `None` when the tool declares no sandbox login.
-    pub(crate) fn sandbox_login_request(&self) -> Option<SandboxLoginRequired> {
+    pub fn sandbox_login_request(&self) -> Option<SandboxLoginRequired> {
         let profile = self.effective_profile();
         let session_command = Some(self.command.as_str()).filter(|c| !c.is_empty());
         let target =
@@ -1422,10 +1419,7 @@ impl Instance {
     }
 
     /// [`Self::ensure_sandbox_launchable_for`] for a launch without a request.
-    pub(crate) fn ensure_sandbox_launchable(
-        &mut self,
-        store: &dyn SessionStore,
-    ) -> anyhow::Result<()> {
+    pub fn ensure_sandbox_launchable(&mut self, store: &dyn SessionStore) -> anyhow::Result<()> {
         self.ensure_sandbox_launchable_for(store, None, &[], &mut Self::mint_before_start_env)
     }
 
@@ -1580,7 +1574,7 @@ impl Instance {
     }
 
     /// Adopts the workdir of this session's live container without persisting it.
-    pub(crate) fn adopt_live_container_workdir(&mut self) {
+    pub fn adopt_live_container_workdir(&mut self) {
         self.reconcile_container_workdir(&containers::DockerContainer::from_session_id(&self.id));
     }
 
@@ -1709,7 +1703,7 @@ impl Instance {
     /// on the built config (shared credentials), so
     /// [`Self::ensure_container_with_hook_in`] checks it where it reuses, removes or
     /// creates, so a refusal changes nothing.
-    pub(crate) fn ensure_workspace_mount_is_project(
+    pub fn ensure_workspace_mount_is_project(
         &self,
         store: &dyn SessionStore,
         replacing: bool,
@@ -1963,10 +1957,7 @@ impl Instance {
     /// behind both the container come-up and the admission's resolution; a failure leaves
     /// the cache as it was and is a [`BeforeStartHookError`]: its words never carry the
     /// command or the hook's output.
-    pub(crate) fn mint_before_start_env(
-        &mut self,
-        config: &crate::session::LaunchConfig,
-    ) -> Result<()> {
+    pub fn mint_before_start_env(&mut self, config: &crate::session::LaunchConfig) -> Result<()> {
         if self.sandbox_info.is_none() {
             return Ok(());
         }

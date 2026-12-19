@@ -363,10 +363,7 @@ impl PaneBirthInventory {
         &self.socket
     }
 
-    pub(crate) fn receipt_present(
-        &self,
-        receipt: &crate::session::LegacyToolObservation,
-    ) -> Result<bool> {
+    pub fn receipt_present(&self, receipt: &crate::session::LegacyToolObservation) -> Result<bool> {
         if self.server.as_ref() == Some(receipt.server.as_ref()) {
             return Ok(self
                 .panes
@@ -380,7 +377,7 @@ impl PaneBirthInventory {
         Ok(false)
     }
 
-    pub(crate) fn ensure_only_preexisting_panes(&self, prior: &Self) -> Result<()> {
+    pub fn ensure_only_preexisting_panes(&self, prior: &Self) -> Result<()> {
         anyhow::ensure!(
             self.socket == prior.socket,
             "terminal handoff socket changed"

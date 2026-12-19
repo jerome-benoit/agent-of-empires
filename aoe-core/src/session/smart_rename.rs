@@ -190,7 +190,7 @@ pub(crate) enum OneshotAgent {
 }
 
 impl OneshotAgent {
-    pub(crate) fn argv(
+    pub fn argv(
         &self,
         prompt: &str,
         models: Option<&HashMap<String, String>>,
