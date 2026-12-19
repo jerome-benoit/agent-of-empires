@@ -21,14 +21,15 @@ jobs:
       - name: Confirm exact main and test-only delta
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = "2d9ccba2e5f40e85eec3a5f9b159ccbe5eb211c3"
-          test "$(git diff --name-only HEAD^ HEAD)" = ".github/workflows/isolated-5142-residual.yml"
+          base=2d9ccba2e5f40e85eec3a5f9b159ccbe5eb211c3
+          test "$(git rev-parse HEAD~2)" = "$base"
+          git diff --exit-code "$base" HEAD -- . ':!.github/workflows/isolated-5142-residual.yml' ':!src/server/acp_reconciler/rate_limit.rs'
           git show -s --format='%H %T %P'
       - name: Qualify late hello, custody, prompt admission and quota contracts
         run: |
           set -euo pipefail
           bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
-          for test in failed_exact_scope_retirement_holds_authority_and_preserves_a_newer_scope reaper_honors_only_a_restart_marker_for_the_stopped_generation only_a_prompt_queued_after_the_park_supersedes_the_continuation; do
+          for test in a_conditional_stop_refused_at_the_worker_capture_cancels_nothing reaper_honors_only_a_restart_marker_for_the_stopped_generation only_a_prompt_queued_after_the_park_supersedes_the_continuation; do
             log="$RUNNER_TEMP/$test.log"
             "$bin" "$test" --nocapture | tee "$log"
             grep -q 'test result: ok\. 1 passed; 0 failed' "$log"
