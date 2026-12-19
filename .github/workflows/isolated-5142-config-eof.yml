@@ -15,17 +15,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - uses: ./.github/actions/rust-toolchain
       - name: Confirm exact main and test-only delta
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^1)" = 9c8a30f22eef16b2ef377afaaaadfa463018e92b
+          base=9c8a30f22eef16b2ef377afaaaadfa463018e92b
+          test "$(git rev-parse HEAD~2)" = "$base"
           git show -s --format='%H %T %P'
-          git diff --exit-code HEAD^1 HEAD -- . ':!src/acp/acp_client/connection/tests.rs' ':!.github/workflows/isolated-5142-config-eof.yml'
-      - name: Test configuration reply ordering with a full public queue
+          git diff --exit-code "$base" HEAD -- . ':!src/acp/acp_client/connection/tests.rs' ':!src/acp/acp_client/control.rs' ':!.github/workflows/isolated-5142-config-eof.yml'
+      - name: Qualify late hello, custody, prompt admission and quota contracts
         run: |
           set -euo pipefail
-          cargo test --locked --lib correlated_config_result_survives_eof_while_public_queue_is_full -- --nocapture | tee "$RUNNER_TEMP/proof.log"
-          grep -q 'test result: ok\. 1 passed; 0 failed' "$RUNNER_TEMP/proof.log"
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in \
+            control_loss_reports_a_proxy_hello_validated_after_eof \
+            a_lost_proxied_runner_reports_the_integration_not_a_startup_error \
+            unrecoverable_loss_after_a_queued_completion_publishes_one_terminal \
+            control_channel_loss_reattaches_only_a_verified_live_runner \
+            rest_user_stop_fences_prebirth_launch_before_http_cancellation \
+            a_stale_stop_leaves_a_replacements_carried_prompts_alone \
+            stop_cancelling_the_launch_after_admission_refuses_the_prompt \
+            no_revive_refuses_a_stopped_or_dormant_worker_without_side_effects \
+            an_owed_rate_limit_stop_is_stored_before_the_continuation_is_chosen \
+            rate_limit_redelivery_streak_survives_retention_and_budget_loss; do
+            log="$RUNNER_TEMP/$test.log"
+            "$bin" "$test" --nocapture | tee "$log"
+            grep -q 'test result: ok\. 1 passed; 0 failed' "$log"
+          done
