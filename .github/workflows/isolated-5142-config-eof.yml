@@ -1,0 +1,31 @@
+name: ACP configuration response under EOF backpressure
+on:
+  push:
+    branches: [ci/5142-config-9c8a30f2]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact main and test-only delta
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^1)" = 9c8a30f22eef16b2ef377afaaaadfa463018e92b
+          git show -s --format='%H %T %P'
+          git diff --exit-code HEAD^1 HEAD -- . ':!src/acp/acp_client/connection/tests.rs' ':!.github/workflows/isolated-5142-config-eof.yml'
+      - name: Test configuration reply ordering with a full public queue
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib correlated_config_result_survives_eof_while_public_queue_is_full -- --nocapture | tee "$RUNNER_TEMP/proof.log"
+          grep -q 'test result: ok\. 1 passed; 0 failed' "$RUNNER_TEMP/proof.log"

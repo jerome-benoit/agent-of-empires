@@ -519,6 +519,8 @@ async fn adopted_turn_with_carried_prompt(scenario: Scenario) {
 /// each `session/prompt`, writes the lines `on_prompt` returns for its request id.
 struct FakeConnection {
     event_rx: mpsc::Receiver<Event>,
+    event_queue: mpsc::WeakSender<Event>,
+    config_reply_written: Arc<tokio::sync::Notify>,
     cmd_tx: mpsc::Sender<ClientCmd>,
     agent_write: SharedWrite,
     pending_responders: PendingResponders,
@@ -585,6 +587,9 @@ async fn spawn_fake_connection_raw(
     let (agent_write, daemon_read) = tokio::io::duplex(64 * 1024);
     let agent_write: SharedWrite = Arc::new(Mutex::new(agent_write));
     let (event_tx, event_rx) = mpsc::channel(64);
+    let event_queue = event_tx.downgrade();
+    let config_reply_written = Arc::new(tokio::sync::Notify::new());
+    let reply_written = config_reply_written.clone();
     let (cmd_tx, cmd_rx) = mpsc::channel::<ClientCmd>(1);
     let (ready_tx, ready_rx) = oneshot::channel::<Result<(), AcpError>>();
     let temp = tempfile::tempdir().unwrap();
@@ -687,6 +692,9 @@ async fn spawn_fake_connection_raw(
             for reply in replies {
                 write_line(&reply_write, &reply).await;
             }
+            if msg["method"] == "session/set_config_option" {
+                reply_written.notify_one();
+            }
             if close_after_prompt && msg["method"] == "session/prompt" {
                 reply_write.lock().await.shutdown().await.unwrap();
                 return;
@@ -696,6 +704,8 @@ async fn spawn_fake_connection_raw(
     let ready = ready_rx.await.expect("handshake completes");
     let fake = FakeConnection {
         event_rx,
+        event_queue,
+        config_reply_written,
         cmd_tx,
         agent_write,
         pending_responders,
@@ -797,6 +807,79 @@ async fn rate_limit_on_an_agent_initiated_turn_ends_the_connection() {
 }
 
 const MODE_OPTIONS: &str = r#"[{"id":"mode","name":"Mode","category":"mode","type":"select","currentValue":"auto","options":[{"value":"auto","name":"Auto"},{"value":"default","name":"Manual"}]}]"#;
+
+#[tokio::test]
+async fn correlated_config_result_survives_eof_while_public_queue_is_full() {
+    const TIMEOUT: Duration = Duration::from_secs(10);
+    let mut fake =
+        spawn_fake_connection_with("config-eof", None, false, None, Some(MODE_OPTIONS), |_| {
+            Vec::new()
+        })
+        .await;
+    tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let event = fake.event_rx.recv().await.expect("handshake stays live");
+            if matches!(event, Event::ConfigOptionsUpdated { options }
+                if options.iter().any(|o| o.id == "mode" && o.current_value == "auto"))
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("initial configuration is published");
+
+    let tx = fake.event_queue.upgrade().expect("public queue is live");
+    while tx
+        .try_send(Event::AuthStatusUpdated { status: None })
+        .is_ok()
+    {}
+    assert_eq!(fake.event_rx.capacity(), 0);
+
+    fake.cmd_tx
+        .send(ClientCmd::SetConfigOption {
+            config_id: "mode".into(),
+            value: "default".into(),
+            remember: false,
+        })
+        .await
+        .unwrap();
+    tokio::time::timeout(TIMEOUT, fake.config_reply_written.notified())
+        .await
+        .expect("peer writes the correlated config reply");
+    fake.agent_write.lock().await.shutdown().await.unwrap();
+    assert_eq!(fake.event_rx.capacity(), 0);
+    drop(tx);
+
+    let outcomes = tokio::time::timeout(TIMEOUT, async {
+        let mut outcomes = Vec::new();
+        while let Some(event) = fake.event_rx.recv().await {
+            match event {
+                Event::ConfigOptionsUpdated { options }
+                    if options
+                        .iter()
+                        .any(|o| o.id == "mode" && o.current_value == "default") =>
+                {
+                    outcomes.push("selected config");
+                }
+                Event::ConfigOptionSwitchFailed { .. } => outcomes.push("config refused"),
+                Event::AgentStartupError { .. } => outcomes.push("connection closed"),
+                _ => {}
+            }
+        }
+        outcomes
+    })
+    .await
+    .expect("public queue drains after EOF");
+    tokio::time::timeout(TIMEOUT, &mut fake.connection)
+        .await
+        .expect("connection terminates after EOF")
+        .unwrap();
+    fake.agent.abort();
+    let _ = fake.agent.await;
+
+    assert_eq!(outcomes, ["selected config", "connection closed"]);
+}
 
 /// An adapter that starts in Auto (claude-agent-acp 0.101.0+) keeps it when no
 /// default mode is configured; a configured `default` reaches the live mode
