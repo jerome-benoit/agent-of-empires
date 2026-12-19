@@ -1,0 +1,61 @@
+name: 4941 Darwin pane group probe
+on:
+  push:
+    branches: [ci/4941-darwin-group-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - name: Compare original and explicit shell process groups
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install tmux
+          tmux -V
+          cd "$RUNNER_TEMP"
+          cat > membership.c <<'EOF'
+          #include <libproc.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          int main(int argc, char **argv) {
+            for (int i = 1; i < argc; ++i) {
+              struct proc_bsdinfo info;
+              int len = proc_pidinfo(atoi(argv[i]), PROC_PIDTBSDINFO, 0, &info, sizeof info);
+              if (len != sizeof info) return 1;
+              printf("pid=%u pgid=%u tpgid=%u tdev=%u\n", info.pbi_pid, info.pbi_pgid, info.e_tpgid, info.e_tdev);
+            }
+          }
+          EOF
+          cc membership.c -o membership
+          socket="$RUNNER_TEMP/group.sock"
+          t() { env -u TMUX -u TMUX_PANE tmux -S "$socket" -f /dev/null "$@"; }
+          trap 't kill-server >/dev/null 2>&1 || :' EXIT
+          for mode in original explicit; do
+            t new-session -d -s "$mode"
+            t set-option -t "$mode" default-shell /bin/sh
+            t respawn-pane -k -t "$mode:"
+            pane=$(t display-message -t "$mode:" -p '#{pane_id}')
+            pid=$(t display-message -t "$pane" -p '#{pane_pid}')
+            t display-message -t "$pane" -p 'pane=#{pane_current_command} default=#{default-shell}'
+            if [ "$mode" = original ]; then
+              command="set +m; sleep 60 & printf '%s %s\n' \"\$\$\" \"\$!\" > \"$PWD/$mode.ack\""
+            else
+              command="set +m; /bin/sh -c 'exec sleep 60' & printf '%s %s\n' \"\$\$\" \"\$!\" > \"$PWD/$mode.ack\""
+            fi
+            t send-keys -t "$pane" -l "$command"
+            t send-keys -t "$pane" Enter
+            for i in {1..100}; do test ! -s "$mode.ack" || break; sleep .05; done
+            if ! read -r shell child < "$mode.ack"; then t capture-pane -pt "$pane"; exit 1; fi
+            test "$shell" = "$pid"
+            ./membership "$shell" "$child"
+            ps -A -o pid=,pgid=,stat= | awk -v p="$shell" -v c="$child" '$1==p || $1==c'
+            t send-keys -t "$pane" -l "kill $child; wait $child; : > \"$PWD/$mode.done\""
+            t send-keys -t "$pane" Enter
+            for i in {1..100}; do test ! -f "$mode.done" || break; sleep .05; done
+            test -f "$mode.done"
+            ./membership "$shell"
+            ps -A -o pid=,pgid=,stat= | awk -v p="$shell" '$2==p'
+          done
