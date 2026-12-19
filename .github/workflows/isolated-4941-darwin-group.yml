@@ -33,18 +33,14 @@ jobs:
           socket="$RUNNER_TEMP/group.sock"
           t() { env -u TMUX -u TMUX_PANE tmux -S "$socket" -f /dev/null "$@"; }
           trap 't kill-server >/dev/null 2>&1 || :' EXIT
-          for mode in original explicit; do
+          for mode in original quoted; do
             t new-session -d -s "$mode"
             t set-option -t "$mode" default-shell /bin/sh
             t respawn-pane -k -t "$mode:"
             pane=$(t display-message -t "$mode:" -p '#{pane_id}')
             pid=$(t display-message -t "$pane" -p '#{pane_pid}')
             t display-message -t "$pane" -p 'pane=#{pane_current_command} default=#{default-shell}'
-            if [ "$mode" = original ]; then
-              command="set +m; sleep 60 & printf '%s %s\n' \"\$\$\" \"\$!\" > \"$PWD/$mode.ack\""
-            else
-              command="set +m; /bin/sh -c 'exec sleep 60' & printf '%s %s\n' \"\$\$\" \"\$!\" > \"$PWD/$mode.ack\""
-            fi
+            command="set +m; sleep 60 & eval 'printf \"%s %s\\n\" \"\$\$\" \"\$!\" > \"$PWD/$mode.ack\"'"
             t send-keys -t "$pane" -l "$command"
             t send-keys -t "$pane" Enter
             for i in {1..100}; do test ! -s "$mode.ack" || break; sleep .05; done
@@ -52,10 +48,18 @@ jobs:
             test "$shell" = "$pid"
             ./membership "$shell" "$child"
             ps -A -o pid=,pgid=,stat= | awk -v p="$shell" -v c="$child" '$1==p || $1==c'
-            t send-keys -t "$pane" -l "kill $child; wait $child; : > \"$PWD/$mode.done\""
+            if [ "$mode" = original ]; then
+              t send-keys -t "$pane" -l 'kill "$!"; wait "$!"'
+              t send-keys -t "$pane" Enter
+              for i in {1..100}; do t capture-pane -pt "$pane" | grep -q 'event not found' && break; sleep .05; done
+              t capture-pane -pt "$pane" | grep 'event not found'
+              ./membership "$child"
+            fi
+            t send-keys -t "$pane" -l "eval 'kill \"\$!\"; wait \"\$!\"'; : > \"$PWD/$mode.done\""
             t send-keys -t "$pane" Enter
             for i in {1..100}; do test ! -f "$mode.done" || break; sleep .05; done
             test -f "$mode.done"
+            if kill -0 "$child" 2>/dev/null; then exit 1; fi
             ./membership "$shell"
             ps -A -o pid=,pgid=,stat= | awk -v p="$shell" '$2==p'
           done
