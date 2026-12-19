@@ -831,6 +831,81 @@ async fn a_conditional_stop_claims_its_turn_only_under_the_submission_guard() {
     );
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn conditional_stop_loses_authority_before_retirement() {
+    use crate::acp::acp_client::CancelClaim;
+
+    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let id = "sess-stop-revoked";
+    let state = structured_state(id, false).await;
+    state.acp_supervisor.test_insert_worker(id).await;
+    let turns = state.acp_supervisor.test_turns(id).await;
+    let old = turns.begin_for_test();
+    state
+        .acp_event_store
+        .record(
+            id,
+            1,
+            &Event::TurnStarted {
+                generation: old.generation,
+                ordinal: old.ordinal,
+            },
+        )
+        .unwrap();
+    let restart = state
+        .acp_supervisor
+        .try_begin_restart_with_reason(id)
+        .await
+        .unwrap();
+    let lock = state.instance_lock(id).await;
+    let held = lock.lock().await;
+    let stop = tokio::spawn(shutdown_acp(
+        State(state.clone()),
+        Path(id.to_string()),
+        axum::extract::Query(super::TurnCondition {
+            if_turn_seq: Some(1),
+        }),
+    ));
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while !turns.is_stopping(old) {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("Stop claims the old turn before waiting for the instance lock");
+
+    let new = turns.begin_for_test();
+    state
+        .acp_event_store
+        .record(
+            id,
+            2,
+            &Event::TurnStarted {
+                generation: new.generation,
+                ordinal: new.ordinal,
+            },
+        )
+        .unwrap();
+    drop(held);
+
+    let response = tokio::time::timeout(Duration::from_secs(10), stop)
+        .await
+        .unwrap()
+        .unwrap()
+        .into_response();
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        response.headers()[crate::daemon::ERROR_CODE_HEADER],
+        crate::daemon::ApiErrorCode::StaleTarget.as_str()
+    );
+    let body: serde_json::Value = serde_json::from_str(&body_text(response).await).unwrap();
+    assert_eq!(body["turn_seq"], 2);
+    assert!(!restart.cancellation().is_cancelled());
+    assert_eq!(turns.begin_cancel(Some(new)), CancelClaim::Proceed);
+}
+
 /// A turn the claim accepts but the captured worker does not own is refused at
 /// the capture, and the stop has cancelled no pending restart by then.
 #[tokio::test]
@@ -982,6 +1057,55 @@ fn dashboard_headers() -> axum::http::HeaderMap {
         axum::http::HeaderValue::from_static("dashboard"),
     );
     headers
+}
+
+#[tokio::test]
+#[serial_test::serial]
+async fn a_delivered_receipt_cannot_wake_a_subsequently_stopped_scope() {
+    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let id = "sess-receipt-stop";
+    let state = structured_state(id, true).await;
+    let prompts = state
+        .acp_supervisor
+        .test_insert_worker_prompt_recording(id)
+        .await;
+    let submit = || {
+        acp_prompt(
+            State(state.clone()),
+            Path(id.to_string()),
+            dashboard_headers(),
+            Ok(Json(PromptRequest {
+                text: "send once".into(),
+                attachments: vec![],
+                prompt_id: Some("stable-id".into()),
+                no_revive: false,
+                queued_prompt_id: None,
+            })),
+        )
+    };
+    assert_eq!(
+        submit().await.into_response().status(),
+        StatusCode::ACCEPTED
+    );
+    state.acp_supervisor.test_flush_worker_commands(id).await;
+    assert_eq!(*prompts.lock().unwrap(), ["send once"]);
+
+    state.acp_supervisor.test_remove_worker(id).await;
+    settle_stop_fence(id);
+    let response = submit().await.into_response();
+    assert_eq!(response.status(), StatusCode::ACCEPTED);
+    let body: serde_json::Value = serde_json::from_str(&body_text(response).await).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({"disposition": "replayed", "outcome": "delivered"})
+    );
+    assert!(crate::process::worker_registry::stop_requested(id));
+    assert!(state
+        .session_service
+        .queued_prompts_snapshot(id)
+        .await
+        .is_empty());
+    assert_eq!(*prompts.lock().unwrap(), ["send once"]);
 }
 
 /// A prompt typed into a stop-fenced session starts it (explicit resume) instead of
