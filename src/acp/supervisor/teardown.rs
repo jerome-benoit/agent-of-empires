@@ -2857,6 +2857,71 @@ mod tests {
         }
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[serial_test::serial]
+    async fn idle_retirement_refuses_busy_and_then_stale_activity() {
+        let _home = isolate_home();
+        let id = "s-idle-busy";
+        let mut p = parked(|event| matches!(event, Event::BackgroundTaskStarted { .. }));
+        let control = Arc::new(FakeProcessControl::default());
+        let identity = attested_test_identity(4747, 1);
+        control.alive(identity.pid);
+        Arc::get_mut(&mut p.sup).unwrap().process_control = control.clone();
+        let socket = worker_registry::socket_path_for(id).unwrap();
+        let lease = p
+            .sup
+            .test_install_runner(id, runner_config(socket), Some(identity))
+            .await;
+        lease.record_scope(worker_registry::ScopeOwnership::Unscoped);
+        let seq = p.sup.settled_seq(id).expect("initial sequence is settled");
+        let admissions = lease.admissions();
+        let observed = || Observed {
+            lease: &lease,
+            admissions,
+            latest_seq: Some(seq),
+        };
+        let producer = {
+            let sup = Arc::clone(&p.sup);
+            std::thread::spawn(move || {
+                super::super::publish_with_next_seq(&sup.next_seqs, id, |seq| {
+                    sup.sink.publish_persisted(
+                        id,
+                        seq,
+                        &Event::BackgroundTaskStarted {
+                            task_id: "idle-counter-test".into(),
+                            tool_call_id: None,
+                            description: "activity".into(),
+                            workflow: None,
+                        },
+                    )
+                })
+            })
+        };
+        p.entered().await;
+        let busy = p.sup.settled_seq(id);
+        let during_publish = tokio::time::timeout(
+            Duration::from_secs(5),
+            p.sup.shutdown_idle(id, Some(observed())),
+        )
+        .await;
+        p.release_and_wait().await;
+        assert!(producer.join().unwrap());
+
+        assert_eq!(busy, None, "a busy counter is not zero activity");
+        assert!(matches!(
+            during_publish,
+            Ok(Err(SupervisorError::Superseded(_)))
+        ));
+        assert_eq!(p.sup.settled_seq(id), Some(seq + 1));
+        assert_eq!(p.store.replay_from(id, 0).last().unwrap().0, seq + 1);
+        assert!(matches!(
+            p.sup.shutdown_idle(id, Some(observed())).await,
+            Err(SupervisorError::Superseded(_))
+        ));
+        assert_eq!(p.sup.current_lease(id).as_ref(), Some(&lease));
+        assert!(control.signals().is_empty());
+    }
+
     /// While a teardown publishes the finishes of the stopped worker's open
     /// work, a replacement must not be admitted: its own task start could
     /// otherwise be finished by that same sweep.

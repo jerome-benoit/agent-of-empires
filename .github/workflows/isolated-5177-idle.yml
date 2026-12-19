@@ -1,0 +1,35 @@
+name: ACP idle retirement qualification
+on:
+  push:
+    branches: [ci/5177-idle-176fe50a]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      CARGO_BUILD_JOBS: '1'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact main and test-only delta
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "176fe50a8d981c99c76869d0573d870c872840df"
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/isolated-5177-idle.yml' ':!src/acp/supervisor/teardown.rs'
+          git show -s --format='%H %T %P'
+      - name: Qualify late hello, custody, prompt admission and quota contracts
+        run: |
+          set -euo pipefail
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          for test in idle_retirement_refuses_busy_and_then_stale_activity reaper_stops_only_an_idle_running_epoch a_wait_armed_during_the_check_voids_the_idle_stop; do
+            log="$RUNNER_TEMP/$test.log"
+            "$bin" "$test" --nocapture | tee "$log"
+            grep -q 'test result: ok\. 1 passed; 0 failed' "$log"
+          done
