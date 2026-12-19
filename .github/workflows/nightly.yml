@@ -239,7 +239,7 @@ jobs:
           PROFILE
       - name: Cargo test (lib + bins)
         run: cargo nextest run --lib --bins --no-fail-fast
-      # The seccomp filter picks per-arch syscalls (src/process/linux.rs).
+      # The seccomp filter picks per-arch syscalls (aoe-core/src/process/linux.rs).
       - name: Exercise bounded plugin staging
         run: cargo nextest run --run-ignored only --no-tests=fail -E 'test(staging_volume_) | test(startup_reclaims)'
 

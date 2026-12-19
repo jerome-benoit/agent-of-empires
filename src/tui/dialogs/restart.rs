@@ -14,14 +14,14 @@ use ratatui::widgets::*;
 use tui_input::Input;
 
 use super::DialogResult;
-use crate::session::config::profile_config::resolve_config_or_warn;
-use crate::tmux::AvailableTools;
 use crate::tui::components::hover::{paint_hover_bg, HoverState};
 use crate::tui::components::{
     handle_tool_config_key, profile_cycler_spans, render_tool_config_overlay, tool_cycler_spans,
     tool_row_suffix_spans, ToolConfigOutcome,
 };
 use crate::tui::styles::Theme;
+use aoe_core::session::config::profile_config::resolve_config_or_warn;
+use aoe_core::tmux::AvailableTools;
 
 /// Data returned when the restart dialog is submitted.
 #[derive(Debug, Clone)]
@@ -523,8 +523,8 @@ impl RestartDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::test_support::isolate_app_dir;
     use crate::tui::dialogs::test_keys::{ctrl_key, key};
+    use aoe_core::session::test_support::isolate_app_dir;
 
     fn profiles() -> Vec<String> {
         ["default", "work", "personal"]

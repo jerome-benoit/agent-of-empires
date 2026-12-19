@@ -2,17 +2,17 @@
 //! Merge semantics are unit tested in `session::config`; this pins the on-disk
 //! pipeline.
 
-use agent_of_empires::session::{
+use anyhow::Result;
+use aoe_core::session::{
     merge_repo_config, resolve_config, save_profile_config, update_config, ProfileConfig,
     RepoConfig,
 };
-use anyhow::Result;
 use serde_json::json;
 use serial_test::serial;
 
 use crate::common::setup_temp_home;
 
-fn hooks(config: &agent_of_empires::session::Config) -> [Vec<String>; 3] {
+fn hooks(config: &aoe_core::session::Config) -> [Vec<String>; 3] {
     [
         config.hooks.on_create.clone(),
         config.hooks.on_launch.clone(),

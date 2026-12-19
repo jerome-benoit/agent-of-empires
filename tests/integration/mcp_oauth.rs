@@ -2,15 +2,15 @@ use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-use agent_of_empires::mcp_oauth::{self, Discovery, OAuthError, OAuthHttp, Pkce};
 use agent_of_empires::server::mcp_auth::{
     CallbackInput, LoginError, LoginManager, LoginNotifier, LoginStarted, RedirectMode, TokenError,
 };
-use agent_of_empires::session::mcp::mcp_auth::{McpAuthKey, McpAuthKeyId};
-use agent_of_empires::session::mcp::mcp_auth_store::{
+use aoe_core::mcp_oauth::{self, Discovery, OAuthError, OAuthHttp, Pkce};
+use aoe_core::session::mcp::mcp_auth::{McpAuthKey, McpAuthKeyId};
+use aoe_core::session::mcp::mcp_auth_store::{
     AuthServerMetadata, ClientRegistration, McpAuthStore, StoredLogin, TokenSet,
 };
-use agent_of_empires::session::mcp::mcp_model::McpProvenance;
+use aoe_core::session::mcp::mcp_model::McpProvenance;
 use reqwest::header;
 
 use crate::common::fake_oauth::{Challenge, Document, FakeOAuth, FakeOAuthOptions};
@@ -1374,7 +1374,7 @@ async fn send(app: &axum::Router, request: axum::http::Request<axum::body::Body>
     let status = response.status();
     let code = response
         .headers()
-        .get(agent_of_empires::daemon::ERROR_CODE_HEADER)
+        .get(aoe_core::daemon::ERROR_CODE_HEADER)
         .map(|code| code.to_str().unwrap().to_string());
     let headers = response
         .headers()
@@ -1436,7 +1436,7 @@ async fn follow(authorization_url: &serde_json::Value) -> reqwest::Url {
 }
 
 fn write_global_servers(servers: serde_json::Value) {
-    let app_dir = agent_of_empires::session::get_app_dir().unwrap();
+    let app_dir = aoe_core::session::get_app_dir().unwrap();
     std::fs::write(
         app_dir.join("mcp.json"),
         serde_json::json!({ "mcpServers": servers }).to_string(),
@@ -1445,7 +1445,7 @@ fn write_global_servers(servers: serde_json::Value) {
 }
 
 fn write_profile_servers(profile: &str, servers: serde_json::Value) {
-    let dir = agent_of_empires::session::get_profile_dir_path(profile).unwrap();
+    let dir = aoe_core::session::get_profile_dir_path(profile).unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join("mcp.json"),
@@ -1484,7 +1484,7 @@ fn docs_id(fake: &FakeOAuth) -> McpAuthKeyId {
 }
 
 fn stored_login(id: &McpAuthKeyId) -> Option<StoredLogin> {
-    McpAuthStore::open(&agent_of_empires::session::get_app_dir().unwrap())
+    McpAuthStore::open(&aoe_core::session::get_app_dir().unwrap())
         .unwrap()
         .get(id)
         .unwrap()
@@ -1754,7 +1754,7 @@ async fn agent_native_server_is_refused_and_never_listed() {
         &fake.resource(),
     )
     .unwrap();
-    McpAuthStore::open(&agent_of_empires::session::get_app_dir().unwrap())
+    McpAuthStore::open(&aoe_core::session::get_app_dir().unwrap())
         .unwrap()
         .put(StoredLogin {
             key: native,
@@ -1941,7 +1941,7 @@ async fn browser_write_requires_elevation() {
     }
     assert_eq!(refused_writes, 4);
     assert!(
-        McpAuthStore::open(&agent_of_empires::session::get_app_dir().unwrap())
+        McpAuthStore::open(&aoe_core::session::get_app_dir().unwrap())
             .unwrap()
             .list()
             .unwrap()
@@ -2211,10 +2211,10 @@ async fn wrong_answers_use_up_the_attempt() {
 }
 
 fn trusted_project(home: &std::path::Path, name: &str, fake: &FakeOAuth) -> std::path::PathBuf {
-    use agent_of_empires::session::config::repo_config::{repo_config_source_path, trust_repo};
-    use agent_of_empires::session::mcp::project_mcp::{fingerprint, load_project_mcp_servers};
-    use agent_of_empires::session::projects;
-    use agent_of_empires::session::{Project, ProjectScope};
+    use aoe_core::session::config::repo_config::{repo_config_source_path, trust_repo};
+    use aoe_core::session::mcp::project_mcp::{fingerprint, load_project_mcp_servers};
+    use aoe_core::session::projects;
+    use aoe_core::session::{Project, ProjectScope};
     let root = home.join(name);
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -2524,14 +2524,14 @@ async fn debug_output_hides_login_secrets() {
         assert!(!debug.contains(secret), "{debug}");
     }
 
-    let complete = agent_of_empires::daemon::McpLoginComplete {
+    let complete = aoe_core::daemon::McpLoginComplete {
         attempt_id: "attempt-secret".to_string(),
         redirect_url: "http://127.0.0.1:1/callback?code=code-secret&state=state-secret".to_string(),
     };
-    let wire_started = agent_of_empires::daemon::McpLoginStarted {
+    let wire_started = aoe_core::daemon::McpLoginStarted {
         attempt_id: "attempt-secret".to_string(),
         authorization_url: "https://auth.example.test/authorize?state=state-secret".to_string(),
-        redirect_mode: agent_of_empires::daemon::McpRedirectMode::Paste,
+        redirect_mode: aoe_core::daemon::McpRedirectMode::Paste,
     };
     for debug in [format!("{complete:?}"), format!("{wire_started:?}")] {
         for secret in ["attempt-secret", "code-secret", "state-secret"] {
@@ -2861,7 +2861,7 @@ async fn cli_auth_json_is_pretty_printed_and_redacted() {
 async fn cli_logout_project_picks_one_of_two_same_named_logins() {
     let home = crate::common::setup_temp_home();
     let fake = FakeOAuth::start(FakeOAuthOptions::default()).await;
-    agent_of_empires::session::create_profile("test").unwrap();
+    aoe_core::session::create_profile("test").unwrap();
     let roots = [
         trusted_project(home.path(), "alpha", &fake),
         trusted_project(home.path(), "beta", &fake),
@@ -2921,12 +2921,12 @@ impl ProxyRig {
         use agent_of_empires::server::test_support::{
             build_router_for_test, build_test_app_state_with_policy_configured,
         };
-        let caller = agent_of_empires::session::Instance::new("caller", "/repo");
-        let other = agent_of_empires::session::Instance::new("other", "/repo");
+        let caller = aoe_core::session::Instance::new("caller", "/repo");
+        let other = aoe_core::session::Instance::new("other", "/repo");
         let (session, other_session) = (caller.id.clone(), other.id.clone());
         let secret = Arc::new(
             McpSessionSecret::load_or_generate(
-                &agent_of_empires::session::get_app_dir()
+                &aoe_core::session::get_app_dir()
                     .unwrap()
                     .join("mcp_session_secret"),
             )
@@ -3043,7 +3043,7 @@ fn mark_needs_login(id: &McpAuthKeyId) {
         needs_login: true,
         ..stored_login(id).unwrap()
     };
-    McpAuthStore::open(&agent_of_empires::session::get_app_dir().unwrap())
+    McpAuthStore::open(&aoe_core::session::get_app_dir().unwrap())
         .unwrap()
         .put(login)
         .unwrap();
@@ -3598,7 +3598,7 @@ async fn default_daemon_serves_the_proxy_but_no_other_mcp_endpoint() {
     for (endpoints, token, want_mcp, want_plugin) in cases {
         let rig = ProxyRig::new(token, |state| {
             state.mcp_config.enabled = endpoints;
-            let secrets = McpSecrets::load(agent_of_empires::session::get_app_dir(), endpoints);
+            let secrets = McpSecrets::load(aoe_core::session::get_app_dir(), endpoints);
             state.mcp_session_secret = secrets.session;
             state.mcp_oauth_proxy_secret = secrets.oauth_proxy;
         });
@@ -3754,7 +3754,7 @@ async fn a_tool_call_401_whose_refresh_is_refused_names_the_login_command() {
     let id = named_login(&rig.state.mcp_auth, &fake, "docs").await;
     let mut login = stored_login(&id).unwrap();
     login.token.as_mut().unwrap().refresh_token = Some("revoked".into());
-    McpAuthStore::open(&agent_of_empires::session::get_app_dir().unwrap())
+    McpAuthStore::open(&aoe_core::session::get_app_dir().unwrap())
         .unwrap()
         .put(login)
         .unwrap();
@@ -3928,9 +3928,7 @@ async fn sandbox_forwarder_reaches_the_proxy_over_the_socket() {
     let rig = ProxyRig::new(Some("daemon-token"), |_| {});
     let id = named_login(&rig.state.mcp_auth, &fake, "docs").await;
     fake.set_mcp_answer(McpAnswer::EventStream);
-    let dir = agent_of_empires::session::get_app_dir()
-        .unwrap()
-        .join("plugin-mcp");
+    let dir = aoe_core::session::get_app_dir().unwrap().join("plugin-mcp");
     let served = agent_of_empires::server::test_support::serve_sandbox_mcp_socket_for_test(
         rig.state.clone(),
         &dir,

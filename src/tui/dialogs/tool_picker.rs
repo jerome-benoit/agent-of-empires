@@ -5,9 +5,9 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 
 use super::DialogResult;
-use crate::session::config::ToolSessionConfig;
 use crate::tui::components::hint_buttons::HintButtons;
 use crate::tui::styles::Theme;
+use aoe_core::session::config::ToolSessionConfig;
 
 pub struct ToolPickerDialog {
     items: Vec<ToolPickerEntry>,

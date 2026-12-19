@@ -5,9 +5,9 @@ use std::time::Duration;
 use futures_util::future::{BoxFuture, FutureExt, Shared};
 use tokio::sync::Semaphore;
 
-use crate::daemon::McpLoginSupport;
-use crate::mcp_oauth::{self, OAuthError, OAuthHttp};
-use crate::session::mcp::mcp_auth::McpAuthKeyId;
+use aoe_core::daemon::McpLoginSupport;
+use aoe_core::mcp_oauth::{self, OAuthError, OAuthHttp};
+use aoe_core::session::mcp::mcp_auth::McpAuthKeyId;
 
 const KNOWN_TTL_SECS: u64 = 3600;
 const UNKNOWN_TTL_SECS: u64 = 300;
@@ -210,8 +210,8 @@ mod tests {
     use super::*;
 
     fn id() -> McpAuthKeyId {
-        crate::session::mcp::mcp_auth::McpAuthKey::new(
-            &crate::session::mcp::mcp_model::McpProvenance::Global,
+        aoe_core::session::mcp::mcp_auth::McpAuthKey::new(
+            &aoe_core::session::mcp::mcp_model::McpProvenance::Global,
             None,
             "docs",
             "https://docs.example.test/mcp",

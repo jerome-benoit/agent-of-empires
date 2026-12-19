@@ -11,8 +11,8 @@ use reqwest::Url;
 use super::auth::AuthenticatedOauthCaller;
 use super::mcp_auth::TokenError;
 use super::state::AppState;
-use crate::acp::mcp_oauth_inject::forwards_server_header;
-use crate::session::mcp::mcp_auth::McpAuthKeyId;
+use aoe_core::acp::mcp_oauth_inject::forwards_server_header;
+use aoe_core::session::mcp::mcp_auth::McpAuthKeyId;
 
 const MAX_REQUEST_BYTES: usize = 4 * 1024 * 1024;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -51,7 +51,7 @@ pub(super) async fn proxy_endpoint(
         Ok(found) => found,
         Err(error) => return token_refusal(&error, None),
     };
-    let Ok(url) = crate::mcp_oauth::resource_url(&target.resource) else {
+    let Ok(url) = aoe_core::mcp_oauth::resource_url(&target.resource) else {
         return refusal(
             StatusCode::BAD_GATEWAY,
             "The stored MCP server address is not allowed.",

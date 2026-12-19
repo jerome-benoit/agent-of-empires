@@ -1,7 +1,7 @@
 //! Per-profile disk watches: wiring them up, tearing them down, and the
 //! reload the watcher consumer drives.
 
-use crate::file_watch::{FileMatcher, WatchSpec};
+use aoe_core::file_watch::{FileMatcher, WatchSpec};
 use std::sync::Arc;
 
 use super::lifecycle_feed::ReadRetry;
@@ -19,7 +19,7 @@ pub(super) async fn build_disk_watch_entry(
     state: &Arc<AppState>,
     profile: &str,
 ) -> Option<DiskWatchEntry> {
-    let profile_dir = match crate::session::get_profile_dir_path(profile) {
+    let profile_dir = match aoe_core::session::get_profile_dir_path(profile) {
         Ok(p) => p,
         Err(e) => {
             tracing::warn!(
@@ -53,9 +53,9 @@ pub(super) async fn build_disk_watch_entry(
     let signal = state.disk_changed.clone();
     let profile = profile.to_owned();
     let shutdown = state.shutdown.clone();
-    let join = crate::task_util::spawn_supervised(
+    let join = aoe_core::task_util::spawn_supervised(
         "server.disk_watch.forwarder",
-        crate::task_util::PanicPolicy::Log,
+        aoe_core::task_util::PanicPolicy::Log,
         async move {
             loop {
                 tokio::select! {
@@ -229,7 +229,7 @@ pub(super) async fn init_disk_watch_subscriptions_inner<F>(
 ) where
     F: FnMut(&str) + Send,
 {
-    let profiles = crate::session::list_profiles().unwrap_or_default();
+    let profiles = aoe_core::session::list_profiles().unwrap_or_default();
     let count = profiles.len();
     for profile in &profiles {
         add_profile_disk_watch(&state, profile).await;
@@ -287,8 +287,8 @@ pub(super) async fn disk_watcher_consumer(state: Arc<AppState>) {
                     "spawn_blocking joined with error"
                 );
                 state
-                    .mark_reload_failure(crate::daemon::RuntimeHealth::Degraded {
-                        code: crate::daemon::ReloadFailureCode::Metadata,
+                    .mark_reload_failure(aoe_core::daemon::RuntimeHealth::Degraded {
+                        code: aoe_core::daemon::ReloadFailureCode::Metadata,
                         profiles: Vec::new(),
                     })
                     .await;
@@ -329,9 +329,9 @@ pub(super) async fn disk_watcher_consumer(state: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::file_watch::FileWatchService;
     use crate::server::test_support;
-    use crate::session::Instance;
+    use aoe_core::file_watch::FileWatchService;
+    use aoe_core::session::Instance;
 
     // Concurrent same-profile add and remove must converge to the last-completed call's
     // intent.
@@ -339,8 +339,8 @@ mod tests {
     #[serial_test::serial]
     async fn add_profile_disk_watch_resists_resurrection_under_concurrent_remove() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let _app_dir = crate::session::test_support::isolate_app_dir_at(temp.path());
-        let _ = crate::session::get_profile_dir("race-fix").expect("profile dir");
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+        let _ = aoe_core::session::get_profile_dir("race-fix").expect("profile dir");
 
         let live = FileWatchService::new().expect("live svc");
         let state = test_support::build_test_app_state_configured(Vec::new(), |state| {
@@ -401,10 +401,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn the_disk_consumer_publishes_lifecycle_changes_written_outside_the_daemon() {
-        use crate::session::lifecycle::LifecycleKind;
+        use aoe_core::session::lifecycle::LifecycleKind;
         let temp = tempfile::tempdir().expect("tempdir");
-        let _app_dir = crate::session::test_support::isolate_app_dir_at(temp.path());
-        let _ = crate::session::get_profile_dir("lifecycle-p1").expect("profile dir");
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+        let _ = aoe_core::session::get_profile_dir("lifecycle-p1").expect("profile dir");
         let live = FileWatchService::new().expect("live svc");
         let state = test_support::build_test_app_state_configured(Vec::new(), |state| {
             test_support::replace_file_watch(state, live);
@@ -419,7 +419,7 @@ mod tests {
 
         let mut inst = Instance::new("outside", "/tmp/outside");
         inst.source_profile = "lifecycle-p1".to_string();
-        let storage = crate::session::Storage::new_unwatched("lifecycle-p1").expect("storage");
+        let storage = aoe_core::session::Storage::new_unwatched("lifecycle-p1").expect("storage");
         let write = |archive: bool| {
             let mut inst = inst.clone();
             if archive {
@@ -433,8 +433,10 @@ mod tests {
                 .expect("write")
         };
         async fn next(
-            rx: &mut tokio::sync::broadcast::Receiver<crate::session::lifecycle::LifecycleChange>,
-        ) -> crate::session::lifecycle::LifecycleChange {
+            rx: &mut tokio::sync::broadcast::Receiver<
+                aoe_core::session::lifecycle::LifecycleChange,
+            >,
+        ) -> aoe_core::session::lifecycle::LifecycleChange {
             tokio::time::timeout(std::time::Duration::from_secs(10), rx.recv())
                 .await
                 .expect("the consumer never published the change")

@@ -8,7 +8,7 @@ use super::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::tui) enum NativePane {
     Agent,
-    Auxiliary(crate::session::AuxiliaryTarget),
+    Auxiliary(aoe_core::session::AuxiliaryTarget),
 }
 
 /// What to do once the daemon confirms the prepared pane is ready. Previewing,
@@ -31,13 +31,13 @@ impl NativePane {
         match target {
             LiveSendTarget::Agent => Self::Agent,
             LiveSendTarget::Terminal => {
-                Self::Auxiliary(crate::session::AuxiliaryTarget::Host { index: 0 })
+                Self::Auxiliary(aoe_core::session::AuxiliaryTarget::Host { index: 0 })
             }
             LiveSendTarget::ContainerTerminal => {
-                Self::Auxiliary(crate::session::AuxiliaryTarget::Container { index: 0 })
+                Self::Auxiliary(aoe_core::session::AuxiliaryTarget::Container { index: 0 })
             }
             LiveSendTarget::Tool(tool_name) => {
-                Self::Auxiliary(crate::session::AuxiliaryTarget::Tool {
+                Self::Auxiliary(aoe_core::session::AuxiliaryTarget::Tool {
                     tool_name: tool_name.clone(),
                 })
             }
@@ -50,7 +50,7 @@ pub(super) struct PendingLegacyToolPreparation {
     pane: NativePane,
     size: Option<(u16, u16)>,
     intent: PaneIntent,
-    adoption: crate::session::LegacyToolAdoption,
+    adoption: aoe_core::session::LegacyToolAdoption,
     profile_filter: Option<String>,
     view_mode: ViewMode,
     terminal_mode: TerminalMode,
@@ -97,7 +97,8 @@ impl HomeView {
             self.selected_session.as_deref() == Some(id),
             "Session is no longer selected"
         );
-        if let NativePane::Auxiliary(crate::session::AuxiliaryTarget::Tool { tool_name }) = &pane {
+        if let NativePane::Auxiliary(aoe_core::session::AuxiliaryTarget::Tool { tool_name }) = &pane
+        {
             let row = self
                 .get_instance(id)
                 .ok_or_else(|| anyhow::anyhow!("Session is unknown to this view"))?;
@@ -105,9 +106,9 @@ impl HomeView {
             // The daemon must determine ownership from its fresh fenced metadata; a
             // missing observation is not presumed absence or permission to adopt.
             if let Some(observation) = row.auxiliary.iter().find(|observation|
-                matches!(&observation.target, crate::session::AuxiliaryTarget::Tool { tool_name: name } if name == tool_name)) {
+                matches!(&observation.target, aoe_core::session::AuxiliaryTarget::Tool { tool_name: name } if name == tool_name)) {
                 if let Some(identity) = &observation.pane.legacy_tool {
-                    let adoption = crate::session::LegacyToolAdoption {
+                    let adoption = aoe_core::session::LegacyToolAdoption {
                         tmux_session: observation
                             .pane
                             .tmux_session
@@ -138,7 +139,7 @@ impl HomeView {
                     return Ok(());
                 }
                 anyhow::ensure!(
-                    observation.pane.state != crate::session::PanePresence::Unknown,
+                    observation.pane.state != aoe_core::session::PanePresence::Unknown,
                     "Tool ownership is unavailable, invalid, or ambiguous; no tool was opened"
                 );
             }
@@ -181,7 +182,7 @@ impl HomeView {
         pane: NativePane,
         size: Option<(u16, u16)>,
         intent: PaneIntent,
-        adoption: Option<crate::session::LegacyToolAdoption>,
+        adoption: Option<aoe_core::session::LegacyToolAdoption>,
     ) -> anyhow::Result<()> {
         self.cancel_native_attachment();
         anyhow::ensure!(
@@ -337,7 +338,7 @@ impl HomeView {
                     let current = self.session_feed.applied_session(&pending.id);
                     if !current.is_some_and(|row| {
                         row.lifecycle_generation == recovery.generation
-                            && row.agent_pane.state == crate::session::PanePresence::Alive
+                            && row.agent_pane.state == aoe_core::session::PanePresence::Alive
                             && row.agent_pane.tmux_session.as_deref() == Some(&ready.tmux_name)
                             && !matches!(row.status.as_str(), "Stopped" | "Creating" | "Deleting")
                     }) {
@@ -358,10 +359,10 @@ impl HomeView {
                             let Some(recovery) = ready.recovery.as_ref() else {
                                 return;
                             };
-                            let deadline = crate::tmux::TmuxCommandDeadline::until(
+                            let deadline = aoe_core::tmux::TmuxCommandDeadline::until(
                                 std::time::Instant::now() + std::time::Duration::from_millis(250),
                             );
-                            let confirmed = crate::tmux::Session::from_name(&ready.tmux_name)
+                            let confirmed = aoe_core::tmux::Session::from_name(&ready.tmux_name)
                                 .matches_agent_pane(&recovery.identity, &deadline)
                                 .unwrap_or(false);
                             let result = if confirmed {
@@ -463,9 +464,9 @@ impl HomeView {
         let source_profile = instance.source_profile.clone();
         self.cancel_native_attachment();
         let preparation = if let Some(skip_on_launch) = restart_skip_on_launch {
-            let body = crate::daemon::RestartSessionBody {
+            let body = aoe_core::daemon::RestartSessionBody {
                 size: size.and_then(|(cols, rows)| {
-                    Some(crate::daemon::TerminalSize {
+                    Some(aoe_core::daemon::TerminalSize {
                         cols: std::num::NonZeroU16::new(cols)?,
                         rows: std::num::NonZeroU16::new(rows)?,
                     })
@@ -514,7 +515,7 @@ impl HomeView {
     pub(in crate::tui) fn submit_daemon_stop(&mut self, id: &str) -> anyhow::Result<bool> {
         match self
             .session_feed
-            .submit(id.to_string(), crate::daemon::SessionMutation::Stop)
+            .submit(id.to_string(), aoe_core::daemon::SessionMutation::Stop)
         {
             Ok(()) => Ok(true),
             Err(error) => {
@@ -558,7 +559,7 @@ impl HomeView {
 
     /// Use the canonical observation of the selected paired terminal.
     pub(super) fn paired_terminal_running_for_display(&self, inst: &Instance) -> bool {
-        use crate::session::{AuxiliaryTarget, PanePresence};
+        use aoe_core::session::{AuxiliaryTarget, PanePresence};
         let target = match self.effective_terminal_mode(&inst.id) {
             TerminalMode::Container => AuxiliaryTarget::Container { index: 0 },
             TerminalMode::Host => AuxiliaryTarget::Host { index: 0 },

@@ -45,23 +45,23 @@ async function decide({ event = 'pr', files = [], labels = [], aheadBy = 1, prCh
 test('path and cfg rules', async () => {
   const cases = [
     ['theme label edit in system.rs', [{ filename: 'src/server/api/system.rs', patch: '+label' }], 'false'],
-    ['Linux-only process module', [{ filename: 'src/process/linux.rs', patch: '+x' }], 'false'],
-    ['macOS process module', [{ filename: 'src/process/macos.rs', patch: '+x' }], 'true'],
-    ['exact file', [{ filename: 'src/session/mod.rs', patch: '+x' }], 'true'],
-    ['tmux module', [{ filename: 'src/tmux/vt.rs', patch: '+x' }], 'true'],
-    ['ACP module', [{ filename: 'src/acp/client.rs', patch: '+x' }], 'true'],
-    ['daemon module', [{ filename: 'src/daemon/mod.rs', patch: '+x' }], 'true'],
+    ['Linux-only process module', [{ filename: 'aoe-core/src/process/linux.rs', patch: '+x' }], 'false'],
+    ['macOS process module', [{ filename: 'aoe-core/src/process/macos.rs', patch: '+x' }], 'true'],
+    ['exact file', [{ filename: 'aoe-core/src/session/mod.rs', patch: '+x' }], 'true'],
+    ['tmux module', [{ filename: 'aoe-core/src/tmux/vt.rs', patch: '+x' }], 'true'],
+    ['ACP module', [{ filename: 'aoe-core/src/acp/client.rs', patch: '+x' }], 'true'],
+    ['daemon module', [{ filename: 'aoe-core/src/daemon/mod.rs', patch: '+x' }], 'true'],
     ['serve command', [{ filename: 'src/cli/serve.rs', patch: '+x' }], 'true'],
     ['peer server', [{ filename: 'src/server/peer.rs', patch: '+x' }], 'true'],
     ['server startup', [{ filename: 'src/server/startup.rs', patch: '+x' }], 'true'],
-    ['status hooks', [{ filename: 'src/status_hooks.rs', patch: '+x' }], 'true'],
-    ['session storage', [{ filename: 'src/session/storage.rs', patch: '+x' }], 'true'],
-    ['session deletion', [{ filename: 'src/session/deletion.rs', patch: '+x' }], 'true'],
-    ['session trash', [{ filename: 'src/session/trash.rs', patch: '+x' }], 'true'],
-    ['purge owners', [{ filename: 'src/session/purge_owners.rs', patch: '+x' }], 'true'],
-    ['session projects', [{ filename: 'src/session/projects.rs', patch: '+x' }], 'true'],
-    ['shared link launcher body', [{ filename: 'src/util/open_url.rs', patch: '+x' }], 'true'],
-    ['rename out of a sensitive path', [{ filename: 'src/a.rs', previous_filename: 'src/git/a.rs', patch: '+x' }], 'true'],
+    ['status hooks', [{ filename: 'aoe-core/src/status_hooks.rs', patch: '+x' }], 'true'],
+    ['session storage', [{ filename: 'aoe-core/src/session/storage.rs', patch: '+x' }], 'true'],
+    ['session deletion', [{ filename: 'aoe-core/src/session/deletion.rs', patch: '+x' }], 'true'],
+    ['session trash', [{ filename: 'aoe-core/src/session/trash.rs', patch: '+x' }], 'true'],
+    ['purge owners', [{ filename: 'aoe-core/src/session/purge_owners.rs', patch: '+x' }], 'true'],
+    ['session projects', [{ filename: 'aoe-core/src/session/projects.rs', patch: '+x' }], 'true'],
+    ['shared link launcher body', [{ filename: 'aoe-core/src/util/open_url.rs', patch: '+x' }], 'true'],
+    ['rename out of a sensitive path', [{ filename: 'src/a.rs', previous_filename: 'aoe-core/src/git/a.rs', patch: '+x' }], 'true'],
     ['added macOS cfg', [{ filename: 'src/a.rs', patch: '@@\n+#[cfg(target_os = "macos")]' }], 'true'],
     ['cfg only in context', [{ filename: 'src/a.rs', patch: '@@\n #[cfg(target_os = "macos")]\n+x' }], 'false'],
     ['Rust file without a patch', [{ filename: 'src/big.rs' }], 'true'],
@@ -116,7 +116,7 @@ test('the queue checks the lockfile and fails closed on a large group', async ()
 });
 
 test('the queue skips macOS only for a lone PR that passed it', async () => {
-  const sensitive = [{ filename: 'src/git/a.rs', patch: '+x' }];
+  const sensitive = [{ filename: 'aoe-core/src/git/a.rs', patch: '+x' }];
   const cases = [
     ['passed on the PR', { prChecks: ['success'] }, 'false'],
     ['passed, with the label', { prChecks: ['success'], labels: ['ci-macos'] }, 'false'],

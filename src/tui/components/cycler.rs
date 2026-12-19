@@ -100,7 +100,7 @@ pub fn tool_cycler_spans(
 /// Active (and unknown) tools so the common row is unchanged.
 pub fn tool_lifecycle_spans(tool: &str, theme: &Theme) -> Vec<Span<'static>> {
     let Some(label) =
-        crate::agents::get_agent(tool).and_then(crate::agents::AgentDef::lifecycle_label)
+        aoe_core::agents::get_agent(tool).and_then(aoe_core::agents::AgentDef::lifecycle_label)
     else {
         return Vec::new();
     };

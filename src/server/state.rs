@@ -1,11 +1,11 @@
 //! `AppState`, the shared handle every request and background loop reads,
 //! plus the caches hanging off it.
 
-use crate::acp::protocol::AcpBroadcastFrame;
-use crate::file_watch::{FileWatchService, SubscriptionHandle};
 use crate::server::push::{PushState, StatusChange};
 use crate::server::rate_limit::RateLimiter;
-use crate::session::Instance;
+use aoe_core::acp::protocol::AcpBroadcastFrame;
+use aoe_core::file_watch::{FileWatchService, SubscriptionHandle};
+use aoe_core::session::Instance;
 use std::sync::Arc;
 use tokio::sync::{broadcast, RwLock};
 use tokio_util::sync::CancellationToken;
@@ -22,7 +22,7 @@ pub(crate) const ACP_CHANNEL_CAPACITY: usize = 256;
 /// disk after `CLEANUP_DEFAULTS_TTL`.
 pub struct CleanupDefaultsCache {
     pub refreshed_at: std::time::Instant,
-    pub entries: std::collections::HashMap<String, crate::daemon::CleanupDefaults>,
+    pub entries: std::collections::HashMap<String, aoe_core::daemon::CleanupDefaults>,
 }
 
 pub const CLEANUP_DEFAULTS_TTL: std::time::Duration = std::time::Duration::from_secs(30);
@@ -98,7 +98,7 @@ pub(super) struct ChangedFilesEntry {
 /// A branch-diff scan: the changed files and each one's base blob id. Shared by
 /// `Arc` so the per-file endpoint reads it without cloning the id map.
 pub struct ChangedFiles {
-    pub files: Vec<crate::git::diff::DiffFile>,
+    pub files: Vec<aoe_core::git::diff::DiffFile>,
     pub base_ids: std::collections::HashMap<std::path::PathBuf, String>,
     /// Working-file content tokens, filled by the first list request on this
     /// entry. They share its lifetime, so a cache hit does no per-file
@@ -168,8 +168,8 @@ pub struct AppState {
     pub(crate) web_plugin_sort: std::sync::Mutex<Option<String>>,
     pub(crate) replaced_binary: std::sync::Mutex<super::api::replaced_binary::ReplacedBinary>,
     pub(crate) canonical_metadata: RwLock<super::reload::CanonicalMetadata>,
-    pub(crate) canonical_health: RwLock<crate::daemon::RuntimeHealth>,
-    pub(crate) canonical_diagnostics: std::sync::RwLock<Vec<crate::daemon::OwnerLoadDiagnostic>>,
+    pub(crate) canonical_health: RwLock<aoe_core::daemon::RuntimeHealth>,
+    pub(crate) canonical_diagnostics: std::sync::RwLock<Vec<aoe_core::daemon::OwnerLoadDiagnostic>>,
     pub(crate) runtime: super::runtime::NativeRuntime,
     // Lock instances before the cache for coherent reads and reload commits.
     pub(crate) runtime_read_cache: std::sync::RwLock<super::reload::RuntimeReadCache>,
@@ -279,7 +279,7 @@ pub struct AppState {
     /// that was admitted against it.
     pub runtime_read_semaphore: Arc<tokio::sync::Semaphore>,
     /// Suppression set for the startup-recovery cascade.
-    pub recently_restarted: crate::session::recovery::RecentlyRestarted,
+    pub recently_restarted: aoe_core::session::recovery::RecentlyRestarted,
     /// Invalidates earlier disk snapshots at memory mutation and deferred persistence completion.
     pub mutation_epoch: Arc<std::sync::atomic::AtomicU64>,
     /// Ids whose startup-recovery cascade is scheduled but not yet complete.
@@ -288,11 +288,11 @@ pub struct AppState {
     /// `recently_restarted` fresh past `RECENTLY_RESTARTED_TTL`, closing the
     /// race where a candidate waiting on a `STARTUP_RECOVERY_CONCURRENCY`
     /// permit ages out of suppression and trips a phantom `Status::Error`.
-    pub recovery_pending: crate::session::recovery::RecoveryPending,
+    pub recovery_pending: aoe_core::session::recovery::RecoveryPending,
     /// Host and per-agent resource sampler behind the system-health endpoint.
     /// Held across requests because CPU is a delta against the previous
     /// sample: a fresh sampler reports CPU as unknown until its second tick.
-    pub(crate) metrics_sampler: tokio::sync::Mutex<crate::process::metrics::MetricsSampler>,
+    pub(crate) metrics_sampler: tokio::sync::Mutex<aoe_core::process::metrics::MetricsSampler>,
     /// Cached per-profile cleanup defaults for the delete dialog, with a
     /// timestamp so we re-resolve after config changes (see
     /// `CLEANUP_DEFAULTS_TTL`).
@@ -322,9 +322,9 @@ pub struct AppState {
     pub push_enabled: bool,
     /// Snapshot of the resolved WebConfig at startup. Consumed by the
     /// push consumer task to evaluate per-event-type defaults.
-    pub web_config: crate::session::config::WebConfig,
+    pub web_config: aoe_core::session::config::WebConfig,
     /// Snapshot of the resolved McpConfig at startup.
-    pub mcp_config: crate::session::config::McpConfig,
+    pub mcp_config: aoe_core::session::config::McpConfig,
     /// Broadcasts acp events to subscribed WebSocket clients. The
     /// channel carries `(session_id, serialized event JSON)` frames so
     /// clients can filter by session. Empty when no clients are
@@ -336,19 +336,19 @@ pub struct AppState {
     /// endpoint reads from here, and `Supervisor::next_seqs` is seeded
     /// from here at startup so a fresh publish gets `max_seq + 1`
     /// rather than 1.
-    pub acp_event_store: Arc<crate::acp::event_store::EventStore>,
+    pub acp_event_store: Arc<aoe_core::acp::event_store::EventStore>,
     /// Live control-state projection per session, folded at the publish choke
     /// point and shared with `ChannelSink`. Prompt dispatch reads it instead
-    /// of replaying the log on every POST; see `crate::acp::control_cache`.
-    pub acp_control_cache: Arc<crate::acp::control_cache::ControlStateCache>,
+    /// of replaying the log on every POST; see `aoe_core::acp::control_cache`.
+    pub acp_control_cache: Arc<aoe_core::acp::control_cache::ControlStateCache>,
     /// One orphan teardown per exact runner identity until its cleanup completes.
     pub(crate) acp_orphan_cleanups: std::sync::Mutex<std::collections::HashSet<(String, u32, u64)>>,
     /// Owns the per-session ACP agent subprocesses.
     pub acp_supervisor:
-        Arc<crate::acp::supervisor::Supervisor<crate::acp::supervisor::ChannelSink>>,
+        Arc<aoe_core::acp::supervisor::Supervisor<aoe_core::acp::supervisor::ChannelSink>>,
     /// The Tier 1 plugin worker host. `None` in test harnesses that do not
     /// stand up a host; `Some` in a live daemon.
-    pub plugin_host: Option<Arc<crate::plugin::host::PluginHost>>,
+    pub plugin_host: Option<Arc<aoe_core::plugin::host::PluginHost>>,
     pub mcp_auth: Arc<crate::server::mcp_auth::LoginManager>,
     pub mcp_callback_base: Option<String>,
     /// Tracks in-flight web plugin install / update / uninstall jobs so the
@@ -380,7 +380,7 @@ pub struct AppState {
     /// away. The browser never posts to the telemetry backend; it pings the local
     /// daemon (`POST /api/telemetry/seen`), which folds the count in here.
     /// Instrumenting a new surface is one entry in `telemetry::usage_signals`.
-    pub telemetry_usage_seen: crate::telemetry::usage_signals::UsageSeenCounters,
+    pub telemetry_usage_seen: aoe_core::telemetry::usage_signals::UsageSeenCounters,
     /// Per-form-factor open counts for the web dashboard / acp, layered on
     /// the `usage_seen` registry counts above so the snapshot can report which
     /// client classes (desktop / mobile / PWA) used each surface. The registry
@@ -476,7 +476,7 @@ impl AppState {
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
-    pub(crate) async fn mark_reload_failure(&self, health: crate::daemon::RuntimeHealth) {
+    pub(crate) async fn mark_reload_failure(&self, health: aoe_core::daemon::RuntimeHealth) {
         let _publication = self.publication.write().await;
         *self.canonical_health.write().await = health;
         self.canonical_diagnostics
@@ -493,10 +493,10 @@ impl AppState {
     pub fn changed_files_cached(
         &self,
         repo_path: &std::path::Path,
-        base: crate::git::diff::DiffBase<'_>,
+        base: aoe_core::git::diff::DiffBase<'_>,
         ttl: std::time::Duration,
-    ) -> crate::git::error::Result<Arc<ChangedFiles>> {
-        use crate::git::diff::DiffBase;
+    ) -> aoe_core::git::error::Result<Arc<ChangedFiles>> {
+        use aoe_core::git::diff::DiffBase;
         let key = (
             repo_path.to_string_lossy().into_owned(),
             match base {
@@ -513,7 +513,7 @@ impl AppState {
         }
         tracing::debug!(target: "server.diff", repo = %key.0, base = %key.1, "changed files scan");
         let (files, base_ids) =
-            crate::git::diff::compute_changed_files_with_base_ids(repo_path, base)?;
+            aoe_core::git::diff::compute_changed_files_with_base_ids(repo_path, base)?;
         let scan = Arc::new(ChangedFiles {
             files,
             base_ids,
@@ -571,7 +571,7 @@ impl AppState {
         active: bool,
         focus_session: Option<String>,
     ) {
-        let now = crate::util::now_ms() as i64;
+        let now = aoe_core::util::now_ms() as i64;
         let mut presence = self.web_presence.lock().expect("web_presence poisoned");
         presence.retain(|_, p| now.saturating_sub(p.last_seen_ms) < WEB_PRESENCE_MAX_AGE_MS);
         if active {
@@ -590,7 +590,7 @@ impl AppState {
     /// The device behind the most recently seen foreground dashboard window within
     /// `threshold`, if any. Background tabs stop reporting and sleeping devices age out.
     pub fn active_web_client_within(&self, threshold: std::time::Duration) -> Option<[u8; 32]> {
-        let now = crate::util::now_ms() as i64;
+        let now = aoe_core::util::now_ms() as i64;
         let max_age = threshold.as_millis() as i64;
         let mut presence = self.web_presence.lock().expect("web_presence poisoned");
         presence.retain(|_, p| now.saturating_sub(p.last_seen_ms) < max_age);
@@ -604,7 +604,7 @@ impl AppState {
     /// and focused are watching. Stale entries are swept here, on the only read
     /// path.
     pub fn web_watch_within(&self, threshold: std::time::Duration) -> WebWatch {
-        let now = crate::util::now_ms() as i64;
+        let now = aoe_core::util::now_ms() as i64;
         let max_age = threshold.as_millis() as i64;
         let mut presence = self.web_presence.lock().expect("web_presence poisoned");
         presence.retain(|_, p| now.saturating_sub(p.last_seen_ms) < max_age);

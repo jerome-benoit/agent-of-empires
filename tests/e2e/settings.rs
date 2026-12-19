@@ -84,7 +84,7 @@ fn settings_migration_applies_poller_limit_on_the_first_tui_start() {
         .into_iter()
         .map(|(id, title)| {
             h.tmux_new_detached(
-                &agent_of_empires::tmux::Session::generate_name(id, title),
+                &aoe_core::tmux::Session::generate_name(id, title),
                 "sleep 600",
             );
             serde_json::json!({

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use crate::session::config::repo_config::HookProgress;
+use aoe_core::session::config::repo_config::HookProgress;
 
 const MAX_OUTPUT_LINES: usize = 200;
 const MAX_LINE_CHARS: usize = 400;

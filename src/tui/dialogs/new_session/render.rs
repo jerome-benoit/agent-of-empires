@@ -336,7 +336,7 @@ impl NewSessionDialog {
         let shown_tool = if selected_tool.is_empty() {
             "(none)".to_owned()
         } else {
-            crate::agents::labels_for(selected_tool)
+            aoe_core::agents::labels_for(selected_tool)
                 .map_or_else(|| selected_tool.to_owned(), |labels| labels.0)
         };
         let mut tool_spans = tool_cycler_spans(

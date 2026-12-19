@@ -1119,7 +1119,7 @@ impl Drop for FunnelStartGuard {
         // Cancelled mid-start: there's no task to await in, so block here, bounded and reaped
         // by `run_with_timeout`. A detached thread could die with the Daemon before it ran.
         let run = |args: &[String]| {
-            crate::process::run_with_timeout(
+            aoe_core::process::run_with_timeout(
                 std::process::Command::new(&self.program)
                     .args(args)
                     .stdin(std::process::Stdio::null()),
@@ -1233,7 +1233,7 @@ fn remove_tailnet_route(
         if left.is_zero() {
             return Ok(None);
         }
-        crate::process::run_with_timeout(
+        aoe_core::process::run_with_timeout(
             std::process::Command::new(program)
                 .args(args)
                 .stdin(std::process::Stdio::null()),
@@ -1659,7 +1659,7 @@ fn funnel_preflight(
 /// The first Funnel port the tailnet allows and the status shows nothing on. A refused port
 /// always has config.
 fn free_funnel_port(parsed: &serde_json::Value, caps: &[String]) -> Option<u16> {
-    crate::session::config::FunnelPort::ALL
+    aoe_core::session::config::FunnelPort::ALL
         .map(|port| port.number())
         .into_iter()
         .filter(|port| funnel_port_refusal(caps, *port).is_none())
@@ -2044,7 +2044,7 @@ pub fn print_qr_code(url: &str) {
 
 /// Check if cloudflared is installed and accessible on PATH.
 pub fn check_cloudflared(cancel: &tokio_util::sync::CancellationToken) -> anyhow::Result<()> {
-    match crate::process::run_status_with_timeout_process_group(
+    match aoe_core::process::run_status_with_timeout_process_group(
         std::process::Command::new("cloudflared")
             .arg("--version")
             .stdin(std::process::Stdio::null())
@@ -2097,7 +2097,7 @@ fn probe_succeeds(
     timeout: std::time::Duration,
     cancel: &tokio_util::sync::CancellationToken,
 ) -> Option<bool> {
-    let status = crate::process::run_status_with_timeout_process_group(
+    let status = aoe_core::process::run_status_with_timeout_process_group(
         std::process::Command::new(program)
             .arg(arg)
             .stdin(std::process::Stdio::null())
@@ -2149,7 +2149,7 @@ fn tailscale_funnel_cap_sync_with(
     use std::io::{Read, Seek};
     let out = (|| -> std::io::Result<_> {
         let mut stdout = tempfile::tempfile()?;
-        let Some(status) = crate::process::run_status_with_timeout_process_group(
+        let Some(status) = aoe_core::process::run_status_with_timeout_process_group(
             std::process::Command::new(program)
                 .args(["status", "--json"])
                 .stdin(std::process::Stdio::null())

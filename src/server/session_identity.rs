@@ -1,19 +1,19 @@
 //! Draining captured agent session ids onto the rows they belong to.
 
-use crate::session::Instance;
+use aoe_core::session::Instance;
 use std::sync::Arc;
 
 use super::state::AppState;
 
 /// Conversation and lifecycle state observed before the blocking maintenance walk.
 pub(super) type SessionIdentityBaseline = (
-    crate::session::ConversationState,
+    aoe_core::session::ConversationState,
     Option<String>,
     Option<String>,
     Option<std::time::Instant>,
     Option<std::time::SystemTime>,
     u64,
-    crate::session::Status,
+    aoe_core::session::Status,
 );
 
 /// Preserve concurrent changes to any part of the native conversation.
@@ -37,7 +37,7 @@ pub(super) fn apply_drained_identity_if_unchanged(
 /// a cleared row is due at once, which costs at most one extra repair walk on the next tick.
 fn apply_poller_repair_if_lifecycle_unchanged(
     live: &mut Instance,
-    backoff: &crate::session::poller::PollerRepairBackoff,
+    backoff: &aoe_core::session::poller::PollerRepairBackoff,
     baseline: &SessionIdentityBaseline,
 ) {
     if live.lifecycle_generation == baseline.5
@@ -105,9 +105,9 @@ pub(super) async fn drain_session_id_updates_in_state(state: &Arc<AppState>) {
         let mut snapshot = snapshot;
         // Preserve a final queued observation before replacing a stopped worker.
         let mut outcome =
-            crate::session::sync::drain_and_persist_session_ids(&mut snapshot, &file_watch);
+            aoe_core::session::sync::drain_and_persist_session_ids(&mut snapshot, &file_watch);
         // One observation for the whole repair walk, as on the TUI side.
-        let live = crate::tmux::LiveSessionSnapshot::new();
+        let live = aoe_core::tmux::LiveSessionSnapshot::new();
         let backoff_before = repair_backoffs(&snapshot);
         let repair_now = std::time::Instant::now();
         let contended = if snapshot
@@ -189,8 +189,8 @@ pub(super) async fn drain_session_id_updates_in_state(state: &Arc<AppState>) {
 
 /// Snapshot each row's poller-repair schedule before the repair walk.
 fn repair_backoffs(
-    instances: &[crate::session::Instance],
-) -> std::collections::HashMap<String, crate::session::poller::PollerRepairBackoff> {
+    instances: &[aoe_core::session::Instance],
+) -> std::collections::HashMap<String, aoe_core::session::poller::PollerRepairBackoff> {
     instances
         .iter()
         .map(|inst| (inst.id.clone(), inst.capture_poller.repair().clone()))
@@ -200,9 +200,9 @@ fn repair_backoffs(
 /// Rows whose poller-repair schedule the walk changed (a deferral, a re-probe, or a reset),
 /// keyed by id.
 fn changed_repair_backoffs(
-    before: &std::collections::HashMap<String, crate::session::poller::PollerRepairBackoff>,
-    after: &[crate::session::Instance],
-) -> std::collections::HashMap<String, crate::session::poller::PollerRepairBackoff> {
+    before: &std::collections::HashMap<String, aoe_core::session::poller::PollerRepairBackoff>,
+    after: &[aoe_core::session::Instance],
+) -> std::collections::HashMap<String, aoe_core::session::poller::PollerRepairBackoff> {
     after
         .iter()
         .filter(|inst| before.get(&inst.id) != Some(inst.capture_poller.repair()))
@@ -213,14 +213,14 @@ fn changed_repair_backoffs(
 #[cfg(test)]
 mod migrated_tui_identity_tests {
     use crate::server::{test_support, AppState};
-    use crate::session::test_support::{isolate_app_dir_at, AppDirGuard};
-    use crate::session::{GroupTree, Instance, Storage};
+    use aoe_core::session::test_support::{isolate_app_dir_at, AppDirGuard};
+    use aoe_core::session::{GroupTree, Instance, Storage};
     use serial_test::serial;
     use tempfile::TempDir;
     fn setup_test_home(temp: &TempDir) -> AppDirGuard {
         isolate_app_dir_at(temp.path())
     }
-    use crate::session::ResumeIntent;
+    use aoe_core::session::ResumeIntent;
     use std::sync::Arc;
 
     const NEW_SID: &str = "019342ab-1111-7aaa-8bbb-cccdddeeefff";
@@ -229,23 +229,23 @@ mod migrated_tui_identity_tests {
 
     impl TmuxSession {
         fn create(id: &str, title: &str) -> Self {
-            Self::create_named(crate::tmux::Session::generate_name(id, title))
+            Self::create_named(aoe_core::tmux::Session::generate_name(id, title))
         }
 
         fn create_terminal(id: &str, title: &str) -> Self {
-            Self::create_named(crate::tmux::TerminalSession::generate_name(id, title))
+            Self::create_named(aoe_core::tmux::TerminalSession::generate_name(id, title))
         }
 
         fn create_named(name: String) -> Self {
-            let _ = crate::tmux::tmux_command()
+            let _ = aoe_core::tmux::tmux_command()
                 .args(["kill-session", "-t", &name])
                 .output();
-            let status = crate::tmux::tmux_command()
+            let status = aoe_core::tmux::tmux_command()
                 .args(["new-session", "-d", "-s", &name])
                 .status()
                 .expect("failed to spawn tmux");
             assert!(status.success(), "tmux new-session failed for {}", name);
-            crate::tmux::refresh_session_cache();
+            aoe_core::tmux::refresh_session_cache();
             Self(name)
         }
         fn name(&self) -> &str {
@@ -255,23 +255,23 @@ mod migrated_tui_identity_tests {
 
     impl Drop for TmuxSession {
         fn drop(&mut self) {
-            let _ = crate::tmux::tmux_command()
+            let _ = aoe_core::tmux::tmux_command()
                 .args(["kill-session", "-t", &self.0])
                 .output();
-            crate::tmux::refresh_session_cache();
+            aoe_core::tmux::refresh_session_cache();
         }
     }
 
     fn skip_if_no_tmux() -> bool {
-        if crate::tmux::tmux_command().arg("-V").output().is_err() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if aoe_core::tmux::tmux_command().arg("-V").output().is_err() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return true;
         }
         false
     }
 
     fn captured_env(name: &str) -> Option<String> {
-        crate::tmux::env::get_hidden_env(name, crate::tmux::env::AOE_CAPTURED_SESSION_ID_KEY)
+        aoe_core::tmux::env::get_hidden_env(name, aoe_core::tmux::env::AOE_CAPTURED_SESSION_ID_KEY)
     }
 
     async fn build_state_with_inst(profile: &str, inst: &Instance) -> Arc<AppState> {
@@ -340,10 +340,10 @@ mod migrated_tui_identity_tests {
             let _guard = setup_test_home(&temp);
             let mut inst = fresh_instance(profile, profile);
             if terminal {
-                inst.terminal_info = Some(crate::session::TerminalInfo { created: true });
+                inst.terminal_info = Some(aoe_core::session::TerminalInfo { created: true });
             }
             let state = build_state_with_inst(profile, &inst).await;
-            let agent_name = crate::tmux::Session::generate_name(&inst.id, &inst.title);
+            let agent_name = aoe_core::tmux::Session::generate_name(&inst.id, &inst.title);
             let tmux = with_pane.then(|| {
                 if terminal {
                     TmuxSession::create_terminal(&inst.id, &inst.title)
@@ -410,15 +410,15 @@ mod migrated_tui_identity_tests {
                     .find(|row| row.id == inst.id)
                 {
                     i.retroactive_capture_excludes.insert(
-                        crate::session::ConversationBinding::unknown(sid.to_string()),
+                        aoe_core::session::ConversationBinding::unknown(sid.to_string()),
                     );
                 }
             }
 
             let tmux = TmuxSession::create(&inst.id, &inst.title);
-            crate::tmux::env::set_hidden_env(
+            aoe_core::tmux::env::set_hidden_env(
                 tmux.name(),
-                crate::tmux::env::AOE_CAPTURED_SESSION_ID_KEY,
+                aoe_core::tmux::env::AOE_CAPTURED_SESSION_ID_KEY,
                 "stale-untouched",
             )
             .unwrap();
@@ -468,9 +468,9 @@ mod migrated_tui_identity_tests {
             .unwrap();
 
         let tmux = TmuxSession::create(&inst.id, &inst.title);
-        crate::tmux::env::set_hidden_env(
+        aoe_core::tmux::env::set_hidden_env(
             tmux.name(),
-            crate::tmux::env::AOE_CAPTURED_SESSION_ID_KEY,
+            aoe_core::tmux::env::AOE_CAPTURED_SESSION_ID_KEY,
             NEW_SID,
         )
         .unwrap();
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn drained_identity_reapply_honors_concurrent_generation_and_marker_writes() {
         let baseline = (
-            crate::session::ConversationState {
+            aoe_core::session::ConversationState {
                 session_id: Some("old-sid".into()),
                 ..Instance::new("session", "/tmp/project").conversation_state()
             },
@@ -515,7 +515,7 @@ mod tests {
             None,
             None,
             0,
-            crate::session::Status::Idle,
+            aoe_core::session::Status::Idle,
         );
         let mut drained = Instance::new("session", "/tmp/project");
         drained.agent_session_id = Some("captured-sid".to_string());
@@ -567,7 +567,7 @@ mod tests {
             None,
             None,
             0,
-            crate::session::Status::Stopped,
+            aoe_core::session::Status::Stopped,
         );
         let mut drained = live.clone();
         drained.agent_session_id = Some("11111111-2222-4333-8444-555555555555".into());
@@ -587,7 +587,7 @@ mod tests {
             None,
             None,
             7,
-            crate::session::Status::Idle,
+            aoe_core::session::Status::Idle,
         );
         let mut walked = live.clone();
         let now = std::time::Instant::now();
@@ -634,7 +634,7 @@ mod tests {
             None,
             None,
             0,
-            crate::session::Status::Idle,
+            aoe_core::session::Status::Idle,
         );
         let mut live = Instance::new("session", "/tmp/project");
         let mut repaired = live.clone();
@@ -660,11 +660,11 @@ mod tests {
         );
 
         live.capture_started_at = None;
-        live.status = crate::session::Status::Stopped;
+        live.status = aoe_core::session::Status::Stopped;
         apply_poller_runtime_if_unchanged(&mut live, &repaired, &baseline);
         assert_eq!(live.capture_poller.retry_after(), None);
 
-        live.status = crate::session::Status::Idle;
+        live.status = aoe_core::session::Status::Idle;
         live.lifecycle_generation = 1;
         apply_poller_runtime_if_unchanged(&mut live, &repaired, &baseline);
         assert_eq!(live.capture_poller.retry_after(), None);
@@ -679,14 +679,14 @@ mod tests {
             None,
             None,
             0,
-            crate::session::Status::Idle,
+            aoe_core::session::Status::Idle,
         );
         let mut drained = Instance::new("session", "/tmp/project");
         drained.lifecycle_generation = 7;
-        drained.lifecycle_reservation = Some(crate::session::LifecycleReservation {
-            op: crate::session::LifecycleOperation::Capture,
+        drained.lifecycle_reservation = Some(aoe_core::session::LifecycleReservation {
+            op: aoe_core::session::LifecycleOperation::Capture,
             generation: 7,
-            at: crate::time::Timestamp::now(),
+            at: aoe_core::time::Timestamp::now(),
             owner: None,
         });
 
@@ -699,10 +699,10 @@ mod tests {
         // A relaunch advanced the generation while the drain ran: copying the
         // drained values would roll that reservation back, so it must not happen.
         let mut relaunched = Instance::new("session", "/tmp/project");
-        let reservation = crate::session::LifecycleReservation {
-            op: crate::session::LifecycleOperation::Launch,
+        let reservation = aoe_core::session::LifecycleReservation {
+            op: aoe_core::session::LifecycleOperation::Launch,
             generation: 9,
-            at: crate::time::Timestamp::now(),
+            at: aoe_core::time::Timestamp::now(),
             owner: None,
         };
         relaunched.lifecycle_generation = 9;
@@ -718,9 +718,9 @@ mod tests {
     #[test]
     fn a_walk_verdict_is_dropped_when_the_execution_moved_under_it() {
         let execution = |id: &str| {
-            Some(crate::session::ActiveExecution {
+            Some(aoe_core::session::ActiveExecution {
                 launch_id: id.to_string(),
-                binding: crate::session::ExecutionBinding {
+                binding: aoe_core::session::ExecutionBinding {
                     agent: "claude".into(),
                     stores: Vec::new(),
                     configuration: Vec::new(),
@@ -743,7 +743,7 @@ mod tests {
             None,
             None,
             7,
-            crate::session::Status::Idle,
+            aoe_core::session::Status::Idle,
         );
         let mut walked = live.clone();
         walked
@@ -792,7 +792,7 @@ mod tests {
             None,
             None,
             7,
-            crate::session::Status::Idle,
+            aoe_core::session::Status::Idle,
         );
         let mut walked = live.clone();
         walked

@@ -16,12 +16,12 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
 use super::{api_error, api_error_with_code_header, cityhall_block, read_only_block};
-use crate::containers::image_pull::PullState;
-use crate::containers::image_update::{self, ImageCheck};
-use crate::containers::ContainerRuntime;
-use crate::daemon::ApiErrorCode;
 use crate::server::AppState;
-use crate::session::ContainerRuntimeName;
+use aoe_core::containers::image_pull::PullState;
+use aoe_core::containers::image_update::{self, ImageCheck};
+use aoe_core::containers::ContainerRuntime;
+use aoe_core::daemon::ApiErrorCode;
+use aoe_core::session::ContainerRuntimeName;
 
 /// Long enough that the banner and the wizard share a registry request, short enough that a
 /// newly published image shows up within the hour.
@@ -190,12 +190,12 @@ impl Configured {
 /// Strict, so an unreadable config refuses the request rather than falling back to defaults,
 /// whose pull gate is open.
 fn load_configured() -> anyhow::Result<Configured> {
-    let config = crate::session::Config::load()?;
+    let config = aoe_core::session::Config::load()?;
     let default_image = config.sandbox.effective_image();
     let mut images = vec![default_image.clone()];
     let mut profile_images = HashMap::new();
-    for profile in crate::session::list_profiles()? {
-        match crate::session::resolve_config(&profile) {
+    for profile in aoe_core::session::list_profiles()? {
+        match aoe_core::session::resolve_config(&profile) {
             Ok(resolved) => {
                 let image = resolved.sandbox.effective_image();
                 if !images.contains(&image) {
@@ -547,7 +547,7 @@ pub async fn sandbox_image_cancel(
     .await;
     let (pull, flight) = match cancelled {
         Ok(Ok(answer)) => answer,
-        Ok(Err(crate::containers::image_pull::Replaced)) => {
+        Ok(Err(aoe_core::containers::image_pull::Replaced)) => {
             return api_error_with_code_header(
                 ApiErrorCode::PullReplaced,
                 "That download already ended and another one is running, so nothing was cancelled",
@@ -609,7 +609,7 @@ pub async fn sandbox_image_dismiss(
     };
     let stored = digest.clone();
     let result = tokio::task::spawn_blocking(move || {
-        crate::session::update_app_state(|app| app.dismissed_image_digest = Some(stored))
+        aoe_core::session::update_app_state(|app| app.dismissed_image_digest = Some(stored))
     })
     .await;
     match result {
@@ -654,11 +654,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_cancel_naming_an_ended_flight_is_refused_and_leaves_the_new_pull() {
-        use crate::containers::image_pull;
+        use aoe_core::containers::image_pull;
         const IMAGE: &str = "aoe-test/cancel-flight:latest";
-        let _app = crate::session::test_support::isolate_app_dir();
-        crate::session::update_config(|c| {
-            c.updates.update_check_mode = crate::session::config::UpdateCheckMode::Off;
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::update_config(|c| {
+            c.updates.update_check_mode = aoe_core::session::config::UpdateCheckMode::Off;
             c.sandbox.allow_image_pull = true;
             c.sandbox.default_image = Some(IMAGE.into());
         })
@@ -716,7 +716,7 @@ mod tests {
         );
         let second = image_pull::join_with(pull_key.clone(), |pull| {
             image_pull::until_killed(pull.kill)?;
-            Err(crate::containers::error::DockerError::Cancelled(
+            Err(aoe_core::containers::error::DockerError::Cancelled(
                 "pull".into(),
             ))
         });
@@ -741,7 +741,7 @@ mod tests {
         let resp = cancel(stale).await;
         assert_eq!(
             resp.headers()
-                .get(crate::daemon::ERROR_CODE_HEADER)
+                .get(aoe_core::daemon::ERROR_CODE_HEADER)
                 .and_then(|v| v.to_str().ok()),
             Some("pull_replaced")
         );
@@ -773,14 +773,14 @@ mod tests {
     async fn an_unreadable_configuration_refuses_status_and_pull() {
         // An image no other test pulls, so its pull state can only come from this test.
         const IMAGE: &str = "aoe-test/unreadable-config:latest";
-        let _app = crate::session::test_support::isolate_app_dir();
-        crate::session::update_config(|c| {
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::update_config(|c| {
             c.sandbox.allow_image_pull = false;
             c.sandbox.default_image = Some(IMAGE.into());
         })
         .unwrap();
         let runtime = ContainerRuntime::from(ContainerRuntimeName::default());
-        let dir = crate::session::get_app_dir().unwrap();
+        let dir = aoe_core::session::get_app_dir().unwrap();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         // (file made unreadable, what it breaks)
         for (file, label) in [
@@ -828,9 +828,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn status_gate_refusals_and_dismissal_without_contacting_a_registry() {
-        let _app = crate::session::test_support::isolate_app_dir();
-        crate::session::update_config(|c| {
-            c.updates.update_check_mode = crate::session::config::UpdateCheckMode::Off;
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::update_config(|c| {
+            c.updates.update_check_mode = aoe_core::session::config::UpdateCheckMode::Off;
             c.sandbox.allow_image_pull = false;
         })
         .unwrap();
@@ -848,7 +848,7 @@ mod tests {
 
         let (code, body) = json(status(None).await).await;
         assert_eq!(code, StatusCode::OK);
-        let default_image = crate::session::Config::load_or_warn()
+        let default_image = aoe_core::session::Config::load_or_warn()
             .sandbox
             .effective_image();
         assert_eq!(body["image"], default_image.as_str());
@@ -879,7 +879,7 @@ mod tests {
         let resp = pull(state.clone()).await;
         assert_eq!(
             resp.headers()
-                .get(crate::daemon::ERROR_CODE_HEADER)
+                .get(aoe_core::daemon::ERROR_CODE_HEADER)
                 .and_then(|v| v.to_str().ok()),
             Some("pull_disabled"),
             "a pull_disabled refusal didn't set the code header"
@@ -924,7 +924,7 @@ mod tests {
         let (code, _) = json(dismiss(state.clone(), &digest).await).await;
         assert_eq!(code, StatusCode::OK);
         assert_eq!(
-            crate::session::Config::load_or_warn()
+            aoe_core::session::Config::load_or_warn()
                 .app_state
                 .dismissed_image_digest
                 .as_deref(),

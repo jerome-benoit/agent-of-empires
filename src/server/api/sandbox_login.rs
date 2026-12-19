@@ -19,11 +19,11 @@ use super::{api_error, unknown_profile_response, AppState};
 use crate::server::auth::AuthenticatedBrowserSession;
 use crate::server::principal::Principal;
 use crate::server::sandbox_login::LoginOutcome;
-use crate::session::config::container_config::{
+use aoe_core::session::config::container_config::{
     default_login_tool, login_target_with_command, sandbox_login_status, SandboxLoginStatus,
 };
-use crate::session::sandbox_login::code::LoginCode;
-use crate::session::sandbox_login::helper::{LoginError, Retired};
+use aoe_core::session::sandbox_login::code::LoginCode;
+use aoe_core::session::sandbox_login::helper::{LoginError, Retired};
 
 /// A login code is at most 512 bytes; the body limit leaves room for the JSON around it.
 pub(crate) const CODE_BODY_LIMIT: usize = 4 * 1024;
@@ -155,12 +155,12 @@ fn login_target_of(
 /// Whether `separate_login` is on while the active container runtime cannot run the login
 /// helper, so a login can never start. Under `host_seed` the setting is what refuses.
 fn runtime_cannot_log_in(profile: &str) -> bool {
-    crate::session::config::profile_config::resolve_config_or_warn(profile)
+    aoe_core::session::config::profile_config::resolve_config_or_warn(profile)
         .sandbox
         .shared_credential
-        == crate::session::config::SharedCredentialMode::SeparateLogin
-        && !crate::session::sandbox_login::helper::supports_runtime(
-            crate::containers::get_container_runtime().kind,
+        == aoe_core::session::config::SharedCredentialMode::SeparateLogin
+        && !aoe_core::session::sandbox_login::helper::supports_runtime(
+            aoe_core::containers::get_container_runtime().kind,
         )
 }
 
@@ -179,7 +179,7 @@ fn start_refusal(
     }
     Some(match sandbox_login_status(profile, tool, command) {
         SandboxLoginStatus::Ok { .. } if !force => LoginError::AlreadyLoggedIn,
-        _ => LoginError::Unsupported(crate::session::SandboxLoginUnsupported),
+        _ => LoginError::Unsupported(aoe_core::session::SandboxLoginUnsupported),
     })
 }
 
@@ -231,7 +231,7 @@ pub async fn get_sandbox_login(
     let (status, reason) = match status {
         SandboxLoginStatus::Unsupported => (
             SandboxLoginStatus::NotApplicable,
-            Some(crate::session::SandboxLoginUnsupported.to_string()),
+            Some(aoe_core::session::SandboxLoginUnsupported.to_string()),
         ),
         other => (other, None),
     };
@@ -487,7 +487,7 @@ fn login_error_response(error: LoginError) -> Response {
         ),
         LoginError::Unsupported(_) => (
             StatusCode::CONFLICT,
-            crate::session::SandboxLoginUnsupported::CODE,
+            aoe_core::session::SandboxLoginUnsupported::CODE,
             error.to_string(),
         ),
         LoginError::NoUrl { output } => (
@@ -531,9 +531,9 @@ fn login_error_response(error: LoginError) -> Response {
 mod tests {
     use super::*;
     use crate::server::test_helpers::vecs;
-    use crate::session::sandbox_login::code::CodeError;
-    use crate::session::sandbox_login::helper::HelperTimeouts;
-    use crate::session::sandbox_login::test_fake::{Fake, MEASURED_URL};
+    use aoe_core::session::sandbox_login::code::CodeError;
+    use aoe_core::session::sandbox_login::helper::HelperTimeouts;
+    use aoe_core::session::sandbox_login::test_fake::{Fake, MEASURED_URL};
     use axum::http::Method;
     use std::time::Duration;
     use tower::ServiceExt;
@@ -542,8 +542,8 @@ mod tests {
 
     /// Fields drop in order: the PATH guard before the app dir guard that owns the env lock.
     struct Env {
-        _runtime: crate::session::test_support::EnvGuard,
-        _home: crate::session::test_support::AppDirGuard,
+        _runtime: aoe_core::session::test_support::EnvGuard,
+        _home: aoe_core::session::test_support::AppDirGuard,
         state: Arc<AppState>,
         app: axum::Router,
         fake: Arc<Fake>,
@@ -557,12 +557,12 @@ mod tests {
     /// A daemon whose only session waits for the login, and a fake helper behind the
     /// service in place of a container.
     fn env_with(timeouts: HelperTimeouts) -> Env {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let (runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
-        let mut inst = crate::session::Instance::new("claude", "/tmp/aoe-login-api");
-        inst.view = crate::session::View::Structured;
-        let shared = crate::session::test_support::sandbox_needing_login(home.path(), &mut inst);
+            aoe_core::session::test_support::failing_container_runtime(home.path());
+        let mut inst = aoe_core::session::Instance::new("claude", "/tmp/aoe-login-api");
+        inst.view = aoe_core::session::View::Structured;
+        let shared = aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut inst);
         let held_id = inst.id.clone();
         let blocked = inst.ensure_sandbox_login().unwrap_err();
         let state = crate::server::test_support::build_test_app_state_with_policy(
@@ -654,7 +654,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_api_requires_elevation() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state =
             crate::server::test_support::build_test_app_state_configured(Vec::new(), |state| {
                 state.login_manager = Arc::new(crate::server::login::LoginManager::new(Some("pw")));
@@ -1102,27 +1102,27 @@ mod tests {
         use std::sync::Mutex;
 
         type Started = Vec<(String, String, Option<String>)>;
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
-        crate::session::config::update_config(|c| {
+            aoe_core::session::test_support::failing_container_runtime(home.path());
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential =
-                crate::session::config::SharedCredentialMode::SeparateLogin;
+                aoe_core::session::config::SharedCredentialMode::SeparateLogin;
         })
         .unwrap();
-        let mut work = crate::session::config::profile_config::ProfileConfig::default();
+        let mut work = aoe_core::session::config::profile_config::ProfileConfig::default();
         work.overrides.insert(
             "session".to_string(),
             json!({ "agent_config_dir": { "claude": "~/.claude-work" } }),
         );
-        crate::session::config::profile_config::save_profile_config("work", &work).unwrap();
+        aoe_core::session::config::profile_config::save_profile_config("work", &work).unwrap();
         let daemon_file = home.path().join(".claude/sandbox-v2/.credentials.json");
         let work_file = home
             .path()
             .join(".claude-work/sandbox-v2/.credentials.json");
         std::fs::create_dir_all(daemon_file.parent().unwrap()).unwrap();
         std::fs::create_dir_all(work_file.parent().unwrap()).unwrap();
-        crate::session::test_support::write_fake_shared_credential(&daemon_file);
+        aoe_core::session::test_support::write_fake_shared_credential(&daemon_file);
         std::fs::write(&work_file, "{}").unwrap();
 
         let state = crate::server::test_support::build_test_app_state_with_policy(
@@ -1237,7 +1237,7 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     #[serial_test::serial]
     async fn sandbox_login_api_logs_no_secrets() {
-        let logs = crate::session::test_support::LogCapture::start();
+        let logs = aoe_core::session::test_support::LogCapture::start();
         let env = env();
         let (status, started) = start(&env).await;
         assert_eq!(status, StatusCode::OK);

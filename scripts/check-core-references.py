@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Fail when core code gains a reference to `server`, `tui` or `cli`.
 
-Core is everything in `src/` outside those three modules and `main.rs`. It has to stop using
-them before it can become its own crate (#4504). `scripts/core-references.txt` holds how many
-references each core file may still have; the number may only go down.
+Scan `aoe-core/src/`, including unit test code. The baseline in
+`scripts/core-references.txt` is empty after the #4504 extraction.
 
 Usage:
     python3 scripts/check-core-references.py [--update | --self-test]
@@ -21,7 +20,7 @@ OUTER = ("server", "tui", "cli")
 SKIP = re.compile(
     r"""//[^\n]*|/\*.*?\*/|b?r(#*)".*?"\1|b?"(?:\\.|[^"\\])*"|b?'(?:\\.[^']*|[^'\\])'""", re.S
 )
-PATH = re.compile(r"\bcrate\s*::\s*(?:(\w+)|(\{))")
+PATH = re.compile(r"\b(?:crate|agent_of_empires)\s*::\s*(?:(\w+)|(\{))")
 
 
 def grouped(source: str, start: int) -> list[str]:
@@ -53,10 +52,10 @@ def references(source: str) -> int:
 
 def count(root: Path) -> dict[str, int]:
     counts = {}
-    for path in sorted((root / "src").rglob("*.rs")):
-        inside = path.relative_to(root / "src").parts
-        if inside[0] in (*OUTER, "main.rs"):
-            continue
+    core = root / "aoe-core" / "src"
+    if not (core / "lib.rs").is_file():
+        raise FileNotFoundError(core / "lib.rs")
+    for path in sorted(core.rglob("*.rs")):
         if found := references(path.read_text()):
             counts[path.relative_to(root).as_posix()] = found
     return counts
@@ -70,6 +69,7 @@ def read_limits() -> dict[str, int]:
 def self_test() -> None:
     cases = [
         ("use crate::server::AppState;", 1),
+        ("use agent_of_empires::server::AppState;", 1),
         ("crate::cli::serve::run(); crate::session::x();", 1),
         ("use crate::{acp::{cli, tui}, server::{a, b}, tui};", 2),
         ("use crate::{\n    session,\n    cli::serve,\n};", 1),

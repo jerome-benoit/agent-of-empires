@@ -24,7 +24,7 @@ impl HomeView {
     pub fn new(
         active_profile: Option<String>,
         available_tools: AvailableTools,
-        file_watch: std::sync::Arc<crate::file_watch::FileWatchService>,
+        file_watch: std::sync::Arc<aoe_core::file_watch::FileWatchService>,
     ) -> anyhow::Result<Self> {
         let storages = HashMap::new();
         let all_instances = Vec::new();
@@ -37,12 +37,12 @@ impl HomeView {
                 .as_ref()
                 .map(|config| config.default_profile.clone())
                 .filter(|profile| !profile.is_empty())
-                .or_else(|| crate::session::list_profiles().ok()?.into_iter().next())
+                .or_else(|| aoe_core::session::list_profiles().ok()?.into_iter().next())
         });
         let resolved = config_profile
             .as_deref()
             .map(resolve_config_or_warn)
-            .unwrap_or_else(crate::session::Config::load_or_warn);
+            .unwrap_or_else(aoe_core::session::Config::load_or_warn);
         let default_terminal_mode = match resolved.sandbox.default_terminal_mode {
             DefaultTerminalMode::Host => TerminalMode::Host,
             DefaultTerminalMode::Container => TerminalMode::Container,
@@ -53,8 +53,8 @@ impl HomeView {
         let host_tab_title = resolved.session.host_tab_title;
         let idle_decay_window =
             crate::tui::styles::idle_decay_window(resolved.theme.idle_decay_minutes);
-        crate::session::set_unread_enabled(resolved.session.unread_indicator);
-        crate::session::set_preview_link_prefixes(&resolved.session.preview_link_prefixes);
+        aoe_core::session::set_unread_enabled(resolved.session.unread_indicator);
+        aoe_core::session::set_preview_link_prefixes(&resolved.session.preview_link_prefixes);
         let keybind_warnings = super::config_refresh::install_keybinds(&resolved);
         let live_send_chords = live_send::LiveSendChords::from_config(&resolved);
         let sort_order = user_config
@@ -68,10 +68,10 @@ impl HomeView {
         // No suggestions snapshot yet, so that signal starts false.
         let tips_config = user_config.clone().unwrap_or_default();
         let tips_unseen = if tips_config.session.show_tips {
-            crate::tips::unseen_count(
-                crate::tips::TipSurface::Tui,
+            aoe_core::tips::unseen_count(
+                aoe_core::tips::TipSurface::Tui,
                 &tips_config.app_state.tips_seen,
-                &crate::tips::TipSignals::from(&tips_config),
+                &aoe_core::tips::TipSignals::from(&tips_config),
             )
         } else {
             0
@@ -100,7 +100,7 @@ impl HomeView {
             sort_restore: None,
             sort_changes: 0,
             repository_order: Vec::new(),
-            observed_workspace_ordering: crate::session::load_workspace_ordering()
+            observed_workspace_ordering: aoe_core::session::load_workspace_ordering()
                 .map(|ordering| ordering.order)
                 .unwrap_or_default(),
             session_feed_reload_retry_at: None,
@@ -132,7 +132,7 @@ impl HomeView {
             narrow_layout: resolved.session.narrow_layout,
             narrow_breakpoint: resolved.session.narrow_breakpoint,
             agent_clipboard_forward: resolved.tmux.clipboard
-                != crate::session::config::TmuxSettingMode::Disabled,
+                != aoe_core::session::config::TmuxSettingMode::Disabled,
             hyperlink_cells: crate::tui::hyperlink::SharedHyperlinks::default(),
             vt_live_enabled: resolved.tmux.vt_live,
             profile_default_attach_mode: resolved.session.default_attach_mode,
@@ -279,7 +279,7 @@ impl HomeView {
             search_match_index: 0,
             available_tools,
             bundled_ready: false,
-            detection: crate::acp::quickstart::Detection::default(),
+            detection: aoe_core::acp::quickstart::Detection::default(),
             plugin_ui: crate::tui::plugin_ui_poller::PluginUiState::default(),
             suggestion_provider_names: HashMap::new(),
             show_diagnostics: resolved.session.show_diagnostics_pane,
@@ -287,7 +287,7 @@ impl HomeView {
             preview_link_prefixes: resolved.session.preview_link_prefixes.clone(),
             metrics_poller: crate::tui::metrics_poller::MetricsPoller::new(),
             pending_metrics_refresh: false,
-            metrics: crate::process::metrics::MetricsSnapshot::default(),
+            metrics: aoe_core::process::metrics::MetricsSnapshot::default(),
             system_health_open: false,
             system_health_scroll: 0,
             diagnostics_area: Rect::default(),
@@ -448,7 +448,7 @@ impl HomeView {
         initial_disk_profiles.sort();
         view.rewire_disk_subscriptions(&initial_disk_profiles);
         // Watch all profile configs even in a filtered view.
-        let initial_config_profiles: Vec<String> = match crate::session::list_profiles() {
+        let initial_config_profiles: Vec<String> = match aoe_core::session::list_profiles() {
             Ok(p) => p,
             Err(e) => {
                 tracing::warn!(
@@ -468,12 +468,12 @@ impl HomeView {
     pub(crate) fn new_for_test(
         active_profile: Option<String>,
         available_tools: AvailableTools,
-        file_watch: std::sync::Arc<crate::file_watch::FileWatchService>,
+        file_watch: std::sync::Arc<aoe_core::file_watch::FileWatchService>,
     ) -> anyhow::Result<Self> {
         let mut view = Self::new(active_profile, available_tools, file_watch.clone())?;
         // Publish the disk fixtures as the Daemon would: duplicated ids are withheld.
         let mut loads = Vec::new();
-        for profile in crate::session::list_profiles()? {
+        for profile in aoe_core::session::list_profiles()? {
             if view
                 .active_profile
                 .as_ref()
@@ -487,7 +487,7 @@ impl HomeView {
                 loads.push((profile, storage, rows));
             }
         }
-        let reports = crate::session::duplicate_reports(
+        let reports = aoe_core::session::duplicate_reports(
             &loads
                 .iter()
                 .map(|(name, _, rows)| (name.as_str(), rows.as_slice()))
@@ -506,7 +506,7 @@ impl HomeView {
         let default_profile = view
             .active_profile
             .clone()
-            .unwrap_or_else(crate::session::config::resolve_default_profile);
+            .unwrap_or_else(aoe_core::session::config::resolve_default_profile);
         let snapshot = super::tests::fixture_snapshot(sessions, &default_profile, "test", 0);
         let cursor = snapshot.cursor.clone();
         view.session_feed
@@ -605,7 +605,7 @@ impl HomeView {
     /// is the only user-facing signal the delete path has; the next
     /// successful reload repairs watcher state.
     pub(in crate::tui) fn rewire_after_profile_delete(&mut self, profile_name: &str) {
-        match crate::session::list_profiles() {
+        match aoe_core::session::list_profiles() {
             Ok(profiles) => {
                 let disk_targets: Vec<String> = if self.active_profile.is_some() {
                     let mut keys: Vec<String> = self.storages.keys().cloned().collect();

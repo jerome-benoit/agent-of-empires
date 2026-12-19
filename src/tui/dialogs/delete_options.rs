@@ -60,11 +60,11 @@ pub struct UnifiedDeleteDialog {
 impl UnifiedDeleteDialog {
     pub fn new(session_title: String, config: DeleteDialogConfig, profile: &str) -> Self {
         let user_config = match config.config_path.as_ref() {
-            Some(p) => crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+            Some(p) => aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
                 profile,
                 std::path::Path::new(p),
             ),
-            None => crate::session::config::profile_config::resolve_config_or_warn(profile),
+            None => aoe_core::session::config::profile_config::resolve_config_or_warn(profile),
         };
 
         let options = DeleteOptions {
@@ -521,9 +521,9 @@ mod tests {
     }
 
     fn dialog_with_auto_cleanup(auto_cleanup: bool) -> UnifiedDeleteDialog {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         std::fs::write(
-            crate::session::config::config_path().unwrap(),
+            aoe_core::session::config::config_path().unwrap(),
             format!("[worktree]\nauto_cleanup = {auto_cleanup}\ndelete_branch_on_cleanup = false\n[sandbox]\nauto_cleanup = {auto_cleanup}\n"),
         )
         .unwrap();

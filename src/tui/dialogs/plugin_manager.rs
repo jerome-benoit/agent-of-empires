@@ -15,15 +15,15 @@ use ratatui::widgets::*;
 use tokio::sync::oneshot;
 
 use super::{centered_rect, DialogResult};
-use crate::plugin::changelog::{ChangelogEntry, UpdateChangelog};
-use crate::plugin::discover::{DiscoveryBadge, DiscoveryResult};
-use crate::plugin::install::{
-    InstallConsent, LiveToggle, ReapproveConsent, UpdateConsent, UpdatePreview,
-};
-use crate::plugin::update_check::UpdateStatus;
 use crate::tui::components::hint_buttons::ListMouse;
 use crate::tui::components::text::wrapped_line_count;
 use crate::tui::styles::Theme;
+use aoe_core::plugin::changelog::{ChangelogEntry, UpdateChangelog};
+use aoe_core::plugin::discover::{DiscoveryBadge, DiscoveryResult};
+use aoe_core::plugin::install::{
+    InstallConsent, LiveToggle, ReapproveConsent, UpdateConsent, UpdatePreview,
+};
+use aoe_core::plugin::update_check::UpdateStatus;
 
 /// An open update review popup. Every update shows its changelog; `consent` is
 /// `Some` only when it also expands access, adding the disclosures and Decline.
@@ -40,7 +40,7 @@ struct Review {
 /// Installed-plugin details, captured from the registry when opened so the
 /// popup never re-reads a registry that may reload underneath it.
 struct Details {
-    view: crate::plugin::PluginView,
+    view: aoe_core::plugin::PluginView,
     commands: Vec<String>,
     keybinds: Vec<String>,
     runtime: Option<String>,
@@ -53,7 +53,7 @@ struct Progress {
     title: String,
     log_path: PathBuf,
     daemon_job: Option<String>,
-    daemon_log: Option<std::sync::Arc<crate::daemon::PluginJobLog>>,
+    daemon_log: Option<std::sync::Arc<aoe_core::daemon::PluginJobLog>>,
     /// `None` while running; the final outcome line once done.
     done: Option<Result<String, String>>,
 }
@@ -89,7 +89,7 @@ enum Mode {
 enum Pending {
     Updates(oneshot::Receiver<Vec<UpdateStatus>>),
     Discover(oneshot::Receiver<Result<Vec<DiscoveryResult>, String>>),
-    Preview(oneshot::Receiver<Result<(crate::acp::client::HttpClient, UpdatePreview), String>>),
+    Preview(oneshot::Receiver<Result<(aoe_core::acp::client::HttpClient, UpdatePreview), String>>),
     Apply(tokio::sync::watch::Receiver<UpdateObservation>),
     /// An enable/disable; the Ok string says whether the daemon reconciled.
     Toggle(oneshot::Receiver<Result<String, String>>),
@@ -101,22 +101,22 @@ enum Pending {
 #[derive(Clone, Default)]
 struct UpdateObservation {
     accepted: Option<String>,
-    log: Option<std::sync::Arc<crate::daemon::PluginJobLog>>,
+    log: Option<std::sync::Arc<aoe_core::daemon::PluginJobLog>>,
     finished: Option<Result<String, String>>,
 }
 
 /// Submit exactly once, then observe on the client that produced consent.
 async fn observe_update(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     id: &str,
     fingerprint: Option<String>,
     events: &tokio::sync::watch::Sender<UpdateObservation>,
 ) -> Result<String, String> {
-    use crate::acp::client::HttpError;
+    use aoe_core::acp::client::HttpError;
     let accepted = match client
         .update_plugin(
             id,
-            &crate::daemon::ApplyUpdateBody {
+            &aoe_core::daemon::ApplyUpdateBody {
                 expected_fingerprint: fingerprint,
             },
         )
@@ -131,7 +131,7 @@ async fn observe_update(
                     | HttpError::LocalPluginSourceRequired
                     | HttpError::PluginJobActive
                     | HttpError::PluginAlreadyInstalled
-                    | HttpError::Daemon(crate::daemon::DaemonClientError::InvalidPathSegment)
+                    | HttpError::Daemon(aoe_core::daemon::DaemonClientError::InvalidPathSegment)
             ) || matches!(&error, HttpError::Server { status, .. }
                 if status.is_client_error() && *status != reqwest::StatusCode::REQUEST_TIMEOUT);
             return Err(if refused {
@@ -152,11 +152,11 @@ async fn observe_update(
         ))?;
         let log = std::sync::Arc::new(response.log);
         let finished = match response.job.status {
-            crate::daemon::PluginJobStatus::Running => None,
-            crate::daemon::PluginJobStatus::Succeeded => Some(Ok(format!(
+            aoe_core::daemon::PluginJobStatus::Running => None,
+            aoe_core::daemon::PluginJobStatus::Succeeded => Some(Ok(format!(
                 "Updated {id}; Daemon job {job} finished. Worker restart requested; readiness is not implied."
             ))),
-            crate::daemon::PluginJobStatus::Failed { error } =>
+            aoe_core::daemon::PluginJobStatus::Failed { error } =>
                 Some(Err(format!("Daemon job {job} failed: {error}"))),
         };
         events.send_modify(|state| {
@@ -176,7 +176,7 @@ async fn observe_update(
 pub struct PluginManagerDialog {
     /// The shared view-model the web dashboard also renders from, built off
     /// the registry so the TUI re-derives no plugin fields.
-    rows: Vec<crate::plugin::PluginView>,
+    rows: Vec<aoe_core::plugin::PluginView>,
     load_errors: Vec<String>,
     selected: usize,
     error: Option<String>,
@@ -203,7 +203,7 @@ pub struct PluginManagerDialog {
     /// The plugin a preview or apply is running for, so `tick` can place it.
     pending_plugin: Option<String>,
     popup: Option<Popup>,
-    update_client: Option<crate::acp::client::HttpClient>,
+    update_client: Option<aoe_core::acp::client::HttpClient>,
     /// Scroll offset into the popup body. A `Cell` so render can clamp it to
     /// the content height only render knows.
     popup_scroll: Cell<u16>,
@@ -308,7 +308,7 @@ fn push_changelog_lines(lines: &mut Vec<Line>, changelog: &UpdateChangelog, them
 /// Where a TUI-run lifecycle operation writes build output, beside the
 /// dashboard's job logs.
 fn tui_job_log(op: &str, id: &str) -> anyhow::Result<PathBuf> {
-    Ok(crate::plugin::plugins_dir()?
+    Ok(aoe_core::plugin::plugins_dir()?
         .join("jobs")
         .join(format!("tui-{op}-{id}.log")))
 }
@@ -473,7 +473,7 @@ impl PluginManagerDialog {
     /// search jump lands on the right plugin. True when a row matched.
     pub fn select_plugin_owning_ident(&mut self, ident: &str) -> bool {
         let Some(rest) =
-            ident.strip_prefix(crate::session::config::settings_schema::PLUGIN_SECTION_PREFIX)
+            ident.strip_prefix(aoe_core::session::config::settings_schema::PLUGIN_SECTION_PREFIX)
         else {
             return false;
         };
@@ -492,7 +492,7 @@ impl PluginManagerDialog {
     fn reload(&mut self) {
         // Only a config-mutating action reloads, so flag the mutation here.
         self.mutated = true;
-        let registry = crate::plugin::reload_registry();
+        let registry = aoe_core::plugin::reload_registry();
         self.rows = registry.all().iter().map(|p| p.view()).collect();
         self.load_errors = registry.load_errors().to_vec();
         if self.selected >= self.rows.len() {
@@ -646,7 +646,7 @@ impl PluginManagerDialog {
             },
             Popup::Reapprove(consent) => match key.code {
                 KeyCode::Char('y') | KeyCode::Enter => {
-                    match crate::plugin::install::approve_installed(
+                    match aoe_core::plugin::install::approve_installed(
                         &consent.id,
                         &consent.manifest_hash,
                     ) {
@@ -712,7 +712,8 @@ impl PluginManagerDialog {
             // safe update has nothing to dismiss, so `n` just closes.
             KeyCode::Char('n') => {
                 if review.consent.is_some() {
-                    match crate::plugin::install::dismiss_update(&review.id, &review.fingerprint) {
+                    match aoe_core::plugin::install::dismiss_update(&review.id, &review.fingerprint)
+                    {
                         Ok(()) => {
                             // Flag the config write so an embedding surface
                             // resyncs and cannot clobber the dismissal.
@@ -797,7 +798,7 @@ impl PluginManagerDialog {
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
             let verb = if target { "Enabled" } else { "Disabled" };
-            let message = match crate::plugin::install::set_enabled_live(&id, target).await {
+            let message = match aoe_core::plugin::install::set_enabled_live(&id, target).await {
                 Ok(LiveToggle::Daemon) => {
                     Ok(format!("{verb} {id}; the daemon reconciled its workers."))
                 }
@@ -819,7 +820,7 @@ impl PluginManagerDialog {
         let Some(row) = self.rows.get(self.selected) else {
             return;
         };
-        let registry = crate::plugin::registry();
+        let registry = aoe_core::plugin::registry();
         let Some(plugin) = registry.get(&row.id) else {
             return;
         };
@@ -908,7 +909,7 @@ impl PluginManagerDialog {
             self.info = Some(format!("{} does not need approval.", row.id));
             return;
         }
-        match crate::plugin::install::reapprove_consent(&row.id) {
+        match aoe_core::plugin::install::reapprove_consent(&row.id) {
             Ok(consent) => self.open_popup(Popup::Reapprove(consent)),
             Err(e) => self.error = Some(format!("{e:#}")),
         }
@@ -920,7 +921,7 @@ impl PluginManagerDialog {
         }
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
-            let _ = tx.send(crate::plugin::update_check::outdated().await);
+            let _ = tx.send(aoe_core::plugin::update_check::outdated().await);
         });
         self.pending = Some(Pending::Updates(rx));
         self.loading = Some("Checking for updates…");
@@ -938,7 +939,7 @@ impl PluginManagerDialog {
                 let endpoint = crate::cli::daemon_start::require_local_read_daemon()
                     .await
                     .map_err(|e| format!("Update refused: {e}"))?;
-                let client = crate::acp::client::HttpClient::new(endpoint)
+                let client = aoe_core::acp::client::HttpClient::new(endpoint)
                     .map_err(|e| format!("Update refused: {e}"))?;
                 let preview = client
                     .preview_plugin_update(&preview_id)
@@ -1007,7 +1008,7 @@ impl PluginManagerDialog {
         };
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
-            let result = crate::plugin::discover::discover(query.as_deref())
+            let result = aoe_core::plugin::discover::discover(query.as_deref())
                 .await
                 .map_err(|e| format!("{e:#}"));
             let _ = tx.send(result);
@@ -1033,7 +1034,7 @@ impl PluginManagerDialog {
         let (tx, rx) = oneshot::channel();
         tokio::spawn(async move {
             let _ = tx.send(
-                crate::plugin::install::preview_install(&source, false)
+                aoe_core::plugin::install::preview_install(&source, false)
                     .await
                     .map_err(|e| format!("{e:#}")),
             );
@@ -1062,9 +1063,9 @@ impl PluginManagerDialog {
         let task_log = log_path.clone();
         tokio::spawn(async move {
             let result = async {
-                let log = crate::plugin::install::OperationLog::file(&task_log)
+                let log = aoe_core::plugin::install::OperationLog::file(&task_log)
                     .map_err(|e| format!("{e:#}"))?;
-                crate::plugin::install::apply_install(&source, &fingerprint, false, log)
+                aoe_core::plugin::install::apply_install(&source, &fingerprint, false, log)
                     .await
                     .map(|report| format!("Installed {} {}.", report.id, report.version))
                     .map_err(|e| format!("{e:#}"))
@@ -1094,7 +1095,7 @@ impl PluginManagerDialog {
         tokio::spawn(async move {
             let blocking_id = task_id.clone();
             let result = tokio::task::spawn_blocking(move || {
-                crate::plugin::install::uninstall(&blocking_id).map_err(|e| format!("{e:#}"))
+                aoe_core::plugin::install::uninstall(&blocking_id).map_err(|e| format!("{e:#}"))
             })
             .await
             .unwrap_or_else(|e| Err(e.to_string()))
@@ -1371,7 +1372,7 @@ impl PluginManagerDialog {
     }
 
     /// The selected plugin row, for an embedding surface to read.
-    pub fn selected(&self) -> Option<&crate::plugin::PluginView> {
+    pub fn selected(&self) -> Option<&aoe_core::plugin::PluginView> {
         self.rows.get(self.selected)
     }
 
@@ -1516,7 +1517,7 @@ impl PluginManagerDialog {
                 Style::default().fg(theme.waiting),
             )));
             for agent in &consent.agent_integrations {
-                for line in crate::plugin::agent_integration::consent_lines(&consent.id, agent) {
+                for line in aoe_core::plugin::agent_integration::consent_lines(&consent.id, agent) {
                     lines.push(Line::from(Span::styled(
                         format!("  {line}"),
                         Style::default().fg(theme.dimmed),
@@ -1631,7 +1632,7 @@ impl PluginManagerDialog {
                 Style::default().fg(theme.waiting),
             )));
             for agent in &consent.agent_integrations {
-                for line in crate::plugin::agent_integration::consent_lines(&consent.id, agent) {
+                for line in aoe_core::plugin::agent_integration::consent_lines(&consent.id, agent) {
                     lines.push(Line::from(Span::styled(
                         format!("  {line}"),
                         Style::default().fg(theme.dimmed),
@@ -1716,7 +1717,7 @@ impl PluginManagerDialog {
                 Style::default().fg(theme.waiting),
             )));
             for agent in &consent.agent_integrations {
-                for line in crate::plugin::agent_integration::consent_lines(&consent.id, agent) {
+                for line in aoe_core::plugin::agent_integration::consent_lines(&consent.id, agent) {
                     lines.push(Line::from(Span::styled(
                         format!("  {line}"),
                         Style::default().fg(theme.dimmed),
@@ -2331,7 +2332,7 @@ mod popup_scroll_tests {
     }
 
     fn draw_scrolled_to_end(body: Vec<Line>, footer: Line) -> Buffer {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let dialog = PluginManagerDialog::new();
         dialog.popup_scroll.set(u16::MAX);
         draw(72, 10, |f, theme| {
@@ -2394,7 +2395,7 @@ mod mouse_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn both_update_reviews_render_source_notice() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for expands_access in [false, true] {
             let mut dialog = PluginManagerDialog::new();
             let changelog = UpdateChangelog::unavailable("No changelog");
@@ -2412,7 +2413,7 @@ mod mouse_tests {
                         ui: vec![],
                         build_steps: vec![],
                         agent_integrations: vec![],
-                        sandbox_report_dir: crate::hooks::HOOK_STATUS_BASE_IN_CONTAINER.into(),
+                        sandbox_report_dir: aoe_core::hooks::HOOK_STATUS_BASE_IN_CONTAINER.into(),
                         runtime_change: None,
                         trust_downgrade: false,
                         fingerprint: "reviewed".into(),
@@ -2430,11 +2431,12 @@ mod mouse_tests {
                     notice: notice.clone(),
                 }
             };
-            let client = crate::acp::client::HttpClient::new(crate::daemon::local_unix_endpoint(
-                PathBuf::from("/unused-preview-fixture"),
-                None,
-            ))
-            .unwrap();
+            let client =
+                aoe_core::acp::client::HttpClient::new(aoe_core::daemon::local_unix_endpoint(
+                    PathBuf::from("/unused-preview-fixture"),
+                    None,
+                ))
+                .unwrap();
             let (tx, rx) = oneshot::channel();
             dialog.pending_plugin = Some("acme.notice".into());
             dialog.pending = Some(Pending::Preview(rx));
@@ -2452,7 +2454,7 @@ mod mouse_tests {
     fn install_consent_discloses_plugin_agent_launch_command() {
         let mut dialog = PluginManagerDialog::new();
         dialog.open_popup(Popup::Install(Box::new(
-            crate::plugin::install::InstallConsent {
+            aoe_core::plugin::install::InstallConsent {
                 id: "acme.widget".into(),
                 version: "1.0.0".into(),
                 source: "gh:acme/widget".into(),
@@ -2471,7 +2473,7 @@ mod mouse_tests {
                         ..Default::default()
                     },
                 ],
-                sandbox_report_dir: crate::hooks::HOOK_STATUS_BASE_IN_CONTAINER.into(),
+                sandbox_report_dir: aoe_core::hooks::HOOK_STATUS_BASE_IN_CONTAINER.into(),
                 fingerprint: "fingerprint".into(),
             },
         )));
@@ -2483,23 +2485,25 @@ mod mouse_tests {
     #[serial_test::serial]
     fn reapprove_consent_discloses_agent_launch_commands_without_raw_controls() {
         let mut dialog = PluginManagerDialog::new();
-        dialog.open_popup(Popup::Reapprove(crate::plugin::install::ReapproveConsent {
-            id: "acme.widget".into(),
-            version: "1.0.0".into(),
-            validation: "verified".into(),
-            capabilities: Vec::new(),
-            ui: Vec::new(),
-            agent_integrations: vec![
-                aoe_plugin_api::agent_integration::AgentIntegrationContribution {
-                    tool: "session-helper".into(),
-                    provider_versions: Vec::new(),
-                    command: Some("x\u{1b}[2Jtail".into()),
-                    replies: false,
-                    ..Default::default()
-                },
-            ],
-            manifest_hash: "sha256:hash".into(),
-        }));
+        dialog.open_popup(Popup::Reapprove(
+            aoe_core::plugin::install::ReapproveConsent {
+                id: "acme.widget".into(),
+                version: "1.0.0".into(),
+                validation: "verified".into(),
+                capabilities: Vec::new(),
+                ui: Vec::new(),
+                agent_integrations: vec![
+                    aoe_plugin_api::agent_integration::AgentIntegrationContribution {
+                        tool: "session-helper".into(),
+                        provider_versions: Vec::new(),
+                        command: Some("x\u{1b}[2Jtail".into()),
+                        replies: false,
+                        ..Default::default()
+                    },
+                ],
+                manifest_hash: "sha256:hash".into(),
+            },
+        ));
         let buffer = draw(100, 30, |f, theme| dialog.render(f, f.area(), theme));
         // The command renders with visible escapes and its plain text intact,
         // not with a raw escape sequence the manifest could hide text behind.
@@ -2531,16 +2535,16 @@ mod daemon_update_tests {
     async fn daemon_update_survives_tui_runtime_shutdown_during_build_and_restart() {
         use futures_util::FutureExt;
         use std::os::unix::fs::PermissionsExt;
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let source = tempfile::tempdir().unwrap();
         let effects = tempfile::tempdir_in(std::fs::canonicalize("/tmp").unwrap()).unwrap();
         std::fs::set_permissions(effects.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         let pid_file = effects.path().join("worker-pid");
         let receipt = effects.path().join("worker-receipt");
-        let node = crate::plugin::write_fake_node(effects.path(), "node");
-        let _node = crate::session::test_support::EnvGuard::set(&[("AOE_ACP_NODE", &node)]);
-        let _endpoint = crate::session::test_support::EnvGuard::set(&[(
+        let node = aoe_core::plugin::write_fake_node(effects.path(), "node");
+        let _node = aoe_core::session::test_support::EnvGuard::set(&[("AOE_ACP_NODE", &node)]);
+        let _endpoint = aoe_core::session::test_support::EnvGuard::set(&[(
             "AOE_DAEMON_URL",
             "http://127.0.0.1:1",
         )]);
@@ -2555,7 +2559,7 @@ mod daemon_update_tests {
             )).unwrap();
         };
         write_manifest("1.0.0", "");
-        crate::plugin::install::install(source.path().to_str().unwrap(), true, false)
+        aoe_core::plugin::install::install(source.path().to_str().unwrap(), true, false)
             .await
             .unwrap();
         let state = crate::server::test_support::build_test_app_state_with_policy_configured(
@@ -2565,8 +2569,8 @@ mod daemon_update_tests {
             None,
             |state| {
                 state.plugin_host = Some(
-                    crate::plugin::host::PluginHost::new(
-                        &crate::session::get_app_dir().unwrap(),
+                    aoe_core::plugin::host::PluginHost::new(
+                        &aoe_core::session::get_app_dir().unwrap(),
                         "default",
                         None,
                         state.runtime.work.clone(),
@@ -2576,7 +2580,7 @@ mod daemon_update_tests {
             },
         );
         let host = state.plugin_host.as_ref().unwrap();
-        host.reconcile(&crate::plugin::registry()).await;
+        host.reconcile(&aoe_core::plugin::registry()).await;
         let socket = effects.path().join("daemon.sock");
         let submissions = Arc::new(AtomicUsize::new(0));
         let server = crate::server::test_support::serve_local_plugin_fixture(
@@ -2585,9 +2589,10 @@ mod daemon_update_tests {
             submissions.clone(),
         )
         .await;
-        let client =
-            crate::acp::client::HttpClient::new(crate::daemon::local_unix_endpoint(socket, None))
-                .unwrap();
+        let client = aoe_core::acp::client::HttpClient::new(aoe_core::daemon::local_unix_endpoint(
+            socket, None,
+        ))
+        .unwrap();
         let outcome = std::panic::AssertUnwindSafe(async {
             for (index, phase) in ["build", "restart"].into_iter().enumerate() {
                 tokio::time::timeout(Duration::from_secs(10), async {
@@ -2603,7 +2608,7 @@ mod daemon_update_tests {
                 .await
                 .unwrap();
                 let old_pid: u32 = std::fs::read_to_string(&pid_file).unwrap().parse().unwrap();
-                assert!(crate::process::worker::is_process_group_alive(old_pid));
+                assert!(aoe_core::process::worker::is_process_group_alive(old_pid));
                 let ready = effects.path().join(format!("build-{index}-ready"));
                 let release = effects.path().join(format!("build-{index}-release"));
                 let build_command = serde_json::to_string(&[
@@ -2620,9 +2625,11 @@ mod daemon_update_tests {
                     &version,
                     &format!("\n[[runtime.build]]\ncommand = {build_command}\n"),
                 );
-                let installed = crate::plugin::plugins_dir().unwrap().join("acme.tui-job");
+                let installed = aoe_core::plugin::plugins_dir()
+                    .unwrap()
+                    .join("acme.tui-job");
                 let mut restart_gate =
-                    crate::plugin::fetch::test_gate::install(&installed, "restart");
+                    aoe_core::plugin::fetch::test_gate::install(&installed, "restart");
                 let (accepted_tx, accepted_rx) = oneshot::channel();
                 let (shutdown_tx, shutdown_rx) = oneshot::channel();
                 let (stopped_tx, stopped_rx) = oneshot::channel();
@@ -2701,7 +2708,7 @@ mod daemon_update_tests {
                 }
                 assert!(matches!(
                     client.plugin_job(&job).await.unwrap().job.status,
-                    crate::daemon::PluginJobStatus::Running
+                    aoe_core::daemon::PluginJobStatus::Running
                 ));
                 shutdown_tx.send(()).unwrap();
                 tokio::time::timeout(Duration::from_secs(5), stopped_rx)
@@ -2712,7 +2719,7 @@ mod daemon_update_tests {
                 assert_eq!(submissions.load(Ordering::SeqCst), index + 1);
                 assert!(matches!(
                     client.plugin_job(&job).await.unwrap().job.status,
-                    crate::daemon::PluginJobStatus::Running
+                    aoe_core::daemon::PluginJobStatus::Running
                 ));
                 if phase == "build" {
                     std::fs::write(&release, b"release").unwrap();
@@ -2727,20 +2734,22 @@ mod daemon_update_tests {
                     loop {
                         let response = client.plugin_job(&job).await.unwrap();
                         match response.job.status {
-                            crate::daemon::PluginJobStatus::Running => {
+                            aoe_core::daemon::PluginJobStatus::Running => {
                                 tokio::task::yield_now().await
                             }
-                            crate::daemon::PluginJobStatus::Succeeded => {
+                            aoe_core::daemon::PluginJobStatus::Succeeded => {
                                 assert!(response.log.tail.contains("building"));
                                 break;
                             }
-                            crate::daemon::PluginJobStatus::Failed { error } => panic!("{error}"),
+                            aoe_core::daemon::PluginJobStatus::Failed { error } => {
+                                panic!("{error}")
+                            }
                         }
                     }
                 })
                 .await
                 .unwrap();
-                assert!(!crate::process::worker::is_process_group_alive(old_pid));
+                assert!(!aoe_core::process::worker::is_process_group_alive(old_pid));
                 tokio::time::timeout(Duration::from_secs(10), async {
                     loop {
                         host.notify_worker("acme.tui-job", "fixture.ping", serde_json::json!({}))
@@ -2757,9 +2766,9 @@ mod daemon_update_tests {
                 .unwrap();
                 let new_pid: u32 = std::fs::read_to_string(&pid_file).unwrap().parse().unwrap();
                 assert_ne!(new_pid, old_pid);
-                assert!(crate::process::worker::is_process_group_alive(new_pid));
+                assert!(aoe_core::process::worker::is_process_group_alive(new_pid));
                 assert_eq!(
-                    crate::plugin::lockfile::Lockfile::load()
+                    aoe_core::plugin::lockfile::Lockfile::load()
                         .unwrap()
                         .get("acme.tui-job")
                         .unwrap()

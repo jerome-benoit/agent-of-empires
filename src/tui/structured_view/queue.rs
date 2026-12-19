@@ -1,7 +1,7 @@
 //! TUI mirror of the daemon-owned prompt queue. Snapshots refresh at turn
 //! boundaries and on reconnect; optimistic edits reconcile on the next refresh.
 
-use crate::daemon::QueuedPromptView;
+use aoe_core::daemon::QueuedPromptView;
 
 /// Local mirror of the daemon-owned prompt queue, ordered by ascending `seq`.
 #[derive(Debug, Default)]
@@ -76,7 +76,7 @@ impl QueueMirror {
 #[cfg(test)]
 fn test_row(id: String, seq: u64, text: String) -> QueuedPromptView {
     QueuedPromptView {
-        entry: crate::daemon::QueuedPromptEntry {
+        entry: aoe_core::daemon::QueuedPromptEntry {
             id,
             seq,
             text,
@@ -85,7 +85,7 @@ fn test_row(id: String, seq: u64, text: String) -> QueuedPromptView {
             origin_device: None,
             origin_plugin: None,
             origin_session: None,
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         },
         held: false,
     }

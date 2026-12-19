@@ -8,9 +8,9 @@ use super::*;
 pub(crate) fn settleable_approvals(
     state: &AppState,
     id: &str,
-    worker: crate::daemon::AcpWorkerState,
-) -> Vec<crate::acp::approvals::Approval> {
-    if worker != crate::daemon::AcpWorkerState::Running {
+    worker: aoe_core::daemon::AcpWorkerState,
+) -> Vec<aoe_core::acp::approvals::Approval> {
+    if worker != aoe_core::daemon::AcpWorkerState::Running {
         return Vec::new();
     }
     state.acp_event_store.pending_approval_requests(id)
@@ -18,7 +18,7 @@ pub(crate) fn settleable_approvals(
 
 #[derive(serde::Serialize)]
 pub struct RecentProjectsResponse {
-    pub projects: Vec<crate::session::RecentProjectEntry>,
+    pub projects: Vec<aoe_core::session::RecentProjectEntry>,
 }
 
 /// Persisted recent projects for the new-session wizard, newest first.
@@ -26,7 +26,7 @@ pub struct RecentProjectsResponse {
 /// stored file (capped at write time) is left untouched, so a GET stays
 /// side-effect free.
 pub async fn get_recent_projects() -> Json<RecentProjectsResponse> {
-    let projects = crate::session::load_recent_projects()
+    let projects = aoe_core::session::load_recent_projects()
         .unwrap_or_else(|e| {
             tracing::warn!(target: "http.api.sessions", "failed to load recent projects: {e}");
             Vec::new()
@@ -43,22 +43,24 @@ pub(crate) async fn project_sessions(
     worker_states: &std::collections::HashMap<
         String,
         (
-            crate::daemon::AcpWorkerState,
-            Option<crate::daemon::AcpWorkerStart>,
+            aoe_core::daemon::AcpWorkerState,
+            Option<aoe_core::daemon::AcpWorkerStart>,
         ),
     >,
 ) -> Vec<SessionResponse> {
     let instances = state.instances.read().await;
-    let probes = crate::json_probe::Memo::default();
+    let probes = aoe_core::json_probe::Memo::default();
     // Every positional overlay shares this filtered view.
     let scoped_instances: Vec<&Instance> = instances
         .iter()
         // CityHall cannot expose terminal sessions.
         .filter(|inst| !state.cityhall_mode || inst.is_structured())
         .collect();
-    let mut resume_configs: std::collections::HashMap<String, crate::session::ResumeProfileConfig> =
-        std::collections::HashMap::new();
-    let acp_registry = crate::acp::AgentRegistry::with_defaults();
+    let mut resume_configs: std::collections::HashMap<
+        String,
+        aoe_core::session::ResumeProfileConfig,
+    > = std::collections::HashMap::new();
+    let acp_registry = aoe_core::acp::AgentRegistry::with_defaults();
     let mut sessions: Vec<SessionResponse> = scoped_instances
         .iter()
         .copied()
@@ -92,7 +94,7 @@ pub(crate) async fn project_sessions(
             let (acp_worker_state, acp_worker_start) = worker_states
                 .get(&inst.id)
                 .cloned()
-                .unwrap_or((crate::daemon::AcpWorkerState::Absent, None));
+                .unwrap_or((aoe_core::daemon::AcpWorkerState::Absent, None));
             let mut session = session_response_from_instance_with_plan(
                 &acp_registry,
                 inst,
@@ -111,14 +113,14 @@ pub(crate) async fn project_sessions(
                     resume_configs
                         .entry(inst.source_profile.clone())
                         .or_insert_with(|| {
-                            crate::session::resume_profile_config(&inst.source_profile)
+                            aoe_core::session::resume_profile_config(&inst.source_profile)
                         })
                 }));
             }
             if structured_live {
                 // Children work only under a running worker; stopped sessions
                 // skip the scan.
-                if acp_worker_state == crate::daemon::AcpWorkerState::Running {
+                if acp_worker_state == aoe_core::daemon::AcpWorkerState::Running {
                     let mut active = state.acp_event_store.active_subagents(&inst.id);
                     session.subagents_total = active.len();
                     session.subagents = active
@@ -138,7 +140,7 @@ pub(crate) async fn project_sessions(
                     .into_iter()
                     .map(|approval| PendingApproval {
                         nonce: approval.nonce.0,
-                        target: crate::acp::approvals::summarize_target(
+                        target: aoe_core::acp::approvals::summarize_target(
                             &approval.tool_call.kind,
                             &approval.tool_call.args_preview,
                         ),
@@ -204,7 +206,9 @@ pub(crate) async fn project_sessions(
             if !resp.acp_capable {
                 resp.acp_capable = custom_agent_acp_capable(&acp_registry, cfg, agent_key);
                 resp.acp_can_fork = inst.is_structured()
-                    && crate::session::fork::custom_structured_fork_capable(agent_key, None, cfg);
+                    && aoe_core::session::fork::custom_structured_fork_capable(
+                        agent_key, None, cfg,
+                    );
             }
             resp.keeps_context =
                 inst.acp_transcript_cli_resumable_with(&inst.effective_acp_agent_with(|| cfg), cfg);
@@ -212,7 +216,7 @@ pub(crate) async fn project_sessions(
         // The solo commands of the agent that classifies this session's prompts, resolved as the
         // queue and publication resolve it, so a custom agent's declared reset is advertised.
         if inst.is_structured() {
-            use crate::acp::supervisor::SessionAgent;
+            use aoe_core::acp::supervisor::SessionAgent;
             let agent = match worker_agent_keys.get(&inst.id) {
                 Some(key) => SessionAgent::Worker(key.clone()),
                 None => SessionAgent::Next {
@@ -222,7 +226,7 @@ pub(crate) async fn project_sessions(
             };
             let undeclared = match &agent {
                 SessionAgent::Worker(key) if acp_registry.builtin_row(key).is_some() => {
-                    crate::acp::agent_profiles::resolve_undeclared(key)
+                    aoe_core::acp::agent_profiles::resolve_undeclared(key)
                 }
                 _ => None,
             };
@@ -234,8 +238,8 @@ pub(crate) async fn project_sessions(
                     let key = agent
                         .classify_with(&acp_registry, session_cfg, default_agent)
                         .agent;
-                    crate::acp::agent_profiles::client_profile(
-                        crate::plugin::registry(),
+                    aoe_core::acp::agent_profiles::client_profile(
+                        aoe_core::plugin::registry(),
                         &acp_registry,
                         &key,
                         session_cfg,
@@ -246,12 +250,12 @@ pub(crate) async fn project_sessions(
             let profile = match pinned_executions.get(&inst.id) {
                 Some(pin) => {
                     let mut pinned = (*profile).clone();
-                    pinned.execution = if crate::acp::agent_profiles::is_builtin(&pin.agent) {
+                    pinned.execution = if aoe_core::acp::agent_profiles::is_builtin(&pin.agent) {
                         pin.execution.clone()
                     } else {
                         let (session_cfg, _) = session_cfg_cache
                             .profile_config(&inst.source_profile, &inst.project_path);
-                        crate::acp::agent_profiles::live_execution(
+                        aoe_core::acp::agent_profiles::live_execution(
                             pin.execution.clone(),
                             session_cfg,
                             &pin.agent,
@@ -262,19 +266,19 @@ pub(crate) async fn project_sessions(
                 None => profile,
             };
             resp.agent_profile =
-                crate::acp::agent_profiles::to_wire(&profile, profile.probe_fullscreen(&probes));
-        } else if crate::acp::agent_profiles::resolve_undeclared(agent_key).is_none() {
+                aoe_core::acp::agent_profiles::to_wire(&profile, profile.probe_fullscreen(&probes));
+        } else if aoe_core::acp::agent_profiles::resolve_undeclared(agent_key).is_none() {
             // A terminal row's tool a plugin declares: a custom agent of that name shadows it.
             let (session_cfg, _) =
                 session_cfg_cache.profile_config(&inst.source_profile, &inst.project_path);
-            let profile = crate::acp::agent_profiles::client_profile(
-                crate::plugin::registry(),
+            let profile = aoe_core::acp::agent_profiles::client_profile(
+                aoe_core::plugin::registry(),
                 &acp_registry,
                 agent_key,
                 session_cfg,
             );
             resp.agent_profile =
-                crate::acp::agent_profiles::to_wire(&profile, profile.probe_fullscreen(&probes));
+                aoe_core::acp::agent_profiles::to_wire(&profile, profile.probe_fullscreen(&probes));
         }
         // Only a terminal session that could switch needs the setting resolved.
         if resp.acp_capable && !inst.is_structured() {
@@ -304,7 +308,7 @@ pub(crate) async fn project_sessions(
         let mut fresh: HashMap<String, CleanupDefaults> = HashMap::new();
         for session in &sessions {
             fresh.entry(session.profile.clone()).or_insert_with(|| {
-                let cfg = crate::session::config::profile_config::resolve_config_or_warn(
+                let cfg = aoe_core::session::config::profile_config::resolve_config_or_warn(
                     &session.profile,
                 );
                 CleanupDefaults {
@@ -332,7 +336,7 @@ pub(crate) async fn project_sessions(
                 continue;
             }
             let tied = *tie_cache.entry(session.profile.clone()).or_insert_with(|| {
-                crate::session::config::profile_config::resolve_config_or_warn(&session.profile)
+                aoe_core::session::config::profile_config::resolve_config_or_warn(&session.profile)
                     .session
                     .tie_workdir_to_name
             });
@@ -343,7 +347,7 @@ pub(crate) async fn project_sessions(
     // Inputs for the rate-limit park overlay, snapshotted so the blocking
     // batch can run once the registry read lock is released. A live worker is
     // never parked, so only workerless sessions pay for the probe.
-    let park_probes: Vec<(usize, String, String, Option<crate::session::Instance>)> = sessions
+    let park_probes: Vec<(usize, String, String, Option<aoe_core::session::Instance>)> = sessions
         .iter()
         .zip(scoped_instances.iter().copied())
         .enumerate()
@@ -353,7 +357,7 @@ pub(crate) async fn project_sessions(
                 i,
                 inst.id.clone(),
                 inst.source_profile.clone(),
-                (resp.acp_worker_state != crate::daemon::AcpWorkerState::Running)
+                (resp.acp_worker_state != aoe_core::daemon::AcpWorkerState::Running)
                     .then(|| inst.clone()),
             )
         })
@@ -363,7 +367,7 @@ pub(crate) async fn project_sessions(
     // in-flight set, `Pending` from the shared eligibility predicate, so the
     // indicator cannot drift from the runtime gate.
     {
-        use crate::session::smart_rename::{
+        use aoe_core::session::smart_rename::{
             check_eligible_with_declarations, resolve_smart_rename_config, SmartRenameState,
         };
         use std::collections::HashSet;
@@ -378,7 +382,7 @@ pub(crate) async fn project_sessions(
             .map(|g| g.clone())
             .unwrap_or_default();
         for (resp, inst) in sessions.iter_mut().zip(scoped_instances.iter().copied()) {
-            resp.default_name = crate::session::civilizations::is_default_civ_name(&inst.title);
+            resp.default_name = aoe_core::session::civilizations::is_default_civ_name(&inst.title);
             if inflight.contains(&inst.id) {
                 resp.smart_rename = SmartRenameState::Running;
                 continue;
@@ -465,7 +469,7 @@ pub(crate) async fn project_sessions(
                         .entry(profile.clone())
                         .or_insert_with(|| {
                             let config =
-                                crate::session::config::profile_config::resolve_config_or_warn(
+                                aoe_core::session::config::profile_config::resolve_config_or_warn(
                                     &profile,
                                 );
                             (
@@ -490,7 +494,7 @@ pub(crate) async fn project_sessions(
                             });
                     let park = park.map(|park| {
                         park.info
-                            .unwrap_or_else(crate::acp::state::RateLimitInfo::undated)
+                            .unwrap_or_else(aoe_core::acp::state::RateLimitInfo::undated)
                     });
                     (i, auto_resume, park, failover_to)
                 })
@@ -508,16 +512,16 @@ pub(crate) async fn project_sessions(
     // After the park overlay, which is one of its inputs, and unlocked, because the fold
     // takes the registry lock itself.
     for (i, id, first, idle_dormant) in queue_probes {
-        use crate::daemon::AcpWorkerState::{Resuming, Running};
-        let worker = crate::acp::dispatch::WorkerLiveness {
+        use aoe_core::daemon::AcpWorkerState::{Resuming, Running};
+        let worker = aoe_core::acp::dispatch::WorkerLiveness {
             running: matches!(sessions[i].acp_worker_state, Resuming | Running),
             idle_dormant,
             rate_limit_parked: sessions[i].rate_limit.is_some(),
         };
         let control = state.session_service.fold_control_state(&id).await;
         // The structured row's profile carries the aliases its prompts execute with.
-        let solo = crate::acp::agent_profiles::wire_is_solo(&sessions[i].agent_profile, &first);
-        sessions[i].queue_reason = crate::acp::dispatch::queue_hold(&control, worker, solo);
+        let solo = aoe_core::acp::agent_profiles::wire_is_solo(&sessions[i].agent_profile, &first);
+        sessions[i].queue_reason = aoe_core::acp::dispatch::queue_hold(&control, worker, solo);
     }
 
     // Resolve remote owners with a permanent cache on AppState
@@ -555,7 +559,7 @@ pub(crate) async fn project_sessions(
         let mut cache = state.remote_owner_cache.write().await;
         for path in &uncached {
             if !cache.contains_key(path.as_str()) {
-                let resolved = crate::git::get_remote_owner_with_key(std::path::Path::new(path));
+                let resolved = aoe_core::git::get_remote_owner_with_key(std::path::Path::new(path));
                 cache.insert(path.clone(), resolved);
             }
         }
@@ -578,7 +582,7 @@ pub(crate) async fn project_sessions(
 
 #[derive(Default)]
 pub(crate) struct SessionFilter {
-    pub scope: Option<crate::session::SessionScope>,
+    pub scope: Option<aoe_core::session::SessionScope>,
     pub group: Option<String>,
     pub children_of: Option<String>,
     /// `(profile, id)` pairs a row must match, so a session that moved profile since they were
@@ -588,7 +592,7 @@ pub(crate) struct SessionFilter {
 
 impl SessionFilter {
     fn matches(&self, row: &SessionResponse) -> bool {
-        crate::session::SessionScope::matches(
+        aoe_core::session::SessionScope::matches(
             self.scope,
             row.archived_at.is_some(),
             row.trashed_at.is_some(),
@@ -655,7 +659,7 @@ impl serde::Serialize for ScopedRow<'_> {
 }
 
 /// Each profile's Group paths in `groups.json` order, the Custom order of its Group headers.
-struct GroupOrder<'a>(&'a [crate::daemon::ProfileSnapshot]);
+struct GroupOrder<'a>(&'a [aoe_core::daemon::ProfileSnapshot]);
 
 impl serde::Serialize for GroupOrder<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -675,14 +679,14 @@ impl serde::Serialize for GroupOrder<'_> {
 /// Each profile's hidden Groups with no hidden Group above them, empty ones included, so a Client
 /// can offer to unhide a Group that has no row left.
 fn hidden_groups(
-    profiles: &[crate::daemon::ProfileSnapshot],
+    profiles: &[aoe_core::daemon::ProfileSnapshot],
 ) -> std::collections::BTreeMap<&str, Vec<&str>> {
     profiles
         .iter()
         .map(|profile| {
             let paths = profile.groups.iter().map(|group| group.path.as_str());
             let topmost =
-                |path: &&str| crate::session::hiding_group(path, &profile.groups) == Some(*path);
+                |path: &&str| aoe_core::session::hiding_group(path, &profile.groups) == Some(*path);
             (
                 profile.name.as_str(),
                 paths.filter(topmost).collect::<Vec<_>>(),
@@ -718,7 +722,7 @@ impl serde::Serialize for SessionsView {
             sessions: ScopedSessions<'a>,
             workspace_ordering: &'a [String],
             repository_order: &'a [String],
-            sidebar_view: &'a crate::session::config::SidebarView,
+            sidebar_view: &'a aoe_core::session::config::SidebarView,
             group_order: GroupOrder<'a>,
             hidden_groups: std::collections::BTreeMap<&'a str, Vec<&'a str>>,
             trashed_count: usize,
@@ -752,7 +756,7 @@ impl serde::Serialize for SessionsView {
             } else {
                 rows.iter().filter(|row| row.trashed_at.is_some()).count()
             },
-            incomplete: contents.health != crate::daemon::RuntimeHealth::Healthy,
+            incomplete: contents.health != aoe_core::daemon::RuntimeHealth::Healthy,
         }
         .serialize(serializer)
     }
@@ -760,11 +764,11 @@ impl serde::Serialize for SessionsView {
 
 impl schemars::JsonSchema for SessionsView {
     fn schema_name() -> std::borrow::Cow<'static, str> {
-        <crate::daemon::SessionsEnvelope as schemars::JsonSchema>::schema_name()
+        <aoe_core::daemon::SessionsEnvelope as schemars::JsonSchema>::schema_name()
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        <crate::daemon::SessionsEnvelope as schemars::JsonSchema>::json_schema(generator)
+        <aoe_core::daemon::SessionsEnvelope as schemars::JsonSchema>::json_schema(generator)
     }
 }
 
@@ -844,7 +848,7 @@ pub(crate) fn compute_merged_ordering(
         sessions.iter().map(|session| {
             (
                 workspace_id_for_session(session),
-                crate::time::Timestamp::parse_rfc3339(&session.created_at).ok(),
+                aoe_core::time::Timestamp::parse_rfc3339(&session.created_at).ok(),
             )
         }),
         current_order,
@@ -854,11 +858,11 @@ pub(crate) fn compute_merged_ordering(
 /// Unknown workspaces precede the manual order, newest session first; ties keep the later
 /// newest row first. `rows` yields each session's workspace and creation time.
 pub(crate) fn merge_workspace_ordering(
-    rows: impl IntoIterator<Item = (String, Option<crate::time::Timestamp>)>,
+    rows: impl IntoIterator<Item = (String, Option<aoe_core::time::Timestamp>)>,
     current_order: &[String],
 ) -> Vec<String> {
     let known: std::collections::HashSet<&str> = current_order.iter().map(String::as_str).collect();
-    let mut new_ids: std::collections::HashMap<String, (Option<crate::time::Timestamp>, usize)> =
+    let mut new_ids: std::collections::HashMap<String, (Option<aoe_core::time::Timestamp>, usize)> =
         std::collections::HashMap::new();
     for (at, (id, created)) in rows.into_iter().enumerate() {
         if known.contains(id.as_str()) {
@@ -970,7 +974,7 @@ struct WorkspaceOrderingResponse<'a> {
 pub async fn update_workspace_ordering(
     State(state): State<Arc<AppState>>,
     body: Result<
-        Json<crate::daemon::WorkspaceOrderingPatch>,
+        Json<aoe_core::daemon::WorkspaceOrderingPatch>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> impl IntoResponse {
@@ -1016,12 +1020,12 @@ pub async fn update_workspace_ordering(
 /// release its guards before the canonical metadata catches up with the disk.
 async fn commit_workspace_ordering(
     state: Arc<AppState>,
-    body: crate::daemon::WorkspaceOrderingPatch,
+    body: aoe_core::daemon::WorkspaceOrderingPatch,
     namespace: tokio::sync::OwnedRwLockReadGuard<()>,
     lane: Option<tokio::sync::OwnedMutexGuard<()>>,
     publication: tokio::sync::OwnedRwLockWriteGuard<()>,
 ) -> axum::response::Response {
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     {
@@ -1052,7 +1056,7 @@ async fn commit_workspace_ordering(
         }
     }
     let result = tokio::task::spawn_blocking(move || {
-        crate::session::update_workspace_ordering(move |ordering| {
+        aoe_core::session::update_workspace_ordering(move |ordering| {
             if let Some(order) = body.order {
                 ordering.order = order;
             }
@@ -1069,8 +1073,8 @@ async fn commit_workspace_ordering(
         Ok(committed) => committed,
         Err(error) => {
             tracing::error!(target: "http.api.sessions", %error, "workspace ordering commit failed");
-            *state.canonical_health.write().await = crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::Metadata,
+            *state.canonical_health.write().await = aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::Metadata,
                 profiles: Vec::new(),
             };
             state.runtime.request_publish();
@@ -1110,7 +1114,7 @@ async fn commit_workspace_ordering(
 /// write publishes.
 pub async fn update_sidebar_view(
     State(state): State<Arc<AppState>>,
-    body: Result<Json<crate::daemon::SidebarViewPatch>, axum::extract::rejection::JsonRejection>,
+    body: Result<Json<aoe_core::daemon::SidebarViewPatch>, axum::extract::rejection::JsonRejection>,
 ) -> impl IntoResponse {
     if state.read_only {
         return crate::server::api::read_only_response();
@@ -1145,11 +1149,11 @@ pub async fn update_sidebar_view(
 /// Owns an admitted sidebar view write through reconciliation, like the ordering commit.
 async fn commit_sidebar_view(
     state: Arc<AppState>,
-    patch: crate::daemon::SidebarViewPatch,
+    patch: aoe_core::daemon::SidebarViewPatch,
     namespace: tokio::sync::OwnedRwLockReadGuard<()>,
     lane: tokio::sync::OwnedMutexGuard<()>,
 ) -> axum::response::Response {
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     // Sort writes hold the lane, so the stored sort cannot change before this one commits.
@@ -1166,14 +1170,14 @@ async fn commit_sidebar_view(
     let marker = match patch.web_plugin_sort.clone() {
         Some(marker) => Some(marker),
         None if patch.sort.is_some()
-            && patch.client == Some(crate::session::config::ClientKind::Web) =>
+            && patch.client == Some(aoe_core::session::config::ClientKind::Web) =>
         {
             Some(None)
         }
         None => None,
     };
     let result = tokio::task::spawn_blocking(move || {
-        crate::session::update_app_state(|app| {
+        aoe_core::session::update_app_state(|app| {
             let before = app.sidebar_view();
             if let Some(group_by) = patch.group_by {
                 app.group_by = Some(group_by);
@@ -1195,8 +1199,8 @@ async fn commit_sidebar_view(
         Ok(view) => view,
         Err(error) => {
             tracing::error!(target: "http.api.sessions", %error, "sidebar view commit failed");
-            *state.canonical_health.write().await = crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::Metadata,
+            *state.canonical_health.write().await = aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::Metadata,
                 profiles: Vec::new(),
             };
             state.runtime.request_publish();
@@ -1220,7 +1224,7 @@ async fn commit_sidebar_view(
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = marker;
     }
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     state.canonical_metadata.write().await.sidebar_view = view;
@@ -1241,15 +1245,15 @@ async fn commit_sidebar_view(
 #[cfg(test)]
 mod sidebar_view_tests {
     use super::*;
-    use crate::daemon::SidebarViewPatch;
-    use crate::session::config::{GroupByMode, SidebarView, SortOrder};
+    use aoe_core::daemon::SidebarViewPatch;
+    use aoe_core::session::config::{GroupByMode, SidebarView, SortOrder};
 
     #[tokio::test]
     #[serial_test::serial]
     async fn a_patch_changes_only_its_own_field_and_reaches_the_snapshot() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
-        use crate::session::config::ClientKind::{Tui, Web};
+        use aoe_core::session::config::ClientKind::{Tui, Web};
         let view = |group_by, sort, changed_by, marker: Option<&str>| SidebarView {
             group_by,
             sort,
@@ -1324,14 +1328,14 @@ mod sidebar_view_tests {
                 .into_response();
             assert_eq!(response.status(), status);
             // A reload of state.toml, as the Daemon's reload installs it, keeps the marker.
-            state.canonical_metadata.write().await.sidebar_view = crate::session::Config::load()
+            state.canonical_metadata.write().await.sidebar_view = aoe_core::session::Config::load()
                 .unwrap()
                 .app_state
                 .sidebar_view();
             let snapshot = state.runtime.publish(&state).await.unwrap();
             assert_eq!(snapshot.value.contents.sidebar_view, expected);
             assert_eq!(
-                crate::session::Config::load()
+                aoe_core::session::Config::load()
                     .unwrap()
                     .app_state
                     .sidebar_view(),
@@ -1348,7 +1352,7 @@ mod sidebar_view_tests {
     async fn a_refused_patch_leaves_the_stored_view_unchanged() {
         use crate::server::test_support;
         use tower::ServiceExt;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let read_only = test_support::build_test_app_state_with_policy_configured(
             Vec::new(),
             vec!["localhost".into()],
@@ -1369,8 +1373,8 @@ mod sidebar_view_tests {
             Vec::new(),
             None,
         );
-        *degraded.canonical_health.write().await = crate::daemon::RuntimeHealth::Degraded {
-            code: crate::daemon::ReloadFailureCode::Metadata,
+        *degraded.canonical_health.write().await = aoe_core::daemon::RuntimeHealth::Degraded {
+            code: aoe_core::daemon::ReloadFailureCode::Metadata,
             profiles: Vec::new(),
         };
         let writable = test_support::build_test_app_state_with_policy(
@@ -1408,7 +1412,7 @@ mod sidebar_view_tests {
                 .unwrap();
             assert_eq!(response.status(), status, "{name}");
             assert_eq!(
-                crate::session::Config::load()
+                aoe_core::session::Config::load()
                     .unwrap()
                     .app_state
                     .sidebar_view()
@@ -1427,7 +1431,7 @@ mod context_resume_tests {
     #[test]
     fn context_resume_projects_structured_and_terminal_states() {
         let mut structured = Instance::new("structured", "/tmp/structured");
-        structured.view = crate::session::View::Structured;
+        structured.view = aoe_core::session::View::Structured;
         assert_eq!(
             context_resume_for(&structured),
             ContextResumeAvailability::Unavailable {
@@ -1480,7 +1484,7 @@ mod context_resume_tests {
 #[cfg(test)]
 mod workspace_ordering_tests {
     use super::*;
-    use crate::session::test_support::{isolate_app_dir_at, AppDirGuard};
+    use aoe_core::session::test_support::{isolate_app_dir_at, AppDirGuard};
     use serial_test::serial;
     use tempfile::tempdir;
 
@@ -1542,7 +1546,7 @@ mod workspace_ordering_tests {
             has_cleanable_worktree: false,
             has_worktree: false,
             tie_workdir_to_name: false,
-            smart_rename: crate::session::smart_rename::SmartRenameState::Inactive,
+            smart_rename: aoe_core::session::smart_rename::SmartRenameState::Inactive,
             default_name: false,
             has_terminal: false,
             profile: "default".to_string(),
@@ -1560,9 +1564,9 @@ mod workspace_ordering_tests {
             notify_on_waiting: None,
             notify_on_idle: None,
             notify_on_error: None,
-            view: crate::session::View::Terminal,
+            view: aoe_core::session::View::Terminal,
             pending_approvals: Vec::new(),
-            acp_worker_state: crate::daemon::AcpWorkerState::Absent,
+            acp_worker_state: aoe_core::daemon::AcpWorkerState::Absent,
             acp_worker_start: None,
             context_resume: Some(ContextResumeAvailability::Unavailable {
                 reason: ContextResumeUnavailableReason::NoTarget,
@@ -1663,7 +1667,7 @@ mod workspace_ordering_tests {
         )
         .await;
         assert_eq!(
-            crate::session::load_workspace_ordering()?.order,
+            aoe_core::session::load_workspace_ordering()?.order,
             Vec::<String>::new(),
             "GET must not persist implicit workspaces"
         );
@@ -1700,7 +1704,7 @@ mod workspace_ordering_tests {
             |at: usize| format!("/repo/{}::__session__::{}", rows[at].title, rows[at].id);
         let placed = vec![workspace(1), workspace(0)];
         let state = crate::server::test_support::build_test_app_state(rows.clone());
-        let put = |patch: crate::daemon::WorkspaceOrderingPatch| {
+        let put = |patch: aoe_core::daemon::WorkspaceOrderingPatch| {
             let state = state.clone();
             async move {
                 let response = update_workspace_ordering(State(state), Ok(Json(patch)))
@@ -1713,18 +1717,18 @@ mod workspace_ordering_tests {
                 serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()
             }
         };
-        put(crate::daemon::WorkspaceOrderingPatch {
+        put(aoe_core::daemon::WorkspaceOrderingPatch {
             order: Some(placed.clone()),
             ..Default::default()
         })
         .await;
-        let response = put(crate::daemon::WorkspaceOrderingPatch {
+        let response = put(aoe_core::daemon::WorkspaceOrderingPatch {
             repositories: Some(vec!["/repo/b".into(), "/repo/a".into()]),
             ..Default::default()
         })
         .await;
 
-        assert_eq!(crate::session::load_workspace_ordering()?.order, placed);
+        assert_eq!(aoe_core::session::load_workspace_ordering()?.order, placed);
         assert_eq!(
             response["repositories"],
             serde_json::json!(["/repo/b", "/repo/a"])
@@ -1749,12 +1753,12 @@ mod workspace_ordering_tests {
         }
         assert_eq!(snapshot.contents.placed_workspaces, placed);
 
-        state.canonical_metadata.write().await.profiles = vec![crate::daemon::ProfileSnapshot {
+        state.canonical_metadata.write().await.profiles = vec![aoe_core::daemon::ProfileSnapshot {
             name: "work".into(),
             description: None,
             groups: ["x", "y"]
                 .into_iter()
-                .map(|path| crate::session::Group::new(path, path))
+                .map(|path| aoe_core::session::Group::new(path, path))
                 .collect(),
             projects: Vec::new(),
         }];
@@ -1766,7 +1770,7 @@ mod workspace_ordering_tests {
         };
         // A write built on an order, sort or Group order since replaced is refused; one on
         // the stored values lands, whatever Groups only one side names.
-        use crate::session::config::SortOrder;
+        use aoe_core::session::config::SortOrder;
         let stored_sort = state.canonical_metadata.read().await.sidebar_view.sort;
         let other_sort = if stored_sort == SortOrder::Name {
             SortOrder::Newest
@@ -1789,10 +1793,10 @@ mod workspace_ordering_tests {
                 StatusCode::OK,
             ),
         ] {
-            let patch = crate::daemon::WorkspaceOrderingPatch {
+            let patch = aoe_core::daemon::WorkspaceOrderingPatch {
                 order: Some(Vec::new()),
                 repositories: None,
-                base: Some(crate::daemon::WorkspaceOrderingBase {
+                base: Some(aoe_core::daemon::WorkspaceOrderingBase {
                     order: base,
                     repositories: vec!["/repo/b".into(), "/repo/a".into()],
                 }),
@@ -1804,7 +1808,9 @@ mod workspace_ordering_tests {
                 .into_response();
             assert_eq!(response.status(), expected);
         }
-        assert!(crate::session::load_workspace_ordering()?.order.is_empty());
+        assert!(aoe_core::session::load_workspace_ordering()?
+            .order
+            .is_empty());
         Ok(())
     }
 }

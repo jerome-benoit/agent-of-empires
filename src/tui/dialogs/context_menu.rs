@@ -57,8 +57,8 @@ pub enum ContextMenuAction {
 
 impl ContextMenuAction {
     /// Same vocabulary as `ActionId::feature_use`, so a menu click and its hotkey count alike.
-    pub fn feature_use(self) -> Option<crate::telemetry::feature_use::FeatureUse> {
-        use crate::telemetry::feature_use::FeatureUse as F;
+    pub fn feature_use(self) -> Option<aoe_core::telemetry::feature_use::FeatureUse> {
+        use aoe_core::telemetry::feature_use::FeatureUse as F;
         Some(match self {
             ContextMenuAction::ToggleArchive => F::ArchiveToggle,
             ContextMenuAction::ToggleSnooze => F::SnoozeToggle,
@@ -89,7 +89,7 @@ pub struct SessionMenuTarget {
 /// the session to a different group before the row is picked.
 pub enum HideTarget {
     Session { id: String, hidden: bool },
-    Group(crate::daemon::HideGroupBody),
+    Group(aoe_core::daemon::HideGroupBody),
 }
 
 pub struct ContextMenuDialog {

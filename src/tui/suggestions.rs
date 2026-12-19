@@ -15,15 +15,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 use ratatui::Frame;
 
-use crate::daemon::suggestions::{DismissScope, Item, Prepared, Provider, Snapshot, Started};
+use aoe_core::daemon::suggestions::{DismissScope, Item, Prepared, Provider, Snapshot, Started};
 #[cfg(test)]
-use crate::daemon::suggestions::{Draft, Prefs, PreparedProject};
+use aoe_core::daemon::suggestions::{Draft, Prefs, PreparedProject};
 
-#[cfg(not(test))]
-use crate::acp::client::locate_daemon;
-#[cfg(not(test))]
-use crate::daemon::DaemonClient;
-use crate::session::Status;
 use crate::tui::components::text::{
     fixed_width, rendered_width, truncate_to_width, wrapped_line_count,
 };
@@ -34,6 +29,11 @@ use crate::tui::home::icons::{
 use crate::tui::session_feed::MutationBlock;
 use crate::tui::styles::Theme;
 use crate::tui::worker::Worker;
+#[cfg(not(test))]
+use aoe_core::acp::client::locate_daemon;
+#[cfg(not(test))]
+use aoe_core::daemon::DaemonClient;
+use aoe_core::session::Status;
 
 /// How long an `X` waits for its confirming Enter. Expiring the ask means a
 /// forgotten one cannot be confirmed much later, after the list moved on.
@@ -115,7 +115,7 @@ pub(super) struct Start {
     pub tool: Option<String>,
     pub preset: Preset,
     /// Links the created Session to the suggestion; `None` for "Start another".
-    pub suggestion: Option<crate::session::SuggestionOrigin>,
+    pub suggestion: Option<aoe_core::session::SuggestionOrigin>,
 }
 
 /// What `POST /api/suggestions/start` answered, as the TUI acts on it.
@@ -285,10 +285,10 @@ fn origin_error(origin: &Origin, daemon: &str, published: Option<&str>) -> Optio
 }
 
 /// A refusal as status text; the daemon's `profile_mismatch` reads as [`ORIGIN_CHANGED`].
-fn refusal(e: crate::daemon::DaemonClientError) -> String {
+fn refusal(e: aoe_core::daemon::DaemonClientError) -> String {
     match &e {
-        crate::daemon::DaemonClientError::Status {
-            code: Some(crate::daemon::ApiErrorCode::ProfileMismatch),
+        aoe_core::daemon::DaemonClientError::Status {
+            code: Some(aoe_core::daemon::ApiErrorCode::ProfileMismatch),
             ..
         } => ORIGIN_CHANGED.to_string(),
         _ => e.to_string(),
@@ -643,7 +643,7 @@ fn start_for(snapshot: Option<&Snapshot>, key: &ItemKey, prepared: Prepared) -> 
             sandbox: prepared.sandbox,
             yolo: prepared.yolo,
         },
-        suggestion: Some(crate::session::SuggestionOrigin {
+        suggestion: Some(aoe_core::session::SuggestionOrigin {
             provider_id: key.0.clone(),
             id: key.1.clone(),
             profile: None,
@@ -672,7 +672,7 @@ fn provider_status(provider: &Provider, any_items: bool) -> String {
         let ago = provider.updated_at.map_or_else(String::new, |at| {
             format!(
                 " · updated {}",
-                ago_label(crate::time::Timestamp::now().as_unix_secs() - at)
+                ago_label(aoe_core::time::Timestamp::now().as_unix_secs() - at)
             )
         });
         format!("{name} · couldn't refresh{ago}")
@@ -686,7 +686,7 @@ fn provider_status(provider: &Provider, any_items: bool) -> String {
         let ago = provider.updated_at.map_or_else(String::new, |at| {
             format!(
                 " {}",
-                ago_label(crate::time::Timestamp::now().as_unix_secs() - at)
+                ago_label(aoe_core::time::Timestamp::now().as_unix_secs() - at)
             )
         });
         format!("{name} · updated{ago}")
@@ -1249,7 +1249,7 @@ impl SuggestionsView {
         self.prepare_another = another;
         if another {
             crate::tui::telemetry::report_feature_use(
-                crate::telemetry::feature_use::FeatureUse::SuggestStartAnother,
+                aoe_core::telemetry::feature_use::FeatureUse::SuggestStartAnother,
             );
         }
         store.prepare(key);
@@ -2344,7 +2344,7 @@ impl SuggestionsFeed {
             Some(start) => start.prompt.clone().unwrap_or_else(|| {
                 format!(
                     "Not sent: the expanded prompt exceeds {} bytes.",
-                    crate::session::MAX_INITIAL_PROMPT_BYTES
+                    aoe_core::session::MAX_INITIAL_PROMPT_BYTES
                 )
             }),
         }
@@ -2354,7 +2354,7 @@ impl SuggestionsFeed {
     fn preset_line(&self, item: &Item) -> Option<String> {
         let start = item.start.as_ref()?;
         let agent =
-            crate::acp::agent_registry::display_name_for(&start.agent).unwrap_or(&start.agent);
+            aoe_core::acp::agent_registry::display_name_for(&start.agent).unwrap_or(&start.agent);
         let mut parts = vec![
             plain_line(agent),
             if start.view == "structured" {
@@ -2389,7 +2389,7 @@ impl SuggestionsFeed {
     pub(super) fn source_link(&self, key: &ItemKey) -> Option<(String, Option<String>)> {
         let item = self.item(key)?;
         let provider = self.provider(&key.0)?;
-        let url = crate::util::is_http_url(&item.source_url).then(|| item.source_url.clone());
+        let url = aoe_core::util::is_http_url(&item.source_url).then(|| item.source_url.clone());
         Some((plain(&provider.name), url))
     }
 
@@ -2419,7 +2419,7 @@ impl SuggestionsFeed {
         self.snapshot.as_ref().map(|s| {
             s.providers
                 .iter()
-                .filter(|p| p.id != crate::plugin::suggestions::AGENT_PROVIDER_ID)
+                .filter(|p| p.id != aoe_core::plugin::suggestions::AGENT_PROVIDER_ID)
                 .map(|p| p.enabled)
                 .collect()
         })
@@ -2605,7 +2605,7 @@ impl SuggestionsFeed {
     /// Whether auto start is on for a kind; `None` when the daemon names no such kind
     /// or the kind cannot auto start.
     pub(super) fn auto_start_on(&self, provider_id: &str, criterion: &str) -> Option<bool> {
-        if provider_id == crate::plugin::suggestions::AGENT_PROVIDER_ID {
+        if provider_id == aoe_core::plugin::suggestions::AGENT_PROVIDER_ID {
             return None;
         }
         let provider = self
@@ -3044,7 +3044,7 @@ mod tests {
                 name: "GitHub".into(),
                 error: None,
                 enabled: true,
-                updated_at: Some(crate::time::Timestamp::now().as_unix_secs() - 120),
+                updated_at: Some(aoe_core::time::Timestamp::now().as_unix_secs() - 120),
                 refreshing: false,
                 checks: vec![],
                 sources: vec![],
@@ -3499,14 +3499,16 @@ mod tests {
 
     #[test]
     fn a_refused_profile_reads_as_a_changed_list() {
-        let refused = |code| crate::daemon::DaemonClientError::Status {
+        let refused = |code| aoe_core::daemon::DaemonClientError::Status {
             status: reqwest::StatusCode::CONFLICT,
             code,
             body: "This Daemon serves profile \"a\"".into(),
             truncated: false,
         };
         assert_eq!(
-            refusal(refused(Some(crate::daemon::ApiErrorCode::ProfileMismatch))),
+            refusal(refused(Some(
+                aoe_core::daemon::ApiErrorCode::ProfileMismatch
+            ))),
             ORIGIN_CHANGED
         );
         assert_ne!(refusal(refused(None)), ORIGIN_CHANGED);
@@ -3515,7 +3517,7 @@ mod tests {
     #[test]
     fn the_pane_shows_the_prompt_and_yolo_the_daemon_resolved() {
         let mut resolved = item("a", Some("repo"), false);
-        resolved.start = Some(crate::daemon::suggestions::ItemStart {
+        resolved.start = Some(aoe_core::daemon::suggestions::ItemStart {
             agent: "claude".into(),
             view: "terminal".into(),
             worktree: false,
@@ -3528,7 +3530,7 @@ mod tests {
             resolved
                 .start
                 .clone()
-                .map(|start| crate::daemon::suggestions::ItemStart {
+                .map(|start| aoe_core::daemon::suggestions::ItemStart {
                     yolo: false,
                     prompt: None,
                     ..start

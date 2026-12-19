@@ -18,7 +18,7 @@ impl HomeView {
                 .session_feed
                 .submit(
                     id.to_owned(),
-                    crate::daemon::SessionMutation::Unread(crate::daemon::UpdateUnreadBody {
+                    aoe_core::daemon::SessionMutation::Unread(aoe_core::daemon::UpdateUnreadBody {
                         unread: false,
                     }),
                 )
@@ -30,7 +30,7 @@ impl HomeView {
     /// Queue a read after a foreground dwell, except for a manually marked visit.
     /// Returns whether a request was admitted, not whether the row changed.
     pub fn tick_unread_dwell(&mut self, now: std::time::Instant) -> bool {
-        if !crate::session::unread_enabled() || self.has_dialog() || self.selected_is_trashed() {
+        if !aoe_core::session::unread_enabled() || self.has_dialog() || self.selected_is_trashed() {
             self.unread_dwell = None;
             return false;
         }

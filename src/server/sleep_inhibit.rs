@@ -16,14 +16,15 @@ pub(crate) const SLEEP_INHIBIT_SNAPSHOT_SLOT_PRESENT: u8 = 0b10;
 /// Acquire or release the OS sleep-inhibit assertion.
 pub(super) async fn update_sleep_inhibit(
     state: &Arc<AppState>,
-    slot: &mut Option<Box<dyn crate::process::SleepInhibit>>,
+    slot: &mut Option<Box<dyn aoe_core::process::SleepInhibit>>,
     last_reconcile: &mut Option<std::time::Instant>,
 ) {
     if last_reconcile.is_some_and(|t| t.elapsed() < SLEEP_INHIBIT_INTERVAL) {
         return;
     }
     *last_reconcile = Some(std::time::Instant::now());
-    let Ok(config) = tokio::task::spawn_blocking(crate::session::Config::load_or_warn).await else {
+    let Ok(config) = tokio::task::spawn_blocking(aoe_core::session::Config::load_or_warn).await
+    else {
         return;
     };
     let window = std::time::Duration::from_secs(
@@ -33,7 +34,7 @@ pub(super) async fn update_sleep_inhibit(
         let instances = state.instances.read().await;
         instances.iter().any(|i| i.has_recent_activity(window))
     };
-    reconcile_sleep_inhibit(desired, slot, crate::process::sleep_inhibitor);
+    reconcile_sleep_inhibit(desired, slot, aoe_core::process::sleep_inhibitor);
 
     let mut snapshot = 0u8;
     if config.session.prevent_sleep_when_active {
@@ -50,8 +51,8 @@ pub(super) async fn update_sleep_inhibit(
 /// Level-triggered reconciler for the sleep-inhibit slot.
 pub(super) fn reconcile_sleep_inhibit(
     desired: bool,
-    slot: &mut Option<Box<dyn crate::process::SleepInhibit>>,
-    make: impl FnOnce() -> Box<dyn crate::process::SleepInhibit>,
+    slot: &mut Option<Box<dyn aoe_core::process::SleepInhibit>>,
+    make: impl FnOnce() -> Box<dyn aoe_core::process::SleepInhibit>,
 ) {
     match (desired, slot.as_mut().map(|i| i.is_held_alive())) {
         (true, Some(true)) => {}
@@ -99,7 +100,7 @@ mod tests {
         state: std::sync::Arc<std::sync::Mutex<MockInhibitState>>,
     }
 
-    impl crate::process::SleepInhibit for MockInhibitor {
+    impl aoe_core::process::SleepInhibit for MockInhibitor {
         fn acquire(&mut self) -> anyhow::Result<()> {
             let mut s = self.state.lock().unwrap();
             s.acquires += 1;
@@ -120,12 +121,12 @@ mod tests {
 
     fn mock_factory(
         state: &std::sync::Arc<std::sync::Mutex<MockInhibitState>>,
-    ) -> impl FnOnce() -> Box<dyn crate::process::SleepInhibit> {
+    ) -> impl FnOnce() -> Box<dyn aoe_core::process::SleepInhibit> {
         let state = state.clone();
-        move || Box::new(MockInhibitor { state }) as Box<dyn crate::process::SleepInhibit>
+        move || Box::new(MockInhibitor { state }) as Box<dyn aoe_core::process::SleepInhibit>
     }
 
-    fn never_built() -> Box<dyn crate::process::SleepInhibit> {
+    fn never_built() -> Box<dyn aoe_core::process::SleepInhibit> {
         panic!("reconcile_sleep_inhibit must not build an inhibitor on this transition")
     }
 
@@ -135,8 +136,8 @@ mod tests {
     #[test]
     fn reconcile_sleep_inhibit_holds_one_live_inhibitor_while_desired() {
         let state = std::sync::Arc::new(std::sync::Mutex::new(MockInhibitState::default()));
-        let mut slot: Option<Box<dyn crate::process::SleepInhibit>> = None;
-        let counts = |slot: &Option<Box<dyn crate::process::SleepInhibit>>| {
+        let mut slot: Option<Box<dyn aoe_core::process::SleepInhibit>> = None;
+        let counts = |slot: &Option<Box<dyn aoe_core::process::SleepInhibit>>| {
             let s = state.lock().unwrap();
             (s.acquires, s.releases, slot.is_some())
         };

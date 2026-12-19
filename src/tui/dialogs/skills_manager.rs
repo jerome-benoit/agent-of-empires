@@ -1,6 +1,6 @@
 //! Skills manager: list every discovered skill, view a `SKILL.md`, and run the
 //! managed-skill lifecycle (create, edit, delete, adopt a host skill, share to
-//! every agent). The TUI twin of `aoe skill` over `crate::session::skills_model`.
+//! every agent). The TUI twin of `aoe skill` over `aoe_core::session::skills_model`.
 //!
 //! `home`/`app_dir` resolve once at construction, so the mutating helpers take
 //! no resolution path of their own and a test can hand them a tempdir.
@@ -14,11 +14,11 @@ use ratatui::widgets::*;
 use ratatui_textarea::TextArea;
 
 use super::{centered_rect, DialogResult};
-use crate::session::skills_model::{self, DiscoveredSkill, SkillError, SyncOutcome, SyncStatus};
 use crate::tui::components::hint_buttons::ListMouse;
 use crate::tui::components::text::wrapped_line_count_with;
 use crate::tui::styles::Theme;
 use crate::tui::worker::Worker;
+use aoe_core::session::skills_model::{self, DiscoveredSkill, SkillError, SyncOutcome, SyncStatus};
 
 /// One share request handed to the worker thread.
 struct SyncRequest {
@@ -117,7 +117,7 @@ fn summarize_sync(outcomes: &[SyncOutcome]) -> String {
 impl SkillsManagerDialog {
     pub fn new() -> Self {
         let home = dirs::home_dir().unwrap_or_default();
-        let app_dir = crate::session::get_app_dir().unwrap_or_default();
+        let app_dir = aoe_core::session::get_app_dir().unwrap_or_default();
         let mut dialog = Self {
             rows: Vec::new(),
             selected: 0,

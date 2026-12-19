@@ -13,7 +13,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent,
 use ratatui::layout::Position;
 
 use super::state::{MouseTargets, PickerKind, ViewLayout};
-use crate::acp::protocol::ApprovalDecisionWire;
+use aoe_core::acp::protocol::ApprovalDecisionWire;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {

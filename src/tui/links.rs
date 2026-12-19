@@ -30,7 +30,7 @@ const TRAILING_TRIM: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"', '>', '
 /// Find where `links`, the OSC 8 runs the frame put on this row, and any bare
 /// URLs sit on one rendered row.
 ///
-/// Only a link [`crate::util::is_openable_link`] accepts under `extra_prefixes`
+/// Only a link [`aoe_core::util::is_openable_link`] accepts under `extra_prefixes`
 /// is placed, so the painter, the click hit-test and the OSC 8 re-emitted to the
 /// host terminal all see the same set. A run whose text the row does not show
 /// where the frame put it is not placed. A bare URL wrapped by the pane is cut
@@ -38,7 +38,7 @@ const TRAILING_TRIM: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"', '>', '
 pub(crate) fn link_spans_for_line(
     line: &ratatui::text::Line,
     width: u16,
-    links: &[crate::tmux::osc8::RowLink],
+    links: &[aoe_core::tmux::osc8::RowLink],
     extra_prefixes: &[String],
 ) -> Vec<LinkSpan> {
     if width == 0 {
@@ -47,9 +47,9 @@ pub(crate) fn link_spans_for_line(
     // Cheap reject before building the column map, which allocates a scratch
     // buffer per row. Almost no row holds a link.
     let plain: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
-    let usable: Vec<&crate::tmux::osc8::RowLink> = links
+    let usable: Vec<&aoe_core::tmux::osc8::RowLink> = links
         .iter()
-        .filter(|l| crate::util::is_openable_link(&l.uri, extra_prefixes))
+        .filter(|l| aoe_core::util::is_openable_link(&l.uri, extra_prefixes))
         .collect();
     if usable.is_empty() && !holds_scheme(&plain) {
         return Vec::new();
@@ -204,7 +204,8 @@ fn bare_url_ranges(text: &str) -> Vec<(usize, usize)> {
             .map_or(text.len(), |i| start + i);
         let end = trim_url_end(text, start, end);
         // A scheme with nothing after it is not a link.
-        if crate::util::is_http_url(&text[start..end]) && text[start..end].len() > "https://".len()
+        if aoe_core::util::is_http_url(&text[start..end])
+            && text[start..end].len() > "https://".len()
         {
             out.push((start, end));
         }
@@ -238,8 +239,8 @@ mod tests {
     use super::*;
     use ratatui::text::Line;
 
-    fn link(start: usize, text: &str, uri: &str) -> crate::tmux::osc8::RowLink {
-        crate::tmux::osc8::RowLink {
+    fn link(start: usize, text: &str, uri: &str) -> aoe_core::tmux::osc8::RowLink {
+        aoe_core::tmux::osc8::RowLink {
             row: 0,
             start,
             text: text.to_string(),
@@ -247,7 +248,7 @@ mod tests {
         }
     }
 
-    fn spans(row: &str, width: u16, links: &[crate::tmux::osc8::RowLink]) -> Vec<LinkSpan> {
+    fn spans(row: &str, width: u16, links: &[aoe_core::tmux::osc8::RowLink]) -> Vec<LinkSpan> {
         link_spans_for_line(&Line::from(row.to_string()), width, links, &[])
     }
 

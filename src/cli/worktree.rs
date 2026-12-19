@@ -5,11 +5,11 @@ use clap::Subcommand;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use crate::git::{GitWorktree, WorktreeEntry};
-use crate::session::orphans::{
+use aoe_core::git::{GitWorktree, WorktreeEntry};
+use aoe_core::session::orphans::{
     find_orphaned_sessions, find_orphaned_worktrees, is_orphaned_session,
 };
-use crate::session::{Instance, Storage};
+use aoe_core::session::{Instance, Storage};
 
 #[derive(Subcommand)]
 pub enum WorktreeCommands {
@@ -71,7 +71,7 @@ async fn list_worktrees() -> Result<()> {
             "worktree"
         };
 
-        let shortened_path = crate::util::collapse_tilde(&wt.path.to_string_lossy());
+        let shortened_path = aoe_core::util::collapse_tilde(&wt.path.to_string_lossy());
 
         println!("{:<40} {:<30} {:<10}", shortened_path, branch, wt_type);
     }
@@ -165,7 +165,7 @@ pub(crate) fn remove_orphaned_sessions(storage: &Storage, orphans: &[Instance]) 
     }
     let mut removed = 0;
     storage.update(|instances, _groups| {
-        let now = crate::time::Timestamp::now();
+        let now = aoe_core::time::Timestamp::now();
         let before = instances.len();
         instances.retain(|inst| !(ids.contains(&inst.id) && is_orphaned_session(inst, now)));
         removed = before - instances.len();
@@ -235,8 +235,8 @@ pub(crate) fn remove_confirmed_worktrees(
     orphans: &[WorktreeEntry],
     purging: &HashSet<PathBuf>,
 ) -> Result<usize> {
-    let _transition = crate::session::StorageTransition::acquire()?;
-    let storages = crate::session::list_profiles()?
+    let _transition = aoe_core::session::StorageTransition::acquire()?;
+    let storages = aoe_core::session::list_profiles()?
         .iter()
         .map(|profile| Storage::open_unwatched(profile))
         .collect::<Result<Vec<_>>>()?;
@@ -244,7 +244,7 @@ pub(crate) fn remove_confirmed_worktrees(
     if let Some(hook) = AFTER_PROFILE_LISTING.with(|slot| slot.borrow_mut().take()) {
         hook();
     }
-    crate::session::with_storages_locked(&storages, || {
+    aoe_core::session::with_storages_locked(&storages, || {
         let mut session_paths = Vec::new();
         for storage in &storages {
             for inst in storage.load_instances_complete()? {
@@ -414,7 +414,7 @@ mod tests {
                 .success());
             for path in [&aside, &inside, &nested] {
                 assert!(
-                    crate::session::builder::ensure_not_purging(path).is_err(),
+                    aoe_core::session::builder::ensure_not_purging(path).is_err(),
                     "kept {kept}: a session could take {}",
                     path.display()
                 );
@@ -435,15 +435,15 @@ mod tests {
     #[serial_test::serial]
     fn cleanup_removes_only_rows_still_orphaned() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(&tmp.path().join("home"));
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(&tmp.path().join("home"));
         let storage = Storage::new_unwatched("cleanup").unwrap();
         let row = |name: &str| {
             let mut inst = Instance::new(name, tmp.path().join(name).to_str().unwrap());
-            inst.worktree_info = Some(crate::session::WorktreeInfo {
+            inst.worktree_info = Some(aoe_core::session::WorktreeInfo {
                 branch: name.to_string(),
                 main_repo_path: tmp.path().join("main").to_string_lossy().into_owned(),
                 managed_by_aoe: true,
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
                 base_branch: None,
             });
             inst
@@ -452,9 +452,9 @@ mod tests {
             (row("gone"), row("restored"), row("locked"), row("reserved"));
         reserved
             .try_acquire_lifecycle_reservation(
-                crate::session::LifecycleOperation::Purge,
+                aoe_core::session::LifecycleOperation::Purge,
                 Instance::LIFECYCLE_RESERVATION_TTL,
-                crate::time::Timestamp::now(),
+                aoe_core::time::Timestamp::now(),
             )
             .unwrap();
         let rows = vec![gone.clone(), restored.clone(), locked.clone(), reserved];
@@ -481,7 +481,7 @@ mod tests {
     #[serial_test::serial]
     fn cleanup_spares_candidates_a_session_adopted_after_listing() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(&tmp.path().join("home"));
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(&tmp.path().join("home"));
         let repo = tmp.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
         let git = |args: &[&str]| {
@@ -531,7 +531,7 @@ mod tests {
     #[serial_test::serial]
     fn cleanup_blocks_profile_creation_after_listing() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(&tmp.path().join("home"));
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(&tmp.path().join("home"));
         Storage::new_unwatched("main").unwrap();
         let repo = tmp.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
@@ -551,14 +551,14 @@ mod tests {
         git_wt.create_worktree("wt", &path, true, None).unwrap();
         let (orphans, _) = find_orphaned_worktrees(&[], &git_wt).unwrap();
 
-        let app_dir = crate::session::get_app_dir().unwrap();
+        let app_dir = aoe_core::session::get_app_dir().unwrap();
         let creator_blocked = std::rc::Rc::new(std::cell::Cell::new(None));
         let seen = creator_blocked.clone();
         AFTER_PROFILE_LISTING.with(|slot| {
             *slot.borrow_mut() = Some(Box::new(move || {
-                let creator = crate::session::try_acquire_storage_flock(
+                let creator = aoe_core::session::try_acquire_storage_flock(
                     &app_dir,
-                    crate::migrations::v027_isolate_sandbox_stores::LOCK,
+                    aoe_core::migrations::v027_isolate_sandbox_stores::LOCK,
                 )
                 .unwrap();
                 seen.set(Some(creator.is_none()));
@@ -571,7 +571,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn cleanup_keeps_unfinished_trash_row_and_moved_checkout() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let root = tempfile::tempdir().unwrap();
         let main = root.path().join("main");
         let worktree = root.path().join("worktree");
@@ -587,26 +587,26 @@ mod tests {
             .unwrap();
         std::fs::write(worktree.join("payload"), b"retained").unwrap();
         let mut row = Instance::new("unfinished trash", worktree.to_str().unwrap());
-        row.worktree_info = Some(crate::session::WorktreeInfo {
+        row.worktree_info = Some(aoe_core::session::WorktreeInfo {
             branch: "unfinished-trash".into(),
             main_repo_path: main.to_string_lossy().into_owned(),
             managed_by_aoe: true,
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             base_branch: None,
         });
         row.try_acquire_lifecycle_reservation(
-            crate::session::LifecycleOperation::Trash,
+            aoe_core::session::LifecycleOperation::Trash,
             Instance::LIFECYCLE_RESERVATION_TTL,
-            crate::time::Timestamp::now()
+            aoe_core::time::Timestamp::now()
                 - Instance::LIFECYCLE_RESERVATION_TTL
-                - crate::time::Duration::seconds(1),
+                - aoe_core::time::Duration::seconds(1),
         )
         .unwrap();
         row.trash();
         let mut uncommitted = row.clone();
         assert!(matches!(
-            crate::session::trash::relocate_worktree_to_trash(&mut uncommitted),
-            crate::session::trash::RelocateOutcome::Relocated { .. },
+            aoe_core::session::trash::relocate_worktree_to_trash(&mut uncommitted),
+            aoe_core::session::trash::RelocateOutcome::Relocated { .. },
         ));
         let storage = Storage::new_unwatched("cleanup").unwrap();
         storage

@@ -13,9 +13,7 @@ fn tmux_supports_pipe_output() -> bool {
         .output()
         .unwrap();
     output.status.success()
-        && agent_of_empires::tmux::tmux_pipe_version_supported(&String::from_utf8_lossy(
-            &output.stdout,
-        ))
+        && aoe_core::tmux::tmux_pipe_version_supported(&String::from_utf8_lossy(&output.stdout))
 }
 
 fn tmux_field(h: &TuiTestHarness, target: &str, field: &str) -> Result<String, String> {
@@ -55,7 +53,7 @@ fn fullscreen_preview_arms_vt_after_publishing_a_cached_capture() {
     .unwrap();
     let project = h.project_path();
     let id = h.add_session(&[project.to_str().unwrap(), "-t", "Fullscreen"]);
-    let session = agent_of_empires::tmux::Session::generate_name(&id, "Fullscreen");
+    let session = aoe_core::tmux::Session::generate_name(&id, "Fullscreen");
     let target = format!("={session}:^.0");
     h.run_cli_ok(&["session", "start", &id]);
     let pane = wait_until(Duration::from_secs(10), Duration::from_millis(25), || {
@@ -117,11 +115,11 @@ fn stale_pending_vt_arm_is_fenced_after_disconnect() {
     let project = h.project_path();
     h.run_cli_ok(&["add", project.to_str().unwrap(), "-t", "VT Fence"]);
     let app = app_dir_in(h.home_path());
-    let rows: Vec<agent_of_empires::session::Instance> =
+    let rows: Vec<aoe_core::session::Instance> =
         serde_json::from_slice(&std::fs::read(app.join("profiles/default/sessions.json")).unwrap())
             .unwrap();
     let row = rows.iter().find(|row| row.title == "VT Fence").unwrap();
-    let session = agent_of_empires::tmux::Session::generate_name(&row.id, &row.title);
+    let session = aoe_core::tmux::Session::generate_name(&row.id, &row.title);
     let target = format!("={session}:^.0");
 
     h.spawn_tui();

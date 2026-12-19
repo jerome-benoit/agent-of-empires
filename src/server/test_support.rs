@@ -3,11 +3,11 @@
 //! without going through the full daemon.
 
 use super::*;
-use crate::file_watch::FileWatchService;
 use crate::server::push::STATUS_CHANNEL_CAPACITY;
 use crate::server::rate_limit::RateLimiter;
-use crate::session::Instance;
-use crate::session::Storage;
+use aoe_core::file_watch::FileWatchService;
+use aoe_core::session::Instance;
+use aoe_core::session::Storage;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::Path;
@@ -32,7 +32,7 @@ impl RuntimeEnvGuard {
 
     /// Acquire before selecting an environment-derived temporary parent.
     pub fn read_lock() -> Self {
-        let lock = crate::test_env_lock::acquire_env_lock(|| {});
+        let lock = aoe_core::test_env_lock::acquire_env_lock(|| {});
         Self {
             previous: std::env::var_os("XDG_CONFIG_HOME"),
             previous_home: std::env::var_os("HOME"),
@@ -57,7 +57,7 @@ impl Drop for RuntimeEnvGuard {
             Some(value) => std::env::set_var("HOME", value),
             None => std::env::remove_var("HOME"),
         }
-        crate::test_env_lock::release_env_lock(self._lock.is_some());
+        aoe_core::test_env_lock::release_env_lock(self._lock.is_some());
     }
 }
 
@@ -75,15 +75,15 @@ pub(crate) async fn sandbox_without_its_container(
     state: &Arc<AppState>,
     home: &std::path::Path,
     id: &str,
-) -> crate::session::test_support::EnvGuard {
+) -> aoe_core::session::test_support::EnvGuard {
     for inst in state.instances.write().await.iter_mut() {
         if inst.id == id {
-            let shared = crate::session::test_support::sandbox_needing_login(home, inst);
-            crate::session::test_support::write_fake_shared_credential(&shared);
+            let shared = aoe_core::session::test_support::sandbox_needing_login(home, inst);
+            aoe_core::session::test_support::write_fake_shared_credential(&shared);
         }
     }
     seed_native_rows_for_test(state).await;
-    crate::session::test_support::missing_container_runtime(home).0
+    aoe_core::session::test_support::missing_container_runtime(home).0
 }
 
 /// Like [`build_test_app_state`] but with CityHall client mode on, so route
@@ -180,7 +180,7 @@ pub fn build_test_app_state_ingress(
 #[cfg(test)]
 pub(crate) fn build_test_app_state_with_launcher(
     prior: Vec<Instance>,
-    launcher: crate::acp::supervisor::Launcher,
+    launcher: aoe_core::acp::supervisor::Launcher,
 ) -> Arc<AppState> {
     build_test_app_state_impl(
         prior,
@@ -201,9 +201,10 @@ pub(crate) fn build_test_app_state_impl(
     cityhall_mode: bool,
     configure: impl FnOnce(&mut AppState),
     customize: impl FnOnce(
-        crate::acp::supervisor::Supervisor<crate::acp::supervisor::ChannelSink>,
-    )
-        -> crate::acp::supervisor::Supervisor<crate::acp::supervisor::ChannelSink>,
+        aoe_core::acp::supervisor::Supervisor<aoe_core::acp::supervisor::ChannelSink>,
+    ) -> aoe_core::acp::supervisor::Supervisor<
+        aoe_core::acp::supervisor::ChannelSink,
+    >,
 ) -> Arc<AppState> {
     build_test_app_state_impl_with_event_store(
         prior,
@@ -224,26 +225,31 @@ pub(crate) fn build_test_app_state_impl_with_event_store(
     allowed_hosts: Vec<String>,
     allowed_origins: Vec<String>,
     token: Option<String>,
-    event_store: Option<Arc<crate::acp::event_store::EventStore>>,
+    event_store: Option<Arc<aoe_core::acp::event_store::EventStore>>,
     configure: impl FnOnce(&mut AppState),
     customize: impl FnOnce(
-        crate::acp::supervisor::Supervisor<crate::acp::supervisor::ChannelSink>,
-    )
-        -> crate::acp::supervisor::Supervisor<crate::acp::supervisor::ChannelSink>,
+        aoe_core::acp::supervisor::Supervisor<aoe_core::acp::supervisor::ChannelSink>,
+    ) -> aoe_core::acp::supervisor::Supervisor<
+        aoe_core::acp::supervisor::ChannelSink,
+    >,
 ) -> Arc<AppState> {
     let event_store = event_store.unwrap_or_else(|| {
-        Arc::new(crate::acp::event_store::EventStore::temporary_for_test(100).expect("event store"))
+        Arc::new(
+            aoe_core::acp::event_store::EventStore::temporary_for_test(100).expect("event store"),
+        )
     });
     let acp_events_tx = broadcast::channel::<AcpBroadcastFrame>(8).0;
-    let acp_control_cache = Arc::new(crate::acp::control_cache::ControlStateCache::new());
-    let sink = std::sync::Arc::new(crate::acp::supervisor::ChannelSink::new(
+    let acp_control_cache = Arc::new(aoe_core::acp::control_cache::ControlStateCache::new());
+    let sink = std::sync::Arc::new(aoe_core::acp::supervisor::ChannelSink::new(
         acp_events_tx.clone(),
         event_store.clone(),
         acp_control_cache.clone(),
     ));
     let supervisor = std::sync::Arc::new(
-        customize(crate::acp::supervisor::Supervisor::with_capacity(sink, 1))
-            .with_native_admission(),
+        customize(aoe_core::acp::supervisor::Supervisor::with_capacity(
+            sink, 1,
+        ))
+        .with_native_admission(),
     );
     let instances = Arc::new(RwLock::new(prior));
     let instance_locks = Arc::new(RwLock::new(HashMap::new()));
@@ -281,7 +287,7 @@ pub(crate) fn build_test_app_state_impl_with_event_store(
             default_profile: "test".into(),
             ..Default::default()
         }),
-        canonical_health: RwLock::new(crate::daemon::RuntimeHealth::Healthy),
+        canonical_health: RwLock::new(aoe_core::daemon::RuntimeHealth::Healthy),
         canonical_diagnostics: Default::default(),
         runtime: super::runtime::NativeRuntime::new(
             "test".into(),
@@ -314,20 +320,20 @@ pub(crate) fn build_test_app_state_impl_with_event_store(
         smart_rename_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
         smart_rename_attempted: std::sync::Mutex::new(std::collections::HashSet::new()),
         smart_rename_semaphore: tokio::sync::Semaphore::new(
-            crate::session::smart_rename::MAX_CONCURRENT,
+            aoe_core::session::smart_rename::MAX_CONCURRENT,
         ),
         summary_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
         retry_starting: std::sync::Mutex::new(std::collections::HashMap::new()),
         boot_seeds: std::sync::Mutex::new(std::collections::HashMap::new()),
         summary_semaphore: tokio::sync::Semaphore::new(
-            crate::session::conversation_summary::MAX_CONCURRENT,
+            aoe_core::session::conversation_summary::MAX_CONCURRENT,
         ),
         runtime_read_semaphore: Arc::new(tokio::sync::Semaphore::new(
             crate::server::runtime_ws::RUNTIME_READ_CONCURRENCY,
         )),
-        recently_restarted: crate::session::recovery::new_recently_restarted(),
+        recently_restarted: aoe_core::session::recovery::new_recently_restarted(),
         mutation_epoch: Arc::clone(&mutation_epoch),
-        recovery_pending: crate::session::recovery::new_recovery_pending(),
+        recovery_pending: aoe_core::session::recovery::new_recovery_pending(),
         metrics_sampler: tokio::sync::Mutex::new(Default::default()),
         cleanup_defaults_cache: RwLock::new(CleanupDefaultsCache {
             refreshed_at: std::time::Instant::now(),
@@ -344,7 +350,7 @@ pub(crate) fn build_test_app_state_impl_with_event_store(
         plugin_host: None,
         mcp_auth: Arc::new(
             crate::server::mcp_auth::LoginManager::new(
-                &crate::session::get_app_dir().expect("app dir"),
+                &aoe_core::session::get_app_dir().expect("app dir"),
                 None,
             )
             .expect("MCP login manager"),
@@ -353,11 +359,11 @@ pub(crate) fn build_test_app_state_impl_with_event_store(
         plugin_jobs: Arc::new(api::plugins::PluginJobRegistry::new()),
         push: None,
         push_enabled: false,
-        web_config: crate::session::config::WebConfig::default(),
-        mcp_config: crate::session::config::McpConfig::default(),
+        web_config: aoe_core::session::config::WebConfig::default(),
+        mcp_config: aoe_core::session::config::McpConfig::default(),
         web_presence: std::sync::Mutex::new(HashMap::new()),
         sleep_inhibit_snapshot: std::sync::atomic::AtomicU8::new(0),
-        telemetry_usage_seen: crate::telemetry::usage_signals::UsageSeenCounters::new(),
+        telemetry_usage_seen: aoe_core::telemetry::usage_signals::UsageSeenCounters::new(),
         telemetry_web_clients: FormFactorCounters::default(),
         telemetry_structured_clients: FormFactorCounters::default(),
         telemetry_session_creates,
@@ -414,7 +420,7 @@ pub async fn drain_session_id_updates_for_test(state: &Arc<AppState>) {
 }
 
 pub fn attach_session_id_update_for_test(inst: &mut Instance, sid: &str) {
-    let poller = crate::session::poller::SessionPoller::new(
+    let poller = aoe_core::session::poller::SessionPoller::new(
         format!("test-tmux-{}", inst.id),
         inst.tool.clone(),
         inst.active_execution.clone(),
@@ -443,8 +449,10 @@ pub fn seed_instances_on_disk_for_test(profile: &str, insts: Vec<Instance>) {
 /// metadata: a launch opens the stored row, so a row that exists only in memory is a session
 /// whose source is unavailable. Rows with no profile run under `default`.
 pub async fn seed_native_rows_for_test(state: &Arc<AppState>) {
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().expect("app dir"))
-        .expect("purge owners");
+    aoe_core::session::purge_owners::initialize(
+        &aoe_core::session::get_app_dir().expect("app dir"),
+    )
+    .expect("purge owners");
     let mut by_profile: std::collections::BTreeMap<String, Vec<Instance>> = Default::default();
     for row in state.instances.read().await.iter() {
         by_profile
@@ -473,7 +481,7 @@ pub async fn build_native_test_app_state(mut rows: Vec<Instance>) -> Arc<AppStat
 
 /// Make storage for `profile` fail on every write: a plain file where its directory belongs.
 pub fn block_profile_storage_for_test(profile: &str) {
-    let dir = crate::session::get_app_dir()
+    let dir = aoe_core::session::get_app_dir()
         .expect("app dir")
         .join("profiles");
     std::fs::create_dir_all(&dir).expect("profiles dir");
@@ -527,7 +535,7 @@ pub async fn rename_profile_disk_watch(state: &Arc<AppState>, old: &str, new: &s
 }
 
 /// Configure both collaborators before binding the native runtime.
-pub fn replace_file_watch(state: &mut AppState, fw: Arc<crate::file_watch::FileWatchService>) {
+pub fn replace_file_watch(state: &mut AppState, fw: Arc<aoe_core::file_watch::FileWatchService>) {
     Arc::get_mut(&mut state.session_service)
         .expect("configure session service before sharing it")
         .file_watch = fw.clone();
@@ -536,7 +544,7 @@ pub fn replace_file_watch(state: &mut AppState, fw: Arc<crate::file_watch::FileW
 
 /// Read the current `Arc<FileWatchService>` for tests asserting on
 /// `subscriber_count`. The Arc clone is cheap.
-pub fn file_watch(state: &AppState) -> Arc<crate::file_watch::FileWatchService> {
+pub fn file_watch(state: &AppState) -> Arc<aoe_core::file_watch::FileWatchService> {
     state.file_watch.clone()
 }
 
@@ -565,7 +573,7 @@ pub async fn reload_disk_snapshot_at_epoch_for_test(
 pub async fn reload_disk_only_for_test(
     state: &Arc<AppState>,
     fresh: Vec<Instance>,
-    live_worker_records: Vec<(crate::process::worker_registry::WorkerRecord, String)>,
+    live_worker_records: Vec<(aoe_core::process::worker_registry::WorkerRecord, String)>,
 ) {
     let read_epoch = state
         .mutation_epoch
@@ -590,7 +598,7 @@ pub async fn reload_disk_only_for_test(
 pub async fn reload_tmux_applied_for_test(
     state: &Arc<AppState>,
     fresh: Vec<Instance>,
-    live_worker_records: Vec<(crate::process::worker_registry::WorkerRecord, String)>,
+    live_worker_records: Vec<(aoe_core::process::worker_registry::WorkerRecord, String)>,
 ) {
     let read_epoch = state
         .mutation_epoch
@@ -627,7 +635,7 @@ pub(crate) fn install_blocking_before_session_hook(
         ready.display(),
         release.display()
     );
-    crate::session::config::update_config(|global| {
+    aoe_core::session::config::update_config(|global| {
         global.host_hooks.before_session = vec![hook];
     })
     .expect("install before_session hook");
@@ -635,30 +643,30 @@ pub(crate) fn install_blocking_before_session_hook(
 }
 
 #[cfg(test)]
-pub(crate) use crate::acp::supervisor::test_support::counting_failing_launcher;
+pub(crate) use aoe_core::acp::supervisor::test_support::counting_failing_launcher;
 
 /// A launcher that hands back a fake worker that accepts commands, keeping the
 /// event senders alive so the drains never see a close.
 #[cfg(test)]
-pub(crate) fn succeeding_launcher() -> crate::acp::supervisor::Launcher {
+pub(crate) fn succeeding_launcher() -> aoe_core::acp::supervisor::Launcher {
     succeeding_launcher_with_senders().0
 }
 
 #[cfg(test)]
 type WorkerSenders =
-    Arc<std::sync::Mutex<Vec<tokio::sync::mpsc::Sender<crate::acp::state::Event>>>>;
+    Arc<std::sync::Mutex<Vec<tokio::sync::mpsc::Sender<aoe_core::acp::state::Event>>>>;
 
 /// [`succeeding_launcher`], with each launched worker's event sender, in launch order.
 #[cfg(test)]
-pub(crate) fn succeeding_launcher_with_senders() -> (crate::acp::supervisor::Launcher, WorkerSenders)
-{
+pub(crate) fn succeeding_launcher_with_senders(
+) -> (aoe_core::acp::supervisor::Launcher, WorkerSenders) {
     let senders: WorkerSenders = Default::default();
     let launched = Arc::clone(&senders);
-    let launcher: crate::acp::supervisor::Launcher = Arc::new(move |_config, id| {
+    let launcher: aoe_core::acp::supervisor::Launcher = Arc::new(move |_config, id| {
         let senders = Arc::clone(&senders);
         Box::pin(async move {
             let (client, tx, _cmds) =
-                crate::acp::acp_client::AcpClient::fake_for_test_cmd_recording(id);
+                aoe_core::acp::acp_client::AcpClient::fake_for_test_cmd_recording(id);
             senders.lock().unwrap().push(tx);
             Ok(client)
         })
@@ -782,7 +790,7 @@ pub(crate) async fn serve_local_plugin_fixture(
 /// An instance whose `workspace_info` is a one-repo workspace rooted at `dir`.
 #[cfg(test)]
 pub(crate) fn workspace_instance(title: &str, dir: &std::path::Path) -> Instance {
-    use crate::acp::mcp_rewrite::test_support::{workspace_info, OUTSIDE_MAIN};
+    use aoe_core::acp::mcp_rewrite::test_support::{workspace_info, OUTSIDE_MAIN};
     let mut instance = Instance::new(title, &dir.to_string_lossy());
     instance.workspace_info = Some(workspace_info(
         dir,
@@ -794,7 +802,7 @@ pub(crate) fn workspace_instance(title: &str, dir: &std::path::Path) -> Instance
 /// Asserts a spawn carries `expected`'s workspace layout, not just some workspace.
 #[cfg(test)]
 pub(crate) fn assert_carries_workspace(
-    actual: Option<&crate::session::WorkspaceInfo>,
+    actual: Option<&aoe_core::session::WorkspaceInfo>,
     expected: &Instance,
     site: &str,
 ) {
@@ -807,17 +815,17 @@ pub(crate) fn assert_carries_workspace(
 /// A launcher that records each launch's `workspace_info` and fails the launch.
 #[cfg(test)]
 pub(crate) fn workspace_capturing_launcher() -> (
-    crate::acp::supervisor::Launcher,
-    Arc<std::sync::Mutex<Vec<Option<crate::session::WorkspaceInfo>>>>,
+    aoe_core::acp::supervisor::Launcher,
+    Arc<std::sync::Mutex<Vec<Option<aoe_core::session::WorkspaceInfo>>>>,
 ) {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let recorded = Arc::clone(&seen);
-    let launcher: crate::acp::supervisor::Launcher = Arc::new(move |config, _id| {
+    let launcher: aoe_core::acp::supervisor::Launcher = Arc::new(move |config, _id| {
         recorded.lock().unwrap().push(config.workspace_info.clone());
         Box::pin(async {
-            Err::<crate::acp::acp_client::AcpClient, _>(crate::acp::acp_client::AcpError::Spawn(
-                "test launcher".into(),
-            ))
+            Err::<aoe_core::acp::acp_client::AcpClient, _>(
+                aoe_core::acp::acp_client::AcpError::Spawn("test launcher".into()),
+            )
         })
     });
     (launcher, seen)
@@ -826,12 +834,14 @@ pub(crate) fn workspace_capturing_launcher() -> (
 /// A launcher whose agent rejects `initialize` for want of a login, as the connection task
 /// reports it before the handshake completes.
 #[cfg(test)]
-pub(crate) fn unauthenticated_launcher() -> crate::acp::supervisor::Launcher {
+pub(crate) fn unauthenticated_launcher() -> aoe_core::acp::supervisor::Launcher {
     Arc::new(|_config, _id| {
         Box::pin(async {
-            Err::<crate::acp::acp_client::AcpClient, _>(crate::acp::acp_client::AcpError::Spawn(
-                "ACP connection failed: Authentication required".into(),
-            ))
+            Err::<aoe_core::acp::acp_client::AcpClient, _>(
+                aoe_core::acp::acp_client::AcpError::Spawn(
+                    "ACP connection failed: Authentication required".into(),
+                ),
+            )
         })
     })
 }

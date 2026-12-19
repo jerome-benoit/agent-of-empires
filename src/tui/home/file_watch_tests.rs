@@ -12,9 +12,9 @@ use tempfile::TempDir;
 use super::tests::live_send_state;
 use super::watchers::ConfigWatchKey;
 use super::HomeView;
-use crate::file_watch::FileWatchService;
-use crate::session::test_support::{isolate_home, HomeGuard};
-use crate::session::{Instance, Storage};
+use aoe_core::file_watch::FileWatchService;
+use aoe_core::session::test_support::{isolate_home, HomeGuard};
+use aoe_core::session::{Instance, Storage};
 
 struct Env {
     view: HomeView,
@@ -29,12 +29,12 @@ fn env(profile: &str, seed_dirs: &[&str]) -> Env {
     let _home = isolate_home(temp.path());
     let live = FileWatchService::new().expect("live svc");
     for dir in seed_dirs {
-        crate::session::get_profile_dir(dir).expect("seed dir");
+        aoe_core::session::get_profile_dir(dir).expect("seed dir");
     }
-    crate::session::get_profile_dir(profile).expect("fixture profile");
+    aoe_core::session::get_profile_dir(profile).expect("fixture profile");
     let view = HomeView::new(
         Some(profile.to_string()),
-        crate::tmux::AvailableTools::with_tools(&["claude"]),
+        aoe_core::tmux::AvailableTools::with_tools(&["claude"]),
         live.clone(),
     )
     .expect("HomeView::new");
@@ -84,7 +84,7 @@ async fn rewire_drops_removed_profiles_without_leaking_subscriptions() {
 #[serial]
 async fn rewire_never_resurrects_missing_profile_dirs() {
     let mut e = env("ghost", &["ghost"]);
-    let ghost_dir = crate::session::get_profile_dir_path("ghost").unwrap();
+    let ghost_dir = aoe_core::session::get_profile_dir_path("ghost").unwrap();
     e.view.rewire_config_subscriptions(&names(&["ghost"]));
     assert!(has_config_watch(&e.view, "ghost"));
     std::fs::remove_dir_all(&ghost_dir).expect("delete profile dir");
@@ -93,8 +93,8 @@ async fn rewire_never_resurrects_missing_profile_dirs() {
 
     // A stale snapshot listing a deleted profile is skipped by both install loops.
     let stale = "stale-deleted";
-    let stale_dir = crate::session::get_profile_dir_path(stale).unwrap();
-    crate::session::get_profile_dir("active").unwrap();
+    let stale_dir = aoe_core::session::get_profile_dir_path(stale).unwrap();
+    aoe_core::session::get_profile_dir("active").unwrap();
     e.view
         .rewire_config_subscriptions(&names(&["active", stale]));
     e.view.rewire_disk_subscriptions(&names(&["active", stale]));
@@ -139,7 +139,7 @@ async fn projection_rebinds_a_profile_recreated_between_snapshots() {
             .apply_canonical_projection(&snapshot, true)
             .expect("first projection");
 
-        let dir = crate::session::get_profile_dir_path("recycled").unwrap();
+        let dir = aoe_core::session::get_profile_dir_path("recycled").unwrap();
         std::fs::remove_dir_all(&dir).expect("remove profile");
         std::fs::create_dir_all(&dir).expect("recreate profile");
         std::fs::write(dir.join("sessions.json"), "not json").expect("corrupt replacement");

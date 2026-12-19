@@ -18,15 +18,15 @@ use serde::Deserialize;
 
 use super::acp::validate_attachments;
 use super::read_only_block;
-use crate::acp::dispatch::PromptReceipt;
-use crate::acp::protocol::PromptAttachmentUpload;
-use crate::daemon::{ApiErrorCode, PromptAttachmentRef};
 use crate::server::api::sessions::cityhall_block_non_structured;
 use crate::server::session_service::{
     EditQueuedOutcome, PromptAdmission, QueuePersistFailed, QueueRoom, QueueSender,
     MAX_QUEUED_PROMPTS_PER_SESSION, MAX_QUEUED_TEXT_BYTES,
 };
 use crate::server::AppState;
+use aoe_core::acp::dispatch::PromptReceipt;
+use aoe_core::acp::protocol::PromptAttachmentUpload;
+use aoe_core::daemon::{ApiErrorCode, PromptAttachmentRef};
 
 /// Cap on total queued-attachment bytes buffered per session: enough for
 /// several image follow-ups while bounding what an undrained queue holds.
@@ -187,11 +187,11 @@ pub(crate) fn queue_refusal(room: QueueRoom) -> Option<(StatusCode, String)> {
 pub(super) struct QueuedPrompt<'a> {
     pub prompt_id: &'a str,
     pub text: String,
-    pub blobs: &'a [crate::acp::event_store::AttachmentBlob],
+    pub blobs: &'a [aoe_core::acp::event_store::AttachmentBlob],
     pub origin_device: Option<String>,
     pub origin_plugin: Option<String>,
     pub origin_session: Option<String>,
-    pub origin: crate::daemon::PromptOrigin,
+    pub origin: aoe_core::daemon::PromptOrigin,
     /// Drops a queued rate-limit continuation in the same durable write (#3028).
     pub supersede_pending_turn: bool,
 }
@@ -206,7 +206,7 @@ pub(super) async fn buffer_and_enqueue(
     state: &Arc<AppState>,
     id: &str,
     prompt: QueuedPrompt<'_>,
-) -> Result<crate::daemon::QueuedPromptEntry, (StatusCode, String)> {
+) -> Result<aoe_core::daemon::QueuedPromptEntry, (StatusCode, String)> {
     let QueuedPrompt {
         prompt_id,
         text,
@@ -441,7 +441,7 @@ fn queue_clear_error(error: QueuePersistFailed) -> axum::response::Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::Instance;
+    use aoe_core::session::Instance;
     use std::time::Duration;
 
     #[tokio::test]
@@ -452,11 +452,11 @@ mod tests {
         use axum::http::{Method, Request};
         use tower::ServiceExt;
 
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let session = |id: &str| {
             let mut inst = Instance::new(id, "/tmp/aoe-scoped-clear");
             inst.id = id.into();
-            inst.view = crate::session::View::Structured;
+            inst.view = aoe_core::session::View::Structured;
             inst
         };
         let state = crate::server::test_support::build_test_app_state_with_policy(
@@ -466,9 +466,9 @@ mod tests {
             None,
         );
         crate::server::test_support::seed_native_rows_for_test(&state).await;
-        let blob = |id: &str| crate::acp::event_store::AttachmentBlob {
+        let blob = |id: &str| aoe_core::acp::event_store::AttachmentBlob {
             id: id.into(),
-            kind: crate::daemon::PromptAttachmentKind::Resource,
+            kind: aoe_core::daemon::PromptAttachmentKind::Resource,
             mime_type: "text/plain".into(),
             name: None,
             data: b"queued bytes".to_vec(),
@@ -520,7 +520,7 @@ mod tests {
                 let response = response.await.unwrap();
                 assert_eq!(response.status(), StatusCode::OK);
                 let body = to_bytes(response.into_body(), 8192).await.unwrap();
-                let rows: Vec<crate::daemon::QueuedPromptEntry> =
+                let rows: Vec<aoe_core::daemon::QueuedPromptEntry> =
                     serde_json::from_slice(&body).unwrap();
                 rows.into_iter().map(|row| row.id).collect::<Vec<_>>()
             }
@@ -582,7 +582,7 @@ mod tests {
         assert_eq!(list_ids("target").await, ["a", "b"]);
 
         let storage =
-            crate::session::Storage::new_unwatched(&session("target").source_profile).unwrap();
+            aoe_core::session::Storage::new_unwatched(&session("target").source_profile).unwrap();
         let fail_writes = storage.fail_writes_for_test();
         let single = queue_remove(State(state.clone()), Path(("target".into(), "b".into())))
             .await
@@ -665,11 +665,11 @@ mod tests {
     /// A retry must wait for the in-flight delivery to settle its ID.
     #[tokio::test]
     async fn a_re_enqueue_waits_for_an_in_flight_delivery() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let mut inst = Instance::new("queue-enq", "/tmp/aoe-3621-enqueue");
         inst.id = "sess-3621-enq".to_string();
-        inst.view = crate::session::View::Structured;
-        inst.status = crate::session::Status::Idle;
+        inst.view = aoe_core::session::View::Structured;
+        inst.status = aoe_core::session::Status::Idle;
         let id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
         crate::server::test_support::seed_native_rows_for_test(&state).await;
@@ -716,9 +716,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_queue_edit_leaves_the_stored_and_visible_text_intact() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let mut row = Instance::new("queue-edit-write", "/tmp/aoe-queue-edit-write");
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         let id = row.id.clone();
         let state = crate::server::test_support::build_native_test_app_state(vec![row]).await;
         let service = &state.session_service;
@@ -745,7 +745,7 @@ mod tests {
             .into_response()
             .status()
         };
-        let storage = crate::session::Storage::new_unwatched("default").unwrap();
+        let storage = aoe_core::session::Storage::new_unwatched("default").unwrap();
         {
             let _fail = crate::server::test_support::fail_session_writes_for_test("default");
             assert_eq!(edit().await, StatusCode::INTERNAL_SERVER_ERROR);
@@ -764,9 +764,9 @@ mod tests {
 
     #[tokio::test]
     async fn single_removal_cancels_a_late_replay_with_or_without_a_stored_row() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let mut inst = Instance::new("queue-remove", "/tmp/aoe-queue-remove");
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         let id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
         crate::server::test_support::seed_native_rows_for_test(&state).await;
@@ -812,11 +812,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_re_post_of_a_delivered_id_queues_nothing() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let mut inst = Instance::new("queue-redeliver", "/tmp/aoe-5730-redeliver");
         inst.id = "sess-5730".to_string();
-        inst.view = crate::session::View::Structured;
-        inst.status = crate::session::Status::Idle;
+        inst.view = aoe_core::session::View::Structured;
+        inst.status = aoe_core::session::Status::Idle;
         let id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
         crate::server::test_support::seed_native_rows_for_test(&state).await;
@@ -825,7 +825,7 @@ mod tests {
             .acp_supervisor
             .test_insert_worker_cmd_recording(&id)
             .await;
-        let _live = crate::acp::supervisor::test_support::save_agent_record(&id, "claude", true);
+        let _live = aoe_core::acp::supervisor::test_support::save_agent_record(&id, "claude", true);
         service.acp_supervisor.test_publish_worker_attached(&id);
         let post = || async {
             queue_enqueue(

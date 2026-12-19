@@ -10,15 +10,15 @@ The checklist below is for a bundled fallback: the `AGENTS` entries and `assets/
 
 | File | Purpose |
 |------|---------|
-| `src/agents.rs` | Registry entry (name, binary, detection, flags) |
-| `src/tmux/detect/manifests/<agent>.toml` | Detection rules, for a pane-parsed agent |
-| `src/tmux/status_detection.rs` | Detection entry point (manifest call or stub) |
-| `src/hooks/mod.rs` | Hook installer, if the agent supports hooks |
-| `src/session/instance/hooks.rs` | Hook wiring plus the `AOE_INSTANCE_ID` env prefix |
-| `src/session/config/container_config.rs` | Config mount for the sandbox |
-| `src/acp/agent_registry.rs` | ACP adapter entry, if the agent ships an ACP server |
-| `src/acp/agent_profiles.rs` | Structured view profile, sent to the dashboard on each session |
-| `src/acp/install_hints.rs` | Install hint for `aoe acp doctor` and handshake failures |
+| `aoe-core/src/agents.rs` | Registry entry (name, binary, detection, flags) |
+| `aoe-core/src/tmux/detect/manifests/<agent>.toml` | Detection rules, for a pane-parsed agent |
+| `aoe-core/src/tmux/status_detection.rs` | Detection entry point (manifest call or stub) |
+| `aoe-core/src/hooks/mod.rs` | Hook installer, if the agent supports hooks |
+| `aoe-core/src/session/instance/hooks.rs` | Hook wiring plus the `AOE_INSTANCE_ID` env prefix |
+| `aoe-core/src/session/config/container_config.rs` | Config mount for the sandbox |
+| `aoe-core/src/acp/agent_registry.rs` | ACP adapter entry, if the agent ships an ACP server |
+| `aoe-core/src/acp/agent_profiles.rs` | Structured view profile, sent to the dashboard on each session |
+| `aoe-core/src/acp/install_hints.rs` | Install hint for `aoe acp doctor` and handshake failures |
 | `docker/Dockerfile` | Install the agent in the sandbox image |
 | `docs/structured-view.md`, `docs/index.md`, `README.md` | Supported-agent lists |
 
@@ -40,13 +40,13 @@ Levels 3 and 4 are independent. `session_support` declares verified native resum
 
 **1. Research** the binary name, detection, YOLO flag, exact resume and fork argv, authoritative session-id source, host and sandbox storage paths, hook identity field, config dir, and install command. Treat an unverified environment as unsupported.
 
-**2. `AgentDef`** in `src/agents.rs`: add to `AGENTS`, declaring detection, YOLO mode, hooks, lifecycle, and `SessionSupport` where resume argv is verified. Add a capture spec only for an authoritative source, naming one backend plus separate host and sandbox contexts. Hook-based capture must declare `HookIdentityField::SessionId` or `ConversationIdOrSessionId` from the upstream payload contract.
+**2. `AgentDef`** in `aoe-core/src/agents.rs`: add to `AGENTS`, declaring detection, YOLO mode, hooks, lifecycle, and `SessionSupport` where resume argv is verified. Add a capture spec only for an authoritative source, naming one backend plus separate host and sandbox contexts. Hook-based capture must declare `HookIdentityField::SessionId` or `ConversationIdOrSessionId` from the upstream payload contract.
 
 Set `session_name_flag` on the `AgentDef` only from documented argv: it names the agent's own session at launch (`claude --name <title>`) when `session.name_agent_session` is on. A plugin declares it, and `oneshot_cheap_model`, on `[agent_integrations.launch]`.
 
-**3. Status detection**: an agent whose pane carries state gets a manifest in `src/tmux/detect/manifests/<agent>.toml` and a `detect_<agent>_status` calling into it (see `detect_claude`). Rules are `{id, state, priority, region, matcher}` and the highest-priority match wins, so a new case is a row rather than another branch. The hook file is a rule too (`region = "hook"`), which is what lets a blocking prompt on screen outrank a `running` write. Mark a rule `visible = true` only when it reads state off the agent's own live chrome, which is what lets the poller publish it without a confirming capture. Agents with no pane signal keep a stub returning `Status::Idle`.
+**3. Status detection**: an agent whose pane carries state gets a manifest in `aoe-core/src/tmux/detect/manifests/<agent>.toml` and a `detect_<agent>_status` calling into it (see `detect_claude`). Rules are `{id, state, priority, region, matcher}` and the highest-priority match wins, so a new case is a row rather than another branch. The hook file is a rule too (`region = "hook"`), which is what lets a blocking prompt on screen outrank a `running` write. Mark a rule `visible = true` only when it reads state off the agent's own live chrome, which is what lets the poller publish it without a confirming capture. Agents with no pane signal keep a stub returning `Status::Idle`.
 
-Register the manifest with a static surface adapter in `src/tmux/detect/mod.rs`. Most agents use the plain adapter: unmodified rows and 50 lines of scrollback. An agent that needs surface preprocessing keeps its parsing, masking, capture policy, and semantic observation token in its private adapter module. For manifest-based detection, the poller and CLI use the same `DetectionPlan` without branching on agent names.
+Register the manifest with a static surface adapter in `aoe-core/src/tmux/detect/mod.rs`. Most agents use the plain adapter: unmodified rows and 50 lines of scrollback. An agent that needs surface preprocessing keeps its parsing, masking, capture policy, and semantic observation token in its private adapter module. For manifest-based detection, the poller and CLI use the same `DetectionPlan` without branching on agent names.
 
 Session-ID pollers retain the configured thread-count budget and use standard
 Rust thread stacks. Agent capture can deserialize complete peer instances,
@@ -58,13 +58,13 @@ Evidence may also borrow a diagnostic from the original capture. Extract only th
 
 An agent that shows a persistent mode line under its input box (Claude Code's `⏵⏵ auto mode on`) can declare it in an optional `[mode]` table: `line` is a regex with a named `label` group, matched against each trimmed row below the closing rule under the live `[input_box]` prompt, so a multiline draft isn't read. The closing rule follows the same column-0 rule as `[input_line]`, so an indented rule is a draft row. It needs `[input_box]`. The first non-empty `label` becomes `Detection::mode` and the session's `agent_mode` (see [the API](../api.md)); with no match the field is absent. The mode is read on every capture that reads the screen, whichever rule matches, configured status rules included. It is absent when a poll doesn't read the screen (a plugin owns the status, or the session is stopped, archived or structured, or its container isn't running) and once the pane is back at a shell or has died, whatever status a rule gives it. A poll that skips an unchanged screen keeps the previous mode, unless the pane has died or is back at a shell, and so do a failed capture and a brief tmux outage, as they keep the status. A command-override session keeps its mode at a shell while its pane lives.
 
-**4. Hooks**: for non-Claude formats add an installer in `src/hooks/mod.rs` (see `install_hermes_hooks_with_events`), and wire it into `SidecarHooks::install`. Declaring `hook_config` or `sidecar_hooks` on the `AgentDef` makes `host_launch_env_prefix()` pass `AOE_INSTANCE_ID` and `AOE_PROFILE` to the hook; without the instance id, hooks write nothing. Use `HookStatus` rather than raw strings, and keep installers pure file IO: any subprocess work belongs in a separate function so `cargo test` cannot mutate a developer's real environment.
+**4. Hooks**: for non-Claude formats add an installer in `aoe-core/src/hooks/mod.rs` (see `install_hermes_hooks_with_events`), and wire it into `SidecarHooks::install`. Declaring `hook_config` or `sidecar_hooks` on the `AgentDef` makes `host_launch_env_prefix()` pass `AOE_INSTANCE_ID` and `AOE_PROFILE` to the hook; without the instance id, hooks write nothing. Use `HookStatus` rather than raw strings, and keep installers pure file IO: any subprocess work belongs in a separate function so `cargo test` cannot mutate a developer's real environment.
 
 **5. Container mount**: add a `BUILTIN_MOUNTS` row (`tool_name`, `host_rel`, `container_suffix`, `copy_files`, `native_state_paths`), or `sandbox_mounts` in a bundled fallback's declaration, so the resolved config store is mounted where the containerized binary reads it, and install hooks and session-id sidecars into that mounted store. Declare a sandbox capture context only after this path is proven.
 
 **6. Dockerfile**: install the agent and add its config dir to the `mkdir -p` block.
 
-**7. Structured view profile**, if the agent ships an ACP server (its CLI accepts `acp` / `--acp`, or it ships a `*-acp` adapter): add the binary to `agent_registry.rs::with_defaults()` keyed on the `src/agents.rs` name, an install hint, and a server profile registered in `resolve()`. That profile in `src/acp/agent_profiles.rs` is the only place to describe the agent: the web reads it from the session's `agent_profile`. Keep profiles conservative: until you have observed the adapter's `_meta` convention for child tool calls, leave `parent_meta_namespaces` and the alias map empty, since missing indentation is safer than fake parent links and an empty alias map renders the correct generic card.
+**7. Structured view profile**, if the agent ships an ACP server (its CLI accepts `acp` / `--acp`, or it ships a `*-acp` adapter): add the binary to `agent_registry.rs::with_defaults()` keyed on the `aoe-core/src/agents.rs` name, an install hint, and a server profile registered in `resolve()`. That profile in `aoe-core/src/acp/agent_profiles.rs` is the only place to describe the agent: the web reads it from the session's `agent_profile`. Keep profiles conservative: until you have observed the adapter's `_meta` convention for child tool calls, leave `parent_meta_namespaces` and the alias map empty, since missing indentation is safer than fake parent links and an empty alias map renders the correct generic card.
 
 **8. Tests**: update the existing tests that list every agent, then add one test each for resume argv, refusing to resume without an id, and two concurrent sessions in the same cwd, where the agent differs from the ones already covered. Managed-store tests must prove the launch floor and ownership lease reject stale or peer-owned ids, and hook agents that the declared identity field reaches the pane-scoped sidecar.
 

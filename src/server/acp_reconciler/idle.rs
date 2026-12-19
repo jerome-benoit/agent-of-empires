@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::{is_resumable, query_store, resolve_per_profile, AppState};
-use crate::acp::supervisor::Observed;
-use crate::session::Instance;
+use aoe_core::acp::supervisor::Observed;
+use aoe_core::session::Instance;
 
 /// The idle threshold is hours, so the batched activity query runs coarsely.
 pub(super) const IDLE_REAP_INTERVAL: Duration = Duration::from_secs(60);
@@ -29,7 +29,7 @@ pub(super) async fn repair_missing_terminal(state: &Arc<AppState>) {
             .filter(|i| {
                 i.is_structured()
                     && i.terminal_handoff.is_none()
-                    && i.status == crate::session::Status::Running
+                    && i.status == aoe_core::session::Status::Running
             })
             .map(|i| i.id.clone())
             .collect()
@@ -50,7 +50,7 @@ pub(super) async fn repair_missing_terminal(state: &Arc<AppState>) {
             return;
         }
     };
-    let now_ms = crate::time::Timestamp::now().as_millis();
+    let now_ms = aoe_core::time::Timestamp::now().as_millis();
     let grace_ms = i64::from(TERMINAL_REPAIR_GRACE_SECS) * 1000;
     for id in candidates {
         if latest_at
@@ -87,7 +87,7 @@ pub(super) async fn repair_missing_terminal(state: &Arc<AppState>) {
         // Same condition as `acp_client`'s `LifecycleSignal::TerminalUsage`.
         let terminal_usage = matches!(
             &latest.substantive,
-            crate::acp::Event::UsageUpdated { usage } if usage.cost.is_some()
+            aoe_core::acp::Event::UsageUpdated { usage } if usage.cost.is_some()
         );
         if !terminal_usage
             || in_flight
@@ -107,7 +107,7 @@ pub(super) async fn repair_missing_terminal(state: &Arc<AppState>) {
         .flatten();
         if let Some(info) = sole_text
             .as_deref()
-            .and_then(crate::acp::state::rate_limit_from_agent_text)
+            .and_then(aoe_core::acp::state::rate_limit_from_agent_text)
         {
             park_limited_agent_turn(state, &id, info, latest.latest_seq, observed).await;
             continue;
@@ -139,17 +139,17 @@ pub(super) async fn repair_missing_terminal(state: &Arc<AppState>) {
 async fn park_limited_agent_turn(
     state: &Arc<AppState>,
     id: &str,
-    info: crate::acp::state::RateLimitInfo,
+    info: aoe_core::acp::state::RateLimitInfo,
     latest_seq: u64,
-    observed: Option<(u64, crate::acp::runner_lifecycle::Lease)>,
+    observed: Option<(u64, aoe_core::acp::runner_lifecycle::Lease)>,
 ) {
     let supervisor = &state.acp_supervisor;
     let status = info.status.clone();
     // Only a stored park lets the reaper resume what the stop interrupts.
-    if !supervisor.publish_if_seq(id, &crate::acp::Event::RateLimit { info }, latest_seq) {
+    if !supervisor.publish_if_seq(id, &aoe_core::acp::Event::RateLimit { info }, latest_seq) {
         return;
     }
-    use crate::acp::supervisor::SupervisorError;
+    use aoe_core::acp::supervisor::SupervisorError;
     // The stop publishes the `rate_limited` terminal itself.
     let stop = match &observed {
         Some((admissions, lease)) => {
@@ -215,7 +215,7 @@ async fn set_dormant_in_memory(state: &AppState, id: &str, dormant: bool) -> boo
 }
 
 async fn persist_dormant(state: &AppState, profile: &str, id: &str, dormant: bool) -> bool {
-    let Ok(storage) = crate::session::Storage::new(profile, state.file_watch.clone()) else {
+    let Ok(storage) = aoe_core::session::Storage::new(profile, state.file_watch.clone()) else {
         return false;
     };
     let id = id.to_string();
@@ -235,7 +235,7 @@ async fn persist_dormant(state: &AppState, profile: &str, id: &str, dormant: boo
 /// process. 0, which keeps every wait, when no record tells. The record has whole seconds;
 /// rounding down can keep a wait of the previous process, never drop one of this process.
 fn process_start_ms(id: &str) -> i64 {
-    crate::process::worker_registry::load(id)
+    aoe_core::process::worker_registry::load(id)
         .ok()
         .flatten()
         .and_then(|record| i64::try_from(record.started_at).ok())
@@ -293,7 +293,7 @@ pub(super) async fn reap_idle_workers(state: &Arc<AppState>) {
             return;
         }
     };
-    let now_ms = crate::time::Timestamp::now().as_millis();
+    let now_ms = aoe_core::time::Timestamp::now().as_millis();
     for (id, profile, idle_secs, lease, (admissions, latest_seq)) in live {
         // A resume is activity: its prompt is recorded only after the worker is ready.
         let last_ms = latest.get(&id).map(|&ms| ms.max(lease.idle_baseline_ms()));
@@ -334,7 +334,7 @@ pub(super) async fn reap_idle_workers(state: &Arc<AppState>) {
             .shutdown_idle(&id, Some(observed))
             .await
         {
-            Ok(()) | Err(crate::acp::supervisor::SupervisorError::UnknownSession(_)) => {
+            Ok(()) | Err(aoe_core::acp::supervisor::SupervisorError::UnknownSession(_)) => {
                 tracing::info!(target: "acp.supervisor", session = %id, idle_secs, "auto-stopped idle structured view worker");
             }
             Err(e) => {
@@ -351,9 +351,9 @@ pub(super) async fn reap_idle_workers(state: &Arc<AppState>) {
 mod tests {
     use super::super::test_fixtures::structured_instance;
     use super::*;
-    use crate::acp::state::{SessionUsage, ToolCall, UsageCost};
-    use crate::acp::Event;
-    use crate::time::Timestamp;
+    use aoe_core::acp::state::{SessionUsage, ToolCall, UsageCost};
+    use aoe_core::acp::Event;
+    use aoe_core::time::Timestamp;
 
     /// A prompt resuming a long-quiet session has no newer event until its
     /// worker is ready, so neither the start nor a fresh epoch reads as idle,
@@ -361,7 +361,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn reaper_stops_only_an_idle_running_epoch() {
-        use crate::daemon::AcpWorkerState::{Resuming, Running};
+        use aoe_core::daemon::AcpWorkerState::{Resuming, Running};
         #[derive(Debug)]
         enum Worker {
             Starting,
@@ -400,7 +400,7 @@ mod tests {
         for (worker, reaped) in cases {
             let id = "resuming-session";
             let (_home, state, _project) = super::super::test_fixtures::test_state(id);
-            let app_dir = crate::session::get_app_dir().unwrap();
+            let app_dir = aoe_core::session::get_app_dir().unwrap();
             std::fs::write(
                 app_dir.join("config.toml"),
                 "[acp]\nauto_stop_idle_secs = 60\n",
@@ -455,13 +455,13 @@ mod tests {
                     (None, Running)
                 }
                 Worker::RunningChild => {
-                    let child = crate::acp::state::SubagentRecord {
+                    let child = aoe_core::acp::state::SubagentRecord {
                         session_id: "child".into(),
                         parent_session_id: "root".into(),
                         parent_tool_call_id: Some("msg-1".into()),
                         title: None,
                         description: None,
-                        state: crate::acp::state::SubagentState::Running,
+                        state: aoe_core::acp::state::SubagentState::Running,
                         stop_reason: None,
                         error: None,
                         cancel_capable: true,
@@ -524,7 +524,7 @@ mod tests {
         assert!(matches!(
             sup.shutdown_idle(id, Some(seen(&observed, observed.admissions())))
                 .await,
-            Err(crate::acp::supervisor::SupervisorError::Superseded(_))
+            Err(aoe_core::acp::supervisor::SupervisorError::Superseded(_))
         ));
         assert_eq!(sup.worker_state(id).await, Running);
 
@@ -539,7 +539,7 @@ mod tests {
         assert!(matches!(
             sup.shutdown_idle(id, Some(seen(&observed, admissions)))
                 .await,
-            Err(crate::acp::supervisor::SupervisorError::Superseded(_))
+            Err(aoe_core::acp::supervisor::SupervisorError::Superseded(_))
         ));
         assert_eq!(sup.worker_state(id).await, Running);
     }
@@ -552,14 +552,14 @@ mod tests {
         for publishing in [false, true] {
             let id = "arming-session";
             let (_home, state, _project) = super::super::test_fixtures::test_state(id);
-            let app_dir = crate::session::get_app_dir().unwrap();
+            let app_dir = aoe_core::session::get_app_dir().unwrap();
             std::fs::write(
                 app_dir.join("config.toml"),
                 "[acp]\nauto_stop_idle_secs = 60\n",
             )
             .unwrap();
             let stale_ms = Timestamp::now().as_millis() - 3_600_000;
-            let done = crate::acp::state::test_support::stopped("end_turn");
+            let done = aoe_core::acp::state::test_support::stopped("end_turn");
             state
                 .acp_event_store
                 .record_at(id, 1, &done, stale_ms)
@@ -617,7 +617,7 @@ mod tests {
 
             assert_eq!(
                 sup.worker_state(id).await,
-                crate::daemon::AcpWorkerState::Running,
+                aoe_core::daemon::AcpWorkerState::Running,
                 "publishing: {publishing}"
             );
             assert!(!state.instances.read().await[0].is_idle_dormant());
@@ -629,12 +629,14 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_running_child_holds_the_session_until_it_idles() {
-        use crate::acp::state::test_support::{prompt, stopped};
-        use crate::acp::state::{AcpSessionId, AcpState, AgentName, SubagentRecord, SubagentState};
-        use crate::session::Status;
+        use aoe_core::acp::state::test_support::{prompt, stopped};
+        use aoe_core::acp::state::{
+            AcpSessionId, AcpState, AgentName, SubagentRecord, SubagentState,
+        };
+        use aoe_core::session::Status;
         let id = "child-session";
         let (_home, state, _project) = super::super::test_fixtures::test_state(id);
-        let app_dir = crate::session::get_app_dir().unwrap();
+        let app_dir = aoe_core::session::get_app_dir().unwrap();
         std::fs::write(
             app_dir.join("config.toml"),
             "[acp]\nauto_stop_idle_secs = 60\n",
@@ -695,7 +697,7 @@ mod tests {
         assert!(!dormant().await, "a running child is not idle");
         assert_eq!(
             sup.worker_state(id).await,
-            crate::daemon::AcpWorkerState::Running
+            aoe_core::daemon::AcpWorkerState::Running
         );
 
         store
@@ -707,7 +709,7 @@ mod tests {
         assert!(dormant().await, "the idle child releases the worker");
         assert_ne!(
             sup.worker_state(id).await,
-            crate::daemon::AcpWorkerState::Running
+            aoe_core::daemon::AcpWorkerState::Running
         );
     }
 
@@ -715,8 +717,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn an_armed_monitor_or_pending_wakeup_holds_the_worker() {
-        use crate::acp::state::test_support::{prompt, stopped};
-        use crate::process::worker_registry;
+        use aoe_core::acp::state::test_support::{prompt, stopped};
+        use aoe_core::process::worker_registry;
         const MIN: i64 = 60_000;
         const UNREADABLE: &str = "a failed lookup counts as waiting";
         const UPDATED: &str = "a monitor armed before the update its runner outlived";
@@ -726,7 +728,7 @@ mod tests {
             tool_call_id: None,
         };
         let wakeup = |in_min: i64| Event::WakeupScheduled {
-            at: Timestamp::now() + crate::time::Duration::minutes(in_min),
+            at: Timestamp::now() + aoe_core::time::Duration::minutes(in_min),
             reason: None,
             tool_call_id: None,
         };
@@ -753,7 +755,7 @@ mod tests {
             exit_code: None,
             ended_at: None,
         };
-        let completed = Some(crate::acp::state::BackgroundTaskStatus::Completed);
+        let completed = Some(aoe_core::acp::state::BackgroundTaskStatus::Completed);
         let end = || stopped("end_turn");
         let reply = Event::AgentMessageChunk {
             text: "done".into(),
@@ -820,7 +822,7 @@ mod tests {
         for (name, events, process_age, reaped) in cases {
             let id = "watching-session";
             let (_home, state, _project) = super::super::test_fixtures::test_state(id);
-            let app_dir = crate::session::get_app_dir().unwrap();
+            let app_dir = aoe_core::session::get_app_dir().unwrap();
             std::fs::write(
                 app_dir.join("config.toml"),
                 "[acp]\nauto_stop_idle_secs = 60\n",
@@ -863,7 +865,7 @@ mod tests {
             worker_registry::save(&record).unwrap();
 
             reap_idle_workers(&state).await;
-            let running = sup.worker_state(id).await == crate::daemon::AcpWorkerState::Running;
+            let running = sup.worker_state(id).await == aoe_core::daemon::AcpWorkerState::Running;
             assert_eq!(!running, reaped, "{name}");
         }
     }
@@ -908,7 +910,7 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             }
         }
         let finished_turn = |extra: Vec<Event>, tail: Vec<Event>| {
@@ -939,10 +941,10 @@ mod tests {
             evs.extend(tail);
             evs
         };
-        use crate::session::Status::{Running, Waiting};
+        use aoe_core::session::Status::{Running, Waiting};
         let approval = Event::ApprovalRequested {
-            approval: crate::acp::approvals::Approval {
-                nonce: crate::acp::approvals::Nonce("n-1".to_string()),
+            approval: aoe_core::acp::approvals::Approval {
+                nonce: aoe_core::acp::approvals::Nonce("n-1".to_string()),
                 tool_call: tool_call("t-approval"),
                 destructive: false,
                 options: Vec::new(),
@@ -1096,7 +1098,7 @@ mod tests {
                 None => vec![],
                 Some("rate_limited") => vec![
                     Event::RateLimit {
-                        info: crate::acp::state::rate_limit_from_agent_text(LIMIT).unwrap(),
+                        info: aoe_core::acp::state::rate_limit_from_agent_text(LIMIT).unwrap(),
                     },
                     stop("rate_limited"),
                 ],
@@ -1127,7 +1129,7 @@ mod tests {
         for admitted_unstored in [false, true] {
             let id = "acp-limited-live";
             let (_home, state, _project) = super::super::test_fixtures::test_state(id);
-            state.instances.write().await[0].status = crate::session::Status::Running;
+            state.instances.write().await[0].status = aoe_core::session::Status::Running;
             let sup = &state.acp_supervisor;
             sup.test_insert_worker(id).await;
             let lease = sup.running_lease(id).unwrap();

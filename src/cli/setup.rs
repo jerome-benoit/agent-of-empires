@@ -1,6 +1,6 @@
 //! `aoe setup`: the default structured-view path, in one non-interactive run.
 //!
-//! Detection and the decision both come from `crate::acp::quickstart`, which the
+//! Detection and the decision both come from `aoe_core::acp::quickstart`, which the
 //! first-run wizard also uses, so the CLI and the wizard cannot disagree about
 //! the default agent. Both describe the machine the Daemon runs on, so a remote
 //! Daemon is refused before any local work.
@@ -11,8 +11,8 @@ use anyhow::{bail, Result};
 use clap::Args;
 use reqwest::Method;
 
-use crate::acp::client::discovery::discover_env;
-use crate::acp::quickstart::{
+use aoe_core::acp::client::discovery::discover_env;
+use aoe_core::acp::quickstart::{
     self, Detection, GatewayCredential, OTARI_QUICKSTART_URL, OTARI_SIGNUP_URL, OTARI_SUPPORT_URL,
 };
 
@@ -42,9 +42,9 @@ pub async fn run(args: SetupArgs) -> Result<()> {
     // (ADR 0004). A remote Daemon would make those two disagree.
     refuse_remote_daemon(discover_env().is_some())?;
 
-    let config = crate::session::config::Config::load_or_warn();
+    let config = aoe_core::session::config::Config::load_or_warn();
     let detection = Detection::detect_env();
-    let app_dir = crate::session::get_app_dir().ok();
+    let app_dir = aoe_core::session::get_app_dir().ok();
 
     // The explicit agent decides whether the bundled adapter matters at all, so
     // it is resolved before any install is offered: `--agent claude` replaces
@@ -174,7 +174,10 @@ pub async fn run(args: SetupArgs) -> Result<()> {
             println!("Configuration already set; nothing to change.");
         } else {
             println!();
-            println!("Configured in {}:", crate::session::config_path_display());
+            println!(
+                "Configured in {}:",
+                aoe_core::session::config_path_display()
+            );
             for (key, value, undo) in &written {
                 println!("  {key} = \"{value}\"");
                 println!("{}", undo_instruction(key, undo));
@@ -302,7 +305,7 @@ fn shell_word(value: &str) -> String {
 }
 
 /// The permitted agent keys, for a refusal message.
-fn allowed_agents(config: &crate::session::config::AcpConfig) -> String {
+fn allowed_agents(config: &aoe_core::session::config::AcpConfig) -> String {
     if config.allowed_agents.is_empty() {
         "none".to_string()
     } else {
@@ -339,7 +342,7 @@ fn bundled_target(requested: Option<&str>) -> bool {
 /// would be discarded.
 fn install_would_apply(
     detection: &Detection,
-    config: &crate::session::config::AcpConfig,
+    config: &aoe_core::session::config::AcpConfig,
     requested: Option<&str>,
 ) -> bool {
     match requested {

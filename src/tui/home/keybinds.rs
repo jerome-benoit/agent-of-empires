@@ -64,7 +64,7 @@ pub struct ActionRow {
 }
 
 /// Every action in table order with the keys `config` gives it, plus the entry warnings.
-pub fn describe(config: &crate::session::Config) -> (Vec<ActionRow>, Vec<EntryWarning>) {
+pub fn describe(config: &aoe_core::session::Config) -> (Vec<ActionRow>, Vec<EntryWarning>) {
     let strict = config.session.strict_hotkeys;
     let (km, warnings) = from_config(config);
     let join = |chords: &[Chord]| {
@@ -104,7 +104,7 @@ pub struct Reserved {
 }
 
 impl Reserved {
-    pub fn from_config(config: &crate::session::Config) -> Self {
+    pub fn from_config(config: &aoe_core::session::Config) -> Self {
         let to_chord = |(code, mods)| chord_from_parts(code, mods);
         let (live, _) = super::live_send::LiveSendChords::parse(config);
         Self {
@@ -119,7 +119,7 @@ impl Reserved {
 }
 
 /// The keymap and per-entry warnings for a config's `[keybinds]` table.
-pub fn from_config(config: &crate::session::Config) -> (Keymap, Vec<EntryWarning>) {
+pub fn from_config(config: &aoe_core::session::Config) -> (Keymap, Vec<EntryWarning>) {
     build(
         &config.keybinds,
         config.session.strict_hotkeys,

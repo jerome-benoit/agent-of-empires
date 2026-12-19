@@ -11,9 +11,9 @@ use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use agent_of_empires::acp::acp_client::AcpClient;
-use agent_of_empires::acp::control_protocol;
-use agent_of_empires::acp::state::AcpSessionId;
+use aoe_core::acp::acp_client::AcpClient;
+use aoe_core::acp::control_protocol;
+use aoe_core::acp::state::AcpSessionId;
 
 /// App data dir for the debug binary under this test's env, mirroring the
 /// XDG resolution the runner uses.
@@ -189,7 +189,7 @@ fn agent_request_during_session_new_does_not_deadlock_the_runner() {
         return;
     }
     let Some(python3) = find_python3() else {
-        agent_of_empires::test_require::skip_or_fail("python3 not found for fake ACP agent");
+        aoe_core::test_require::skip_or_fail("python3 not found for fake ACP agent");
         return;
     };
 
@@ -370,7 +370,7 @@ async fn cancelled_attach_reaps_runner_before_replacement_load_fallback() {
         return;
     }
     let Some(python3) = find_python3() else {
-        agent_of_empires::test_require::skip_or_fail("python3 not found for fake ACP agent");
+        aoe_core::test_require::skip_or_fail("python3 not found for fake ACP agent");
         return;
     };
 
@@ -484,13 +484,13 @@ for line in sys.stdin:
     assert!(
         matches!(
             attach,
-            Err(agent_of_empires::acp::acp_client::AcpError::AttachTimedOut)
+            Err(aoe_core::acp::acp_client::AcpError::AttachTimedOut)
         ),
         "delayed initialize must exceed the attach budget"
     );
     wait_for_runner_exit(&mut old.0);
     assert!(
-        !agent_of_empires::process::worker_registry::is_pid_alive(old_agent_pid),
+        !aoe_core::process::worker_registry::is_pid_alive(old_agent_pid),
         "timed-out agent {old_agent_pid} stayed live"
     );
     let retired = Command::new(bin)
@@ -602,7 +602,7 @@ fn runner_owns_handshake_and_caches_across_attaches() {
         return;
     }
     let Some(python3) = find_python3() else {
-        agent_of_empires::test_require::skip_or_fail("python3 not found for fake ACP agent");
+        aoe_core::test_require::skip_or_fail("python3 not found for fake ACP agent");
         return;
     };
 
@@ -789,11 +789,11 @@ for line in sys.stdin:
 #[tokio::test]
 #[serial_test::parallel]
 async fn streaming_during_reattach_does_not_overflow_pending_replay() {
-    use agent_of_empires::acp::control_protocol::{self, ControlBody};
-    use agent_of_empires::acp::state::Event;
+    use aoe_core::acp::control_protocol::{self, ControlBody};
+    use aoe_core::acp::state::Event;
 
     let Some(python3) = find_python3() else {
-        agent_of_empires::test_require::skip_or_fail("python3 not found for fake ACP agent");
+        aoe_core::test_require::skip_or_fail("python3 not found for fake ACP agent");
         return;
     };
     let scratch = Scratch::new("stream-reattach");
@@ -840,7 +840,7 @@ for line in sys.stdin:
     .unwrap();
     let session = "stream-reattach";
     let socket = scratch.0.join(format!("{session}.sock"));
-    let control = agent_of_empires::process::worker::control_socket_sibling(&socket);
+    let control = aoe_core::process::worker::control_socket_sibling(&socket);
     let _runner = KillOnDrop(
         Command::new(env!("CARGO_BIN_EXE_aoe"))
             .args([
@@ -957,10 +957,10 @@ for line in sys.stdin:
 #[tokio::test]
 #[serial_test::parallel]
 async fn resumed_prompt_completes_only_for_its_own_runner_request() {
-    use agent_of_empires::acp::state::Event;
+    use aoe_core::acp::state::Event;
 
     let Some(python3) = find_python3() else {
-        agent_of_empires::test_require::skip_or_fail("python3 not found for fake ACP agent");
+        aoe_core::test_require::skip_or_fail("python3 not found for fake ACP agent");
         return;
     };
     for old_first in [true, false] {
@@ -1013,7 +1013,7 @@ for line in sys.stdin:
         .unwrap();
         let session = "prompt-correlation";
         let socket = scratch.0.join(format!("{session}.sock"));
-        let control = agent_of_empires::process::worker::control_socket_sibling(&socket);
+        let control = aoe_core::process::worker::control_socket_sibling(&socket);
         let _runner = KillOnDrop(
             Command::new(env!("CARGO_BIN_EXE_aoe"))
                 .args([
@@ -1106,7 +1106,7 @@ for line in sys.stdin:
 #[test]
 fn runner_native_identity_is_announced_before_callbacks_and_never_reassigned() {
     let Some(python3) = find_python3() else {
-        agent_of_empires::test_require::skip_or_fail(
+        aoe_core::test_require::skip_or_fail(
             "python3 not found for native identity protocol agent",
         );
         return;
@@ -1338,7 +1338,7 @@ struct HeldTurnRunner {
 impl HeldTurnRunner {
     /// Returns the first control connection, with the native session established.
     async fn start(label: &str, id: &'static str) -> (Self, tokio::net::UnixStream) {
-        use agent_of_empires::acp::control_protocol::{self, ControlBody};
+        use aoe_core::acp::control_protocol::{self, ControlBody};
         use tokio::io::AsyncBufReadExt as _;
 
         let mut env = agent_of_empires::server::test_support::RuntimeEnvGuard::read_lock();
@@ -1506,12 +1506,11 @@ for line in sys.stdin:
         &self,
     ) -> (
         tokio::net::UnixListener,
-        agent_of_empires::process::worker_registry::WorkerRecord,
+        aoe_core::process::worker_registry::WorkerRecord,
     ) {
-        use agent_of_empires::process::worker_registry;
+        use aoe_core::process::worker_registry;
         let proxy_socket = self.scratch.0.join("attempt.sock");
-        let proxy_control =
-            agent_of_empires::process::worker::control_socket_sibling(&proxy_socket);
+        let proxy_control = aoe_core::process::worker::control_socket_sibling(&proxy_socket);
         let listener = tokio::net::UnixListener::bind(proxy_control).unwrap();
         let mut record = worker_registry::load(self.id).unwrap().unwrap();
         assert_eq!(record.pid, self.runner.0.id());
@@ -1534,7 +1533,7 @@ for line in sys.stdin:
 
     fn assert_runtime_alive(&mut self) {
         assert!(self.runner.0.try_wait().unwrap().is_none());
-        assert!(agent_of_empires::process::worker_registry::is_pid_alive(
+        assert!(aoe_core::process::worker_registry::is_pid_alive(
             self.agent_pid
         ));
     }
@@ -1544,23 +1543,19 @@ for line in sys.stdin:
 fn supervisor_with_prompt_in_flight(
     held: &HeldTurnRunner,
 ) -> (
-    Arc<
-        agent_of_empires::acp::supervisor::Supervisor<
-            agent_of_empires::acp::supervisor::ChannelSink,
-        >,
-    >,
-    Arc<agent_of_empires::acp::event_store::EventStore>,
+    Arc<aoe_core::acp::supervisor::Supervisor<aoe_core::acp::supervisor::ChannelSink>>,
+    Arc<aoe_core::acp::event_store::EventStore>,
     tokio::sync::broadcast::Receiver<agent_of_empires::server::AcpBroadcastFrame>,
 ) {
-    use agent_of_empires::acp::event_store::EventStore;
-    use agent_of_empires::acp::state::Event;
-    use agent_of_empires::acp::supervisor::{BroadcastSink, ChannelSink, Supervisor};
+    use aoe_core::acp::event_store::EventStore;
+    use aoe_core::acp::state::Event;
+    use aoe_core::acp::supervisor::{BroadcastSink, ChannelSink, Supervisor};
     let store = Arc::new(EventStore::open(&held.scratch.0.join("consumer.db"), 1000).unwrap());
     let (tx, rx) = tokio::sync::broadcast::channel(64);
     let sink = Arc::new(ChannelSink::new(
         tx,
         store.clone(),
-        Arc::new(agent_of_empires::acp::control_cache::ControlStateCache::new()),
+        Arc::new(aoe_core::acp::control_cache::ControlStateCache::new()),
     ));
     sink.publish(
         held.id,
@@ -1573,7 +1568,7 @@ fn supervisor_with_prompt_in_flight(
             synthesized: false,
             origin_plugin: None,
             origin_session: None,
-            origin: agent_of_empires::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         },
     );
     let supervisor = Arc::new(Supervisor::new(sink));
@@ -1585,10 +1580,10 @@ fn supervisor_with_prompt_in_flight(
 /// in the one native session the agent ever opened.
 async fn assert_original_turn_completed(
     held: &mut HeldTurnRunner,
-    store: &agent_of_empires::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     rx: &mut tokio::sync::broadcast::Receiver<agent_of_empires::server::AcpBroadcastFrame>,
 ) {
-    use agent_of_empires::acp::state::Event;
+    use aoe_core::acp::state::Event;
     let id = held.id;
     // The turn's Stopped is stored before the reattached runner's last
     // chunk, so wait for that chunk as well.
@@ -1629,11 +1624,11 @@ async fn assert_original_turn_completed(
 #[tokio::test]
 #[serial_test::serial]
 async fn borrowed_attach_timeout_preserves_real_runner_and_native_turn() {
-    use agent_of_empires::acp::control_protocol::{self, ControlBody};
-    use agent_of_empires::acp::runner_lifecycle::RunnerIdentity;
-    use agent_of_empires::acp::state::Event;
-    use agent_of_empires::acp::supervisor::SupervisorError;
-    use agent_of_empires::process::worker_registry;
+    use aoe_core::acp::control_protocol::{self, ControlBody};
+    use aoe_core::acp::runner_lifecycle::RunnerIdentity;
+    use aoe_core::acp::state::Event;
+    use aoe_core::acp::supervisor::SupervisorError;
+    use aoe_core::process::worker_registry;
 
     let (mut held, mut initial) = HeldTurnRunner::start("borrowedturn", "real-borrowed-turn").await;
     let id = held.id;
@@ -1727,7 +1722,7 @@ async fn borrowed_attach_timeout_preserves_real_runner_and_native_turn() {
     assert!(matches!(
         attaching.await.unwrap(),
         Err(SupervisorError::Acp(
-            agent_of_empires::acp::acp_client::AcpError::AttachTimedOut
+            aoe_core::acp::acp_client::AcpError::AttachTimedOut
         ))
     ));
     closed_rx.await.unwrap();
@@ -1779,8 +1774,8 @@ fn assert_proxy_copy<T>(result: std::io::Result<T>) {
 #[tokio::test]
 #[serial_test::serial]
 async fn control_connection_loss_reattaches_the_live_runner_mid_command() {
-    use agent_of_empires::acp::control_protocol::{self, ControlBody};
-    use agent_of_empires::acp::runner_lifecycle::RunnerIdentity;
+    use aoe_core::acp::control_protocol::{self, ControlBody};
+    use aoe_core::acp::runner_lifecycle::RunnerIdentity;
 
     let (mut held, initial) = HeldTurnRunner::start("ctlloss", "real-control-loss").await;
     let id = held.id;
@@ -1869,7 +1864,7 @@ async fn control_connection_loss_reattaches_the_live_runner_mid_command() {
     assert_original_turn_completed(&mut held, &store, &mut rx).await;
     assert_eq!(supervisor.running_identity(id), Some(identity));
     assert_eq!(
-        agent_of_empires::process::worker_registry::load(id)
+        aoe_core::process::worker_registry::load(id)
             .unwrap()
             .map(|record| RunnerIdentity::from_record(&record)),
         Some(identity)

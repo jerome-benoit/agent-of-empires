@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use agent_of_empires::session::{Instance, View, APP_DIR_NAME_XDG};
+use aoe_core::session::{Instance, View, APP_DIR_NAME_XDG};
 use serial_test::parallel;
 
 struct Fixture {
@@ -231,7 +231,7 @@ fn hide_commands_change_the_named_session_or_group() {
 #[tokio::test]
 #[parallel]
 async fn pin_requires_cursor_support_and_never_replays_a_patch() {
-    use agent_of_empires::daemon::{
+    use aoe_core::daemon::{
         RUNTIME_EPOCH_HEADER, RUNTIME_PROTOCOL_VERSION, RUNTIME_REVISION_HEADER,
     };
     use axum::response::IntoResponse;
@@ -453,7 +453,7 @@ fn failed_local_acquisition_never_uses_the_store() {
 #[tokio::test]
 #[parallel]
 async fn a_cityhall_daemon_refuses_reads_with_the_typed_cityhall_mode() {
-    use agent_of_empires::daemon::RUNTIME_PROTOCOL_VERSION;
+    use aoe_core::daemon::RUNTIME_PROTOCOL_VERSION;
     use std::process::Stdio;
     use std::time::Duration;
     use tokio::net::UnixDatagram;
@@ -499,8 +499,7 @@ async fn a_cityhall_daemon_refuses_reads_with_the_typed_cityhall_mode() {
             std::fs::read_to_string(log_path).unwrap()
         )
     });
-    let client =
-        agent_of_empires::daemon::local_unix_client(fixture.app.join("daemon/api.sock")).unwrap();
+    let client = aoe_core::daemon::local_unix_client(fixture.app.join("daemon/api.sock")).unwrap();
     let ready = client.runtime_info().await.unwrap();
     assert_eq!(ready.protocol_version, RUNTIME_PROTOCOL_VERSION);
     assert_eq!(
@@ -661,7 +660,7 @@ fn invalid_selected_targets_never_acquire_a_local_daemon() {
     ignore = "macOS local reads exercise shared acquisition during reuse"
 )]
 async fn read_reuse_does_not_require_an_unadopted_startup_profile() {
-    use agent_of_empires::daemon::RuntimeHealth;
+    use aoe_core::daemon::RuntimeHealth;
     use fs2::FileExt;
 
     let fixture = Fixture::new();
@@ -672,8 +671,7 @@ async fn read_reuse_does_not_require_an_unadopted_startup_profile() {
     .unwrap();
     let started = fixture.run(&["list", "--json"]);
     assert!(started.status.success(), "{started:?}");
-    let client =
-        agent_of_empires::daemon::local_unix_client(fixture.app.join("daemon/api.sock")).unwrap();
+    let client = aoe_core::daemon::local_unix_client(fixture.app.join("daemon/api.sock")).unwrap();
     let before = client.runtime_info().await.unwrap();
     assert_eq!(before.health, RuntimeHealth::Healthy);
     assert_eq!(before.profiles, ["main"]);

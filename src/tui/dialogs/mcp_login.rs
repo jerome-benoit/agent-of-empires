@@ -8,14 +8,14 @@ use reqwest::Method;
 use serde::Deserialize;
 
 use super::DialogResult;
-use crate::acp::client::{CodedError, HttpClient};
 use crate::cli::mcp::printable;
-use crate::daemon::{
+use crate::tui::components::hint_buttons::HintButtons;
+use crate::tui::styles::Theme;
+use aoe_core::acp::client::{CodedError, HttpClient};
+use aoe_core::daemon::{
     ApiErrorCode, McpLoginAction, McpLoginAttemptState, McpLoginAttemptStatus, McpLoginComplete,
     McpLoginCompleted, McpLoginStart, McpLoginStarted, McpRedirectMode,
 };
-use crate::tui::components::hint_buttons::HintButtons;
-use crate::tui::styles::Theme;
 
 const WIDTH: u16 = 80;
 const MAX_PASTE: usize = 8 * 1024;
@@ -158,11 +158,11 @@ pub(crate) enum McpLoginRequest {
 }
 
 async fn client() -> Result<HttpClient, CodedError> {
-    let endpoint = crate::acp::client::locate_daemon()
+    let endpoint = aoe_core::acp::client::locate_daemon()
         .await
-        .map_err(|_| CodedError::Http(crate::acp::client::HttpError::Transport))?;
+        .map_err(|_| CodedError::Http(aoe_core::acp::client::HttpError::Transport))?;
     HttpClient::new(endpoint)
-        .map_err(|_| CodedError::Http(crate::acp::client::HttpError::Transport))
+        .map_err(|_| CodedError::Http(aoe_core::acp::client::HttpError::Transport))
 }
 
 async fn call<T: serde::de::DeserializeOwned>(
@@ -172,7 +172,7 @@ async fn call<T: serde::de::DeserializeOwned>(
 ) -> Result<T, CodedError> {
     let value = client().await?.mutate_coded(method, path, body).await?;
     serde_json::from_value(value)
-        .map_err(|_| CodedError::Http(crate::acp::client::HttpError::Transport))
+        .map_err(|_| CodedError::Http(aoe_core::acp::client::HttpError::Transport))
 }
 
 async fn login_call<T: serde::de::DeserializeOwned>(
@@ -189,7 +189,7 @@ async fn login_call<T: serde::de::DeserializeOwned>(
         )
         .await?;
     serde_json::from_value(value)
-        .map_err(|_| CodedError::Http(crate::acp::client::HttpError::Transport))
+        .map_err(|_| CodedError::Http(aoe_core::acp::client::HttpError::Transport))
 }
 
 fn servers_path(profile: Option<&str>) -> String {
@@ -236,7 +236,7 @@ async fn poll(attempt_id: String) -> McpLoginEvent {
     )
     .await
     .unwrap_or(Err(CodedError::Http(
-        crate::acp::client::HttpError::Transport,
+        aoe_core::acp::client::HttpError::Transport,
     )));
     McpLoginEvent::Polled(polled.map_err(refusal))
 }
@@ -976,7 +976,7 @@ mod tests {
         dialog.apply(McpLoginEvent::Started(Ok(McpLoginStarted {
             attempt_id: "attempt-1".to_string(),
             authorization_url: url.to_string(),
-            redirect_mode: crate::daemon::McpRedirectMode::Paste,
+            redirect_mode: aoe_core::daemon::McpRedirectMode::Paste,
         })));
     }
 
@@ -1066,7 +1066,7 @@ mod tests {
         dialog.apply(McpLoginEvent::Started(Ok(McpLoginStarted {
             attempt_id: "attempt-1".to_string(),
             authorization_url: url.to_string(),
-            redirect_mode: crate::daemon::McpRedirectMode::Daemon,
+            redirect_mode: aoe_core::daemon::McpRedirectMode::Daemon,
         })));
     }
 
@@ -1091,7 +1091,11 @@ mod tests {
 
     #[test]
     fn an_uncertain_paste_result_checks_the_attempt_before_asking_again() {
-        let transport = || refusal(CodedError::Http(crate::acp::client::HttpError::Transport));
+        let transport = || {
+            refusal(CodedError::Http(
+                aoe_core::acp::client::HttpError::Transport,
+            ))
+        };
         let not_found = || refusal_for(Some(ApiErrorCode::McpLoginNotFound));
         for lost in [transport as fn() -> Refusal, not_found] {
             let mut dialog = listed(vec![target("docs", "global")]);

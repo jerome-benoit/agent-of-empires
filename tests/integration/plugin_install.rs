@@ -6,11 +6,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use agent_of_empires::plugin::install::{self, UpdatePreview};
-use agent_of_empires::plugin::lockfile::Lockfile;
-use agent_of_empires::plugin::registry::PluginRegistry;
-use agent_of_empires::plugin::{auto_update, update_check};
-use agent_of_empires::session::Config;
+use aoe_core::plugin::install::{self, UpdatePreview};
+use aoe_core::plugin::lockfile::Lockfile;
+use aoe_core::plugin::registry::PluginRegistry;
+use aoe_core::plugin::{auto_update, update_check};
+use aoe_core::session::Config;
 use serial_test::serial;
 use tempfile::TempDir;
 
@@ -28,7 +28,7 @@ fn isolate() -> crate::common::TestHome {
         &node,
         format!(
             "#!/bin/sh\necho {}\n",
-            agent_of_empires::acp::node::PINNED_NODE_VERSION
+            aoe_core::acp::node::PINNED_NODE_VERSION
         ),
     )
     .unwrap();
@@ -262,7 +262,7 @@ capabilities = ["net"]
     assert!(load_registry().get("acme.regrant").unwrap().active());
 
     // The grant pins the manifest bytes: a comment-only edit revokes it.
-    let installed = agent_of_empires::plugin::plugins_dir()
+    let installed = aoe_core::plugin::plugins_dir()
         .unwrap()
         .join("acme.regrant")
         .join("aoe-plugin.toml");
@@ -281,7 +281,7 @@ capabilities = ["net"]
         "capabilities = [\"net\", \"notifications\"]",
     );
     std::fs::write(&installed, text).unwrap();
-    agent_of_empires::plugin::reload_registry();
+    aoe_core::plugin::reload_registry();
     assert!(load_registry()
         .get("acme.regrant")
         .unwrap()
@@ -338,7 +338,7 @@ capabilities = ["net"]
         .unwrap();
 
     // Stale the grant so there is a disclosure to approve.
-    let installed = agent_of_empires::plugin::plugins_dir()
+    let installed = aoe_core::plugin::plugins_dir()
         .unwrap()
         .join("acme.stale")
         .join("aoe-plugin.toml");
@@ -347,7 +347,7 @@ capabilities = ["net"]
         "capabilities = [\"net\", \"notifications\"]",
     );
     std::fs::write(&installed, text).unwrap();
-    agent_of_empires::plugin::reload_registry();
+    aoe_core::plugin::reload_registry();
     let consent = install::reapprove_consent("acme.stale").unwrap();
 
     // The manifest changes again after the disclosure, with no registry
@@ -409,7 +409,7 @@ async fn unverified_github_sources_require_confirmation_without_yes() {
     std::env::remove_var("AOE_UPDATE_API_BASE");
 }
 
-async fn status_of(id: &str) -> agent_of_empires::plugin::update_check::UpdateStatus {
+async fn status_of(id: &str) -> aoe_core::plugin::update_check::UpdateStatus {
     update_check::outdated()
         .await
         .into_iter()
@@ -438,7 +438,7 @@ async fn outdated_advertises_only_featured_pinned_releases() {
     );
     tag_bare_repo(base.path(), "agent-of-empires", "pinned", "v1.0.0", false);
     let work = base.path().join("work");
-    let v1_hash = agent_of_empires::plugin::integrity::tree_hash(&work).unwrap();
+    let v1_hash = aoe_core::plugin::integrity::tree_hash(&work).unwrap();
     write_featured_versions(base.path(), id, source, &[("1.0.0", v1_hash.as_str())]);
     let v1_server = spawn_latest_release("agent-of-empires", "pinned", "v1.0.0").await;
     install::install(source, true, false).await.unwrap();
@@ -452,7 +452,7 @@ async fn outdated_advertises_only_featured_pinned_releases() {
         &[("aoe-plugin.toml", &manifest("1.1.0"))],
     );
     tag_bare_repo(base.path(), "agent-of-empires", "pinned", "v1.1.0", false);
-    let v2_hash = agent_of_empires::plugin::integrity::tree_hash(&work).unwrap();
+    let v2_hash = aoe_core::plugin::integrity::tree_hash(&work).unwrap();
     let server = spawn_latest_release("agent-of-empires", "pinned", "v1.1.0").await;
     let status = status_of(id).await;
     assert!(
@@ -527,7 +527,7 @@ async fn dev_install_claims_reserved_id_and_stays_dev() {
         src.path(),
         &format!("id = \"{id}\"\nname = \"Dev\"\nversion = \"1.0.0\"\napi_version = 2\n"),
     );
-    let tree_hash = agent_of_empires::plugin::integrity::tree_hash(&dir).unwrap();
+    let tree_hash = aoe_core::plugin::integrity::tree_hash(&dir).unwrap();
     write_featured(src.path(), id, dir.to_str().unwrap(), &tree_hash);
 
     let err = install::install("gh:acme/widget", true, true)
@@ -573,7 +573,7 @@ async fn featured_pins_gate_the_reserved_namespace() {
             src.path(),
             &format!("id = \"{id}\"\nname = \"Pinned\"\nversion = \"1.0.0\"\napi_version = 2\n"),
         );
-        let tree_hash = agent_of_empires::plugin::integrity::tree_hash(&dir).unwrap();
+        let tree_hash = aoe_core::plugin::integrity::tree_hash(&dir).unwrap();
         // The installed tree is the second listed release, so an earlier vetted
         // release must not un-verify it.
         let current = if vetted { tree_hash.as_str() } else { UNVETTED };
@@ -676,7 +676,7 @@ asset = "bin-${os}-${arch}"
 
     install::install("gh:acme/bin", true, false).await.unwrap();
 
-    let placed = agent_of_empires::plugin::plugins_dir()
+    let placed = aoe_core::plugin::plugins_dir()
         .unwrap()
         .join("acme.bin")
         .join(&asset_name);
@@ -733,7 +733,7 @@ command = ["false"]
         .to_string();
     assert!(err.contains("build step"), "got: {err}");
 
-    let installed = agent_of_empires::plugin::plugins_dir()
+    let installed = aoe_core::plugin::plugins_dir()
         .unwrap()
         .join("acme.failbuild");
     assert!(!installed.exists(), "no half-installed dir left behind");
@@ -773,9 +773,7 @@ command = ["cp", "aoe-plugin.toml", "v1-marker"]
     install::install(dir.to_str().unwrap(), true, false)
         .await
         .unwrap();
-    let installed = agent_of_empires::plugin::plugins_dir()
-        .unwrap()
-        .join("acme.upd");
+    let installed = aoe_core::plugin::plugins_dir().unwrap().join("acme.upd");
     assert!(installed.join("v1-marker").exists());
 
     // v2 at the same source now has a failing build.
@@ -883,9 +881,7 @@ command = ["cp", "aoe-plugin.toml", "marker-v2"]
     assert!(err.contains("not a terminal"), "got: {err}");
 
     // Prior version is fully intact: v1 artifact present, v2 never ran.
-    let installed = agent_of_empires::plugin::plugins_dir()
-        .unwrap()
-        .join("acme.recipe");
+    let installed = aoe_core::plugin::plugins_dir().unwrap().join("acme.recipe");
     assert!(installed.join("marker-v1").exists());
     assert!(!installed.join("marker-v2").exists());
     assert_eq!(
@@ -975,7 +971,7 @@ command = "session-helper --unsafe"
     );
 
     assert!(std::fs::read_to_string(
-        agent_of_empires::plugin::plugins_dir()
+        aoe_core::plugin::plugins_dir()
             .unwrap()
             .join("acme.agent/aoe-plugin.toml")
     )
@@ -988,7 +984,7 @@ command = "session-helper --unsafe"
         "0.2.0"
     );
     assert!(std::fs::read_to_string(
-        agent_of_empires::plugin::plugins_dir()
+        aoe_core::plugin::plugins_dir()
             .unwrap()
             .join("acme.agent/aoe-plugin.toml")
     )
@@ -1264,7 +1260,7 @@ async fn unchanged_sources_repair_missing_or_stale_approval() {
             let UpdatePreview::NoUpdate { fingerprint, .. } = preview else {
                 panic!("unchanged source should remain current");
             };
-            let installed_worker = agent_of_empires::plugin::plugins_dir()
+            let installed_worker = aoe_core::plugin::plugins_dir()
                 .unwrap()
                 .join(&id)
                 .join("worker.js");
@@ -1282,13 +1278,13 @@ async fn unchanged_sources_repair_missing_or_stale_approval() {
         assert!(!Config::load().unwrap().plugins[&id].enabled);
         install::set_enabled(&id, true).unwrap();
 
-        let installed = agent_of_empires::plugin::plugins_dir()
+        let installed = aoe_core::plugin::plugins_dir()
             .unwrap()
             .join(&id)
             .join("aoe-plugin.toml");
         match damage {
             Damage::MissingGrant | Damage::PartialGrant => {
-                agent_of_empires::session::update_config(|config| {
+                aoe_core::session::update_config(|config| {
                     let grant = &mut config.plugins.get_mut(&id).unwrap().grant;
                     if matches!(damage, Damage::PartialGrant) {
                         grant.as_mut().unwrap().capabilities.clear();

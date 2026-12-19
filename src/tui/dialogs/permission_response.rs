@@ -111,7 +111,10 @@ const ALL_CHOICES: [(&str, PermissionResponseChoice); 3] = [
 ];
 
 impl PermissionResponseDialog {
-    pub fn new(session_title: &str, allow_always: Option<&[crate::agents::KeyToken<'_>]>) -> Self {
+    pub fn new(
+        session_title: &str,
+        allow_always: Option<&[aoe_core::agents::KeyToken<'_>]>,
+    ) -> Self {
         Self::build(session_title, allow_always.is_some(), None)
     }
 
@@ -349,8 +352,8 @@ mod tests {
     /// Stand-in for a real agent's `allow_always` mapping. `Some(&[])` would
     /// also satisfy `.is_some()` but reads as "supported with zero
     /// keystrokes", a footgun if copy-pasted into a real `AgentDef`.
-    const ALLOW_ALWAYS: Option<&[crate::agents::KeyToken<'static>]> =
-        Some(&[crate::agents::KeyToken::Literal("2")]);
+    const ALLOW_ALWAYS: Option<&[aoe_core::agents::KeyToken<'static>]> =
+        Some(&[aoe_core::agents::KeyToken::Literal("2")]);
 
     fn dialog() -> PermissionResponseDialog {
         PermissionResponseDialog::new("test", ALLOW_ALWAYS)

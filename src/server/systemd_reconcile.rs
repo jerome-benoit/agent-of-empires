@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 
 use super::state::AppState;
-use crate::session::Status;
+use aoe_core::session::Status;
 
 fn count_statuses(it: impl Iterator<Item = Status>) -> (usize, usize, usize) {
     it.fold((0, 0, 0), |(r, w, i), s| match s {
@@ -23,9 +23,9 @@ pub(super) async fn push_status(state: &AppState) {
         return;
     }
     let (r, w, i) = count_statuses(state.instances.read().await.iter().map(|inst| inst.status));
-    let line = crate::process::systemd::status_line(r, w, i);
+    let line = aoe_core::process::systemd::status_line(r, w, i);
     #[cfg(unix)]
-    let _ = crate::process::systemd::notify::send(format!("STATUS={line}\n")).await;
+    let _ = aoe_core::process::systemd::notify::send(format!("STATUS={line}\n")).await;
     #[cfg(not(unix))]
     let _ = line;
 }
@@ -35,9 +35,9 @@ pub(super) fn spawn(state: Arc<AppState>) {
     if !cfg!(target_os = "linux") {
         return;
     }
-    crate::task_util::spawn_supervised(
+    aoe_core::task_util::spawn_supervised(
         "server.systemd_reconcile",
-        crate::task_util::PanicPolicy::Log,
+        aoe_core::task_util::PanicPolicy::Log,
         async move {
             // Subscribe before the first push so no change between them is lost.
             let mut rx = state.status_tx.subscribe();

@@ -3,7 +3,7 @@
 //! keyboard `<`/`>` tests exercise indirectly via save_list_width).
 
 use super::*;
-use crate::session::config::load_config;
+use aoe_core::session::config::load_config;
 use ratatui::layout::Rect;
 
 /// Stage the geometry a real side-by-side render would produce: a

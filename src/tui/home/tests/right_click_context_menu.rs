@@ -3,9 +3,9 @@
 //! click outside dismisses the menu.
 
 use super::*;
-use crate::session::config::SortOrder;
-use crate::session::Item;
 use crate::tui::dialogs::ContextMenuAction;
+use aoe_core::session::config::SortOrder;
+use aoe_core::session::Item;
 use ratatui::layout::Rect;
 
 fn setup_inner(env: &mut TestEnv) {
@@ -442,7 +442,7 @@ fn hidden_rows_list_their_subagents() {
     let view = &mut env.view;
     view.hidden_section_collapsed = false;
     for row in &rows {
-        let child = crate::daemon::SubagentSummary {
+        let child = aoe_core::daemon::SubagentSummary {
             id: "child".into(),
             title: "child task".into(),
             state: "running".into(),
@@ -481,7 +481,7 @@ fn hidden_rows_list_their_subagents() {
 #[test]
 #[serial]
 fn the_hide_row_sends_what_it_named() {
-    use crate::daemon::{NamespaceMutation, SessionMutation};
+    use aoe_core::daemon::{NamespaceMutation, SessionMutation};
     let mut own = instance_in("own", "/tmp/own", "work");
     own.hide();
     let rows = [
@@ -560,7 +560,7 @@ fn the_hide_row_sends_what_it_named() {
 #[test]
 #[serial]
 fn the_hide_key_toggles_sessions_and_groups() {
-    use crate::daemon::{NamespaceMutation, SessionMutation};
+    use aoe_core::daemon::{NamespaceMutation, SessionMutation};
     let mut own = instance_in("own", "/tmp/own", "work");
     own.hide();
     let rows = [

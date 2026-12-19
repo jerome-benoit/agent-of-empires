@@ -1,7 +1,7 @@
 use super::*;
-use crate::session::config::{update_app_state, update_config, AppStateConfig};
-use crate::tips::SHORTCUT_BAR_TIP_ID;
 use crate::tui::home::live_send::{parse_chord, parse_chord_list, LiveSendState, LiveSendTarget};
+use aoe_core::session::config::{update_app_state, update_config, AppStateConfig};
+use aoe_core::tips::SHORTCUT_BAR_TIP_ID;
 
 fn live_state() -> LiveSendState {
     LiveSendState {
@@ -58,7 +58,9 @@ fn hidden_bar_preserves_temporary_feedback_and_keyboard_actions() {
 fn shortcut_bar_setting_reloads_and_is_global_across_profiles() {
     let mut env = create_test_env_empty();
     assert!(env.view.show_shortcut_bar);
-    let profile_dir = crate::session::get_app_dir().unwrap().join("profiles/test");
+    let profile_dir = aoe_core::session::get_app_dir()
+        .unwrap()
+        .join("profiles/test");
     std::fs::write(
         profile_dir.join("config.toml"),
         "[session]\nshow_shortcut_bar = true\n",
@@ -82,7 +84,7 @@ fn shortcut_bar_tip_waits_for_idle_and_persists_seen_state() {
     update_app_state(|state| state.sessions_created = 30).unwrap();
     env.view.refresh_shortcut_bar_tip();
     assert!(!env.view.try_present_shortcut_bar_tip());
-    crate::tips::record_session_creations(1);
+    aoe_core::tips::record_session_creations(1);
     env.view.reload();
     assert_eq!(
         env.view.pending_tip_pop.map(|tip| tip.id),

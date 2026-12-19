@@ -76,7 +76,7 @@ fn selected_profile<'a>(
             // A resolved but absent default is a user-state refusal.
             None => match &snapshot.resolved_default_profile {
                 Some(name) => {
-                    crate::session::validate_profile_name(name).map_err(|error| {
+                    aoe_core::session::validate_profile_name(name).map_err(|error| {
                         ReadFailure::exit(
                             1,
                             format!("Error: {}\n", terminal_text(&error.to_string())),
@@ -90,7 +90,7 @@ fn selected_profile<'a>(
             },
         },
     };
-    crate::session::validate_profile_name(selected).map_err(|error| {
+    aoe_core::session::validate_profile_name(selected).map_err(|error| {
         ReadFailure::exit(1, format!("Error: {}\n", terminal_text(&error.to_string())))
     })?;
     snapshot
@@ -329,22 +329,22 @@ fn session_json(
         parent_session_id: session.parent_session_id.clone(),
         systemd_unit: (systemd_active
             && session.state.as_str() == "live"
-            && crate::process::systemd::has_process(session.status.session_status()))
-        .then(|| crate::process::systemd::unit_glob(&session.id)),
+            && aoe_core::process::systemd::has_process(session.status.session_status()))
+        .then(|| aoe_core::process::systemd::unit_glob(&session.id)),
     })
 }
 
-fn wire_instant(value: Option<&str>) -> Result<Option<crate::time::Timestamp>, ReadFailure> {
+fn wire_instant(value: Option<&str>) -> Result<Option<aoe_core::time::Timestamp>, ReadFailure> {
     value
         .map(|value| {
-            crate::time::Timestamp::parse_rfc3339(value)
+            aoe_core::time::Timestamp::parse_rfc3339(value)
                 .map_err(|_| ReadFailure::post("schema_invalid"))
         })
         .transpose()
 }
 
-fn wire_instant_at(value: &str) -> Result<crate::time::Timestamp, ReadFailure> {
-    crate::time::Timestamp::parse_rfc3339(value).map_err(|_| ReadFailure::post("schema_invalid"))
+fn wire_instant_at(value: &str) -> Result<aoe_core::time::Timestamp, ReadFailure> {
+    aoe_core::time::Timestamp::parse_rfc3339(value).map_err(|_| ReadFailure::post("schema_invalid"))
 }
 
 fn render_status(
@@ -453,13 +453,13 @@ fn render_show(
             status: &'static str,
             state: &'static str,
             #[serde(skip_serializing_if = "Option::is_none")]
-            trashed_at: Option<crate::time::Timestamp>,
+            trashed_at: Option<aoe_core::time::Timestamp>,
             #[serde(skip_serializing_if = "Option::is_none")]
-            archived_at: Option<crate::time::Timestamp>,
+            archived_at: Option<aoe_core::time::Timestamp>,
             #[serde(skip_serializing_if = "Option::is_none")]
-            snoozed_until: Option<crate::time::Timestamp>,
+            snoozed_until: Option<aoe_core::time::Timestamp>,
             #[serde(skip_serializing_if = "Option::is_none")]
-            pinned_at: Option<crate::time::Timestamp>,
+            pinned_at: Option<aoe_core::time::Timestamp>,
             #[serde(skip_serializing_if = "Option::is_none")]
             agent_session_id: Option<String>,
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -480,7 +480,7 @@ fn render_show(
         return json_lines(&ShowJson {
             id: session.id.clone(),
             title: session.title.clone(),
-            default_name: crate::session::civilizations::is_default_civ_name(&session.title),
+            default_name: aoe_core::session::civilizations::is_default_civ_name(&session.title),
             path: session.project_path.clone(),
             group: session.group_path.clone(),
             tool: session.tool.clone(),
@@ -577,7 +577,7 @@ fn render_show(
 fn tmux_session_id(sessions: &[&SessionRead]) -> Result<String, ReadFailure> {
     let name = std::env::var("TMUX_PANE")
         .ok()
-        .and_then(|_| crate::tmux::get_current_session_name())
+        .and_then(|_| aoe_core::tmux::get_current_session_name())
         .ok_or_else(|| {
             ReadFailure::refuse(
                 super::RENDERER_INTERNAL,
@@ -587,7 +587,7 @@ fn tmux_session_id(sessions: &[&SessionRead]) -> Result<String, ReadFailure> {
         })?;
     sessions
         .iter()
-        .find(|session| crate::tmux::agent_session_belongs_to(&name, &session.id))
+        .find(|session| aoe_core::tmux::agent_session_belongs_to(&name, &session.id))
         .map(|session| session.id.clone())
         .ok_or_else(|| {
             ReadFailure::refuse(
@@ -759,7 +759,7 @@ fn render_profiles(snapshot: &SnapshotData) -> Result<String, ReadFailure> {
         .filter(|profile| profile.listed)
         .map(|profile| profile.name.as_str())
         .collect();
-    names.sort_by(|a, b| crate::session::profile_display_order(a, b));
+    names.sort_by(|a, b| aoe_core::session::profile_display_order(a, b));
     let mut output = String::from("Profiles:\n");
     for name in names {
         let display_name = terminal_text(name);
@@ -966,7 +966,7 @@ fn render_json(rendered: serde_json::Result<String>) -> Result<String, ReadFailu
 /// against, so the value passes through untouched.
 fn collapse_home(value: &str, home: Option<&Path>) -> String {
     match home {
-        Some(home) => crate::util::collapse_home(value, &home.to_string_lossy()),
+        Some(home) => aoe_core::util::collapse_home(value, &home.to_string_lossy()),
         None => value.to_string(),
     }
 }
@@ -1099,7 +1099,7 @@ mod tests {
 
     mod instance_projection_tests {
         use super::*;
-        use crate::session::Instance;
+        use aoe_core::session::Instance;
 
         fn session_json(inst: &Instance, profile: &str, systemd_active: bool) -> SessionJson {
             let mut wire = SessionRead::from_instance(inst);

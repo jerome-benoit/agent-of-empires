@@ -14,7 +14,7 @@ use serde_json::json;
 mod auto;
 
 use super::{api_error, AppState};
-use crate::plugin::suggestions::{self, PrepareRefusal, Preset, Provider};
+use aoe_core::plugin::suggestions::{self, PrepareRefusal, Preset, Provider};
 use axum::http::StatusCode;
 
 pub(crate) use auto::spawn as spawn_auto_start;
@@ -54,13 +54,13 @@ fn body_expected_profile(body: &[u8]) -> Result<Option<String>, axum::response::
 /// Daemon does not serve, so a switch between selecting and sending cannot land
 /// the action on the new profile.
 fn wrong_profile(
-    host: &crate::plugin::host::PluginHost,
+    host: &aoe_core::plugin::host::PluginHost,
     expected: Option<&str>,
 ) -> Option<axum::response::Response> {
     let served = host.suggestions_profile();
     expected.filter(|expected| *expected != served).map(|_| {
         super::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::ProfileMismatch,
+            aoe_core::daemon::ApiErrorCode::ProfileMismatch,
             format!(
                 "This Daemon serves profile {served}, not the one you selected; nothing changed"
             ),
@@ -191,7 +191,7 @@ pub async fn get_suggestions(State(state): State<Arc<AppState>>) -> impl IntoRes
     let result = tokio::task::spawn_blocking(move || {
         let providers = suggestions::providers();
         // Disk reads stay off the store lock.
-        let registered = crate::session::projects::load_merged(&profile)?;
+        let registered = aoe_core::session::projects::load_merged(&profile)?;
         let (mut snapshot, mappings, links, presets) =
             host.with_suggestions_db(|conn, profile| {
                 let mut snapshot = suggestions::snapshot(conn, profile, &providers)?;
@@ -224,7 +224,7 @@ pub async fn get_suggestions(State(state): State<Arc<AppState>>) -> impl IntoRes
             suggestions::attach_started(&mut snapshot, &started);
             suggestions::attach_refreshing(&mut snapshot, &refreshing);
             snapshot["profile"] = json!(reported_profile);
-            snapshot["setup_offered"] = json!(crate::plugin::featured::FeaturedIndex::load()
+            snapshot["setup_offered"] = json!(aoe_core::plugin::featured::FeaturedIndex::load()
                 .is_ok_and(|index| index.offers_suggestions()));
             Json(snapshot).into_response()
         }
@@ -346,7 +346,7 @@ async fn set_dismissed(
     .await;
     match result {
         Ok(Ok(true)) => {
-            use crate::telemetry::feature_use::{record, FeatureUse};
+            use aoe_core::telemetry::feature_use::{record, FeatureUse};
             record(if dismissed {
                 FeatureUse::SuggestDismiss
             } else {
@@ -397,7 +397,7 @@ pub(crate) async fn push_agent_suggestion(
     }
     match result {
         Ok(Ok(value)) => Ok(value["id"].as_str().unwrap_or_default().to_string()),
-        Ok(Err(error)) if error.code == crate::plugin::protocol::codes::INVALID_PARAMS => {
+        Ok(Err(error)) if error.code == aoe_core::plugin::protocol::codes::INVALID_PARAMS => {
             Err((StatusCode::BAD_REQUEST, "validation_failed", error.message))
         }
         Ok(Err(error)) => Err((StatusCode::INTERNAL_SERVER_ERROR, "internal", error.message)),
@@ -516,8 +516,8 @@ pub async fn update_suggestion_source(
     match stored {
         Ok(Ok(())) => {
             if !body.enabled {
-                crate::telemetry::feature_use::record(
-                    crate::telemetry::feature_use::FeatureUse::SuggestStopKind,
+                aoe_core::telemetry::feature_use::record(
+                    aoe_core::telemetry::feature_use::FeatureUse::SuggestStopKind,
                 );
             }
         }
@@ -668,7 +668,7 @@ pub async fn patch_suggestion_prefs(
 
 /// The prefill of item `id`: `None` when it is no longer published.
 fn prefill_for(
-    host: &crate::plugin::host::PluginHost,
+    host: &aoe_core::plugin::host::PluginHost,
     provider: &Provider,
     id: &str,
 ) -> anyhow::Result<Option<Result<serde_json::Value, PrepareRefusal>>> {
@@ -694,7 +694,7 @@ fn refusal_response(refusal: PrepareRefusal) -> axum::response::Response {
             "validation_failed",
             format!(
                 "The expanded prompt exceeds {} bytes",
-                crate::session::MAX_INITIAL_PROMPT_BYTES
+                aoe_core::session::MAX_INITIAL_PROMPT_BYTES
             ),
         ),
         PrepareRefusal::Registry(error) => internal(error),
@@ -720,7 +720,7 @@ pub struct StartBody {
     approve_hooks: bool,
     /// The fingerprint of the `hooks_need_trust` answer being approved.
     #[serde(default)]
-    review_fingerprint: Option<crate::daemon::CreationTrustFingerprint>,
+    review_fingerprint: Option<aoe_core::daemon::CreationTrustFingerprint>,
 }
 
 fn start_failed(reason: impl Into<String>, hint: &str) -> axum::response::Response {
@@ -740,12 +740,12 @@ fn start_failed(reason: impl Into<String>, hint: &str) -> axum::response::Respon
 
 /// Saves `path` as the Project of the item's repo. `Err` is a user-facing refusal.
 fn link_project(
-    host: &crate::plugin::host::PluginHost,
+    host: &aoe_core::plugin::host::PluginHost,
     provider: &Provider,
     id: &str,
     path: &str,
 ) -> anyhow::Result<Result<(), String>> {
-    let registered = crate::session::projects::load_merged(&host.suggestions_profile())?;
+    let registered = aoe_core::session::projects::load_merged(&host.suggestions_profile())?;
     host.with_suggestions_db(|conn, profile| {
         let Some((item, existing)) =
             suggestions::find_item_with_mapping(conn, profile, provider, id)?
@@ -820,7 +820,7 @@ async fn start_outcome(
         return (status, Json(body)).into_response();
     }
     {
-        use crate::telemetry::feature_use::{record, FeatureUse};
+        use aoe_core::telemetry::feature_use::{record, FeatureUse};
         record(match code {
             "creation_trust_changed" | "hooks_need_trust" | "agent_hooks_not_approved" => {
                 FeatureUse::SuggestFailHooks
@@ -861,7 +861,7 @@ async fn start_outcome(
         }
         "sandbox_unavailable" => format!(
             "Start {} and try again, or use Start with changes to run without the sandbox.",
-            crate::containers::get_container_runtime().display_name()
+            aoe_core::containers::get_container_runtime().display_name()
         ),
         _ => "Try again, or use Start with changes to see the full error.".to_string(),
     };
@@ -871,7 +871,7 @@ async fn start_outcome(
         .unwrap_or_else(|| format!("The Session could not be created ({status})"));
     if code == "sandbox_unavailable" {
         // The hint repeats the create reason's own "Start {runtime}, then try again."
-        let runtime = crate::containers::get_container_runtime().display_name();
+        let runtime = aoe_core::containers::get_container_runtime().display_name();
         if let Some(cause) = reason.strip_suffix(&format!(" Start {runtime}, then try again.")) {
             reason = cause.to_string();
         }
@@ -888,9 +888,9 @@ fn create_body(
     prompt: Option<&str>,
     (trust_hooks, trust_review): (
         Option<bool>,
-        Option<crate::daemon::CreationTrustFingerprint>,
+        Option<aoe_core::daemon::CreationTrustFingerprint>,
     ),
-) -> serde_json::Result<crate::daemon::CreateSessionBody> {
+) -> serde_json::Result<aoe_core::daemon::CreateSessionBody> {
     serde_json::from_value(json!({
         "title": prefill["title"],
         "path": path,
@@ -1063,7 +1063,7 @@ pub async fn start_suggestion(
 pub(super) async fn start_suggestion_with(
     state: &Arc<AppState>,
     body: Result<Json<StartBody>, axum::extract::rejection::JsonRejection>,
-    auto: Option<crate::plugin::suggestions::AutoOrigin>,
+    auto: Option<aoe_core::plugin::suggestions::AutoOrigin>,
     batch: Option<BatchStart>,
 ) -> axum::response::Response {
     if state.read_only {
@@ -1210,8 +1210,8 @@ pub(super) async fn start_suggestion_with(
         create,
         super::sessions::CreateOrigin {
             initial_turn: None,
-            prompt_origin: crate::daemon::PromptOrigin::Unknown,
-            via: crate::plugin::suggestions::StartedVia::Start(sent),
+            prompt_origin: aoe_core::daemon::PromptOrigin::Unknown,
+            via: aoe_core::plugin::suggestions::StartedVia::Start(sent),
             auto_start: auto,
             level_elevated: true,
             level_check: None,
@@ -1222,8 +1222,8 @@ pub(super) async fn start_suggestion_with(
     .await;
     let outcome = start_outcome(response, profile, path).await;
     if start_in && outcome.status() == StatusCode::CREATED {
-        crate::telemetry::feature_use::record(
-            crate::telemetry::feature_use::FeatureUse::SuggestStartIn,
+        aoe_core::telemetry::feature_use::record(
+            aoe_core::telemetry::feature_use::FeatureUse::SuggestStartIn,
         );
     }
     outcome
@@ -1281,13 +1281,13 @@ fn check_declared(
 fn check_preset_put(
     provider: Option<Provider>,
     criterion: &str,
-    config: &crate::session::config::Config,
+    config: &aoe_core::session::config::Config,
     preset: &Preset,
 ) -> Result<(), axum::response::Response> {
     check_declared(provider, criterion)?;
     let invalid =
         |message: String| api_error(StatusCode::BAD_REQUEST, "validation_failed", message);
-    let known_agent = crate::agents::get_agent(&preset.agent).is_some()
+    let known_agent = aoe_core::agents::get_agent(&preset.agent).is_some()
         || config
             .session
             .custom_agents
@@ -1299,11 +1299,11 @@ fn check_preset_put(
     if preset
         .prompt
         .as_deref()
-        .is_some_and(|prompt| prompt.len() > crate::session::MAX_INITIAL_PROMPT_BYTES)
+        .is_some_and(|prompt| prompt.len() > aoe_core::session::MAX_INITIAL_PROMPT_BYTES)
     {
         return Err(invalid(format!(
             "Prompt is limited to {} bytes",
-            crate::session::MAX_INITIAL_PROMPT_BYTES
+            aoe_core::session::MAX_INITIAL_PROMPT_BYTES
         )));
     }
     Ok(())
@@ -1334,11 +1334,11 @@ pub async fn get_suggestion_presets(State(state): State<Arc<AppState>>) -> impl 
     let result = tokio::task::spawn_blocking(move || {
         let profile = host.suggestions_profile();
         let defaults = suggestions::default_preset(
-            &crate::session::config::profile_config::resolve_config_or_warn(&profile),
+            &aoe_core::session::config::profile_config::resolve_config_or_warn(&profile),
         );
         let overridden = suggestions::project_default_overrides(
             &profile,
-            &crate::session::projects::load_merged(&profile)?,
+            &aoe_core::session::projects::load_merged(&profile)?,
             &defaults,
         );
         let mut stored: std::collections::HashMap<(String, String), Preset> = host
@@ -1391,7 +1391,7 @@ pub async fn put_suggestion_preset(
     let provider = find_provider(&body.provider_id);
     let result = tokio::task::spawn_blocking(move || {
         // The profile config is a disk read: keep it off the executor.
-        let config = crate::session::config::profile_config::resolve_config_or_warn(
+        let config = aoe_core::session::config::profile_config::resolve_config_or_warn(
             &host.suggestions_profile(),
         );
         if let Err(response) = check_preset_put(provider, &body.criterion, &config, &body.preset) {
@@ -1400,7 +1400,7 @@ pub async fn put_suggestion_preset(
         let defaults = suggestions::default_preset(&config);
         let overridden = suggestions::project_default_overrides(
             &host.suggestions_profile(),
-            &crate::session::projects::load_merged(&host.suggestions_profile())?,
+            &aoe_core::session::projects::load_merged(&host.suggestions_profile())?,
             &defaults,
         );
         host.with_suggestions_db(|conn, profile| {
@@ -1423,8 +1423,8 @@ pub async fn put_suggestion_preset(
     .await;
     match result {
         Ok(Ok(Ok(body))) => {
-            crate::telemetry::feature_use::record(
-                crate::telemetry::feature_use::FeatureUse::SuggestPresetEdit,
+            aoe_core::telemetry::feature_use::record(
+                aoe_core::telemetry::feature_use::FeatureUse::SuggestPresetEdit,
             );
             Json(body).into_response()
         }
@@ -1461,8 +1461,8 @@ pub async fn delete_suggestion_preset(
     .await;
     match result {
         Ok(Ok(())) => {
-            crate::telemetry::feature_use::record(
-                crate::telemetry::feature_use::FeatureUse::SuggestPresetReset,
+            aoe_core::telemetry::feature_use::record(
+                aoe_core::telemetry::feature_use::FeatureUse::SuggestPresetReset,
             );
             StatusCode::NO_CONTENT.into_response()
         }
@@ -1492,11 +1492,11 @@ pub async fn list_suggestion_projects(State(state): State<Arc<AppState>>) -> imp
         return unavailable();
     };
     let result = tokio::task::spawn_blocking(move || {
-        let registered = crate::session::projects::load_merged(&host.suggestions_profile())?;
+        let registered = aoe_core::session::projects::load_merged(&host.suggestions_profile())?;
         let projects: Vec<_> = registered
             .into_iter()
             .map(|p| {
-                let origin = crate::git::get_remote_slug(std::path::Path::new(&p.path));
+                let origin = aoe_core::git::get_remote_slug(std::path::Path::new(&p.path));
                 json!({ "name": p.name, "path": p.path, "origin": origin })
             })
             .collect();
@@ -1532,7 +1532,7 @@ pub async fn put_suggestion_mapping(
     }
     let result = tokio::task::spawn_blocking(move || {
         let profile = host.suggestions_profile();
-        let registered = crate::session::projects::load_merged(&profile)?;
+        let registered = aoe_core::session::projects::load_merged(&profile)?;
         let projects =
             match suggestions::normalize_mapping(&body.mapping_key, &body.projects, &registered) {
                 Ok(projects) => projects,
@@ -1556,8 +1556,8 @@ pub async fn put_suggestion_mapping(
     .await;
     match result {
         Ok(Ok(Ok(stored))) => {
-            crate::telemetry::feature_use::record(
-                crate::telemetry::feature_use::FeatureUse::SuggestMappingAdd,
+            aoe_core::telemetry::feature_use::record(
+                aoe_core::telemetry::feature_use::FeatureUse::SuggestMappingAdd,
             );
             Json(stored).into_response()
         }

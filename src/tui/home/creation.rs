@@ -12,7 +12,7 @@ impl HomeView {
         &mut self,
         data: NewSessionData,
         trust_hooks: Option<bool>,
-        trust_review: Option<crate::daemon::CreationTrustFingerprint>,
+        trust_review: Option<aoe_core::daemon::CreationTrustFingerprint>,
         skip_on_create: bool,
     ) {
         // The form shows its own refusal; only the recovery dialog keeps the request.
@@ -77,15 +77,16 @@ impl HomeView {
                 .filter(|i| i.source_profile == data.profile)
                 .filter_map(|i| i.worktree_info.as_ref().map(|w| w.branch.as_str()))
                 .collect();
-            let taken_branches = crate::session::builder::collect_taken_branches_for_derived_dedupe(
-                &existing_branches,
-                &data.path,
-                &data.extra_repo_paths,
-                data.worktree_enabled,
-                data.create_new_branch,
-                data.scratch,
-            );
-            if let Ok(title) = crate::session::builder::resolve_title(
+            let taken_branches =
+                aoe_core::session::builder::collect_taken_branches_for_derived_dedupe(
+                    &existing_branches,
+                    &data.path,
+                    &data.extra_repo_paths,
+                    data.worktree_enabled,
+                    data.create_new_branch,
+                    data.scratch,
+                );
+            if let Ok(title) = aoe_core::session::builder::resolve_title(
                 &data.title,
                 data.worktree_branch.as_deref(),
                 data.worktree_enabled,
@@ -103,7 +104,7 @@ impl HomeView {
             data.tool.clone()
         };
         stub.group_path = data.group.clone();
-        stub.status = crate::session::Status::Creating;
+        stub.status = aoe_core::session::Status::Creating;
         stub.yolo_mode = data.yolo_mode;
         stub.source_profile = data.profile.clone();
         // Set stub worktree_info so project-mode grouping works during creation.
@@ -115,14 +116,14 @@ impl HomeView {
             .map(ToString::to_string)
             .or_else(|| {
                 data.worktree_enabled
-                    .then(|| crate::session::builder::branch_name_from_title(&stub_title))
+                    .then(|| aoe_core::session::builder::branch_name_from_title(&stub_title))
             });
         if let Some(branch) = stub_branch {
-            stub.worktree_info = Some(crate::session::WorktreeInfo {
+            stub.worktree_info = Some(aoe_core::session::WorktreeInfo {
                 branch,
                 main_repo_path: data.path.clone(),
                 managed_by_aoe: false,
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
                 base_branch: data.base_branch.clone(),
             });
         }
@@ -157,7 +158,7 @@ impl HomeView {
             .data
             .structured
             .then(|| request.data.tool.clone())
-            .filter(|tool| tool == crate::acp::quickstart::BUNDLED_AGENT);
+            .filter(|tool| tool == aoe_core::acp::quickstart::BUNDLED_AGENT);
         let mut body = wizard_create_body(
             &request.data,
             request.trust_hooks,
@@ -233,7 +234,7 @@ impl HomeView {
         }
     }
 
-    pub(super) fn bind_in_flight_creation(&mut self, rows: &[crate::daemon::SessionResponse]) {
+    pub(super) fn bind_in_flight_creation(&mut self, rows: &[aoe_core::daemon::SessionResponse]) {
         let Some(pending) = self.pending_creation.as_mut() else {
             return;
         };
@@ -249,7 +250,7 @@ impl HomeView {
 
     pub(super) fn reconcile_in_flight_creation(
         &mut self,
-        rows: &[crate::daemon::SessionResponse],
+        rows: &[aoe_core::daemon::SessionResponse],
     ) -> bool {
         self.bind_in_flight_creation(rows);
         let Some(pending) = self.pending_creation.as_ref() else {
@@ -487,7 +488,7 @@ impl HomeView {
 
     /// Queues a notice, once per failure, when a session was created but its
     /// first prompt was not delivered. The tick path opens it.
-    pub(super) fn announce_prompt_failure(&mut self, row: &crate::daemon::SessionResponse) {
+    pub(super) fn announce_prompt_failure(&mut self, row: &aoe_core::daemon::SessionResponse) {
         let Some(error) = &row.initial_prompt_error else {
             self.prompt_failures_announced.remove(&row.id);
             self.prompt_failure_queue.retain(|(id, _)| *id != row.id);
@@ -722,10 +723,10 @@ impl HomeView {
 fn wizard_create_body(
     data: &NewSessionData,
     trust_hooks: Option<bool>,
-    trust_review: Option<crate::daemon::CreationTrustFingerprint>,
+    trust_review: Option<aoe_core::daemon::CreationTrustFingerprint>,
     agent_name: Option<String>,
-) -> crate::daemon::CreateSessionBody {
-    crate::daemon::CreateSessionBody {
+) -> aoe_core::daemon::CreateSessionBody {
+    aoe_core::daemon::CreateSessionBody {
         title: Some(data.title.clone()),
         title_typed: data.title_typed,
         size: None,
@@ -757,9 +758,9 @@ fn wizard_create_body(
         // The dialog resolved this against the selected Agent's default view, so it is
         // the view the user saw in the toggle.
         view: Some(if data.structured {
-            crate::session::View::Structured
+            aoe_core::session::View::Structured
         } else {
-            crate::session::View::Terminal
+            aoe_core::session::View::Terminal
         }),
         agent_name,
         agent_model: None,
@@ -773,10 +774,10 @@ fn wizard_create_body(
         // rebuilds the seed from it and re-checks fork capability, choosing the
         // structured or terminal shape from the requested view.
         fork_from: match &data.fork_seed {
-            Some(crate::session::ForkSeed::Structured {
+            Some(aoe_core::session::ForkSeed::Structured {
                 parent_acp_session_id,
             }) => Some(parent_acp_session_id.clone()),
-            Some(crate::session::ForkSeed::Terminal { parent, .. }) => {
+            Some(aoe_core::session::ForkSeed::Terminal { parent, .. }) => {
                 Some(parent.session_id.clone())
             }
             None => None,
@@ -792,8 +793,8 @@ fn wizard_create_body(
 }
 
 /// Human label for a creation phase, shown beside the running hook command.
-fn phase_label(phase: crate::daemon::CreationPhase) -> &'static str {
-    use crate::daemon::CreationPhase;
+fn phase_label(phase: aoe_core::daemon::CreationPhase) -> &'static str {
+    use aoe_core::daemon::CreationPhase;
     match phase {
         CreationPhase::Reserving => "Reserving",
         CreationPhase::Provisioning => "Preparing",

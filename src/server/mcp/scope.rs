@@ -9,7 +9,7 @@ use rmcp::model::{CallToolRequestParams, CallToolResult};
 use serde_json::Value;
 
 use super::{tool_error, McpServer};
-use crate::session::Instance;
+use aoe_core::session::Instance;
 
 /// Tools a scoped caller may use. `suggest_session` is left out: it is not tied to a session.
 const SCOPED_TOOLS: [&str; 14] = [

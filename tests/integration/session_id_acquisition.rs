@@ -1,7 +1,7 @@
 //! Native session ID acquisition and launch lifecycle regressions.
 
-use agent_of_empires::session::{GroupTree, Instance, LaunchSidOutcome, Status, Storage};
-use agent_of_empires::tmux;
+use aoe_core::session::{GroupTree, Instance, LaunchSidOutcome, Status, Storage};
+use aoe_core::tmux;
 use serial_test::serial;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
@@ -69,7 +69,7 @@ struct IsolatedHome {
 impl IsolatedHome {
     fn new() -> Self {
         let home = setup_temp_home();
-        disable_systemd_scopes(&agent_of_empires::session::get_app_dir().unwrap());
+        disable_systemd_scopes(&aoe_core::session::get_app_dir().unwrap());
         let runtime_dir = tempfile::tempdir().unwrap();
         Self {
             _runtime: EnvRestore::set("XDG_RUNTIME_DIR", runtime_dir.path()),
@@ -85,7 +85,7 @@ impl IsolatedHome {
 }
 
 fn acknowledge_agent_hooks() {
-    agent_of_empires::session::update_app_state(|state| {
+    aoe_core::session::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge agent hooks in isolated test home");
@@ -103,7 +103,7 @@ fn tmux_available() -> bool {
 #[serial]
 fn start_with_size_opts_returns_skipped_when_pane_preexists() {
     if !tmux_available() {
-        agent_of_empires::test_require::skip_or_fail("tmux not on PATH");
+        aoe_core::test_require::skip_or_fail("tmux not on PATH");
         return;
     }
     let _temp = IsolatedHome::new();
@@ -173,7 +173,7 @@ fn start_with_size_opts_returns_skipped_when_pane_preexists() {
 #[serial]
 fn start_with_size_opts_relaunches_a_dead_pane() {
     if !tmux_available() {
-        agent_of_empires::test_require::skip_or_fail("tmux not on PATH");
+        aoe_core::test_require::skip_or_fail("tmux not on PATH");
         return;
     }
     let temp = IsolatedHome::new();
@@ -242,7 +242,7 @@ fn start_with_size_opts_relaunches_a_dead_pane() {
 #[serial]
 fn restart_surfaces_a_pinned_fresh_launch_that_dies() {
     if !tmux_available() {
-        agent_of_empires::test_require::skip_or_fail("tmux not on PATH");
+        aoe_core::test_require::skip_or_fail("tmux not on PATH");
         return;
     }
     let temp = IsolatedHome::new();
@@ -287,10 +287,10 @@ fn restart_surfaces_a_pinned_fresh_launch_that_dies() {
     inst.tool = "claude".to_string();
     inst.command = "claude".to_string();
     inst.agent_session_id = Some(VALID_CLAUDE_UUID.to_string());
-    inst.agent_session_binding = Some(agent_of_empires::session::ConversationBinding {
+    inst.agent_session_binding = Some(aoe_core::session::ConversationBinding {
         session_id: VALID_CLAUDE_UUID.into(),
-        provenance: agent_of_empires::session::ConversationProvenance::Preallocated,
-        execution: Some(agent_of_empires::session::ExecutionBinding {
+        provenance: aoe_core::session::ConversationProvenance::Preallocated,
+        execution: Some(aoe_core::session::ExecutionBinding {
             agent: "claude".into(),
             stores: vec![temp.path().join(".claude")],
             configuration: Vec::new(),
@@ -336,7 +336,7 @@ fn restart_surfaces_a_pinned_fresh_launch_that_dies() {
 #[serial]
 fn fork_child_publication_confirms_preallocated_identity() {
     if !tmux_available() {
-        agent_of_empires::test_require::skip_or_fail("tmux not available");
+        aoe_core::test_require::skip_or_fail("tmux not available");
         return;
     }
     let temp = IsolatedHome::new();
@@ -430,8 +430,7 @@ sleep 60
             row.id == child.id
                 && row.agent_session_id == child_sid
                 && row.agent_session_binding.as_ref().is_some_and(|binding| {
-                    binding.provenance
-                        == agent_of_empires::session::ConversationProvenance::Observed
+                    binding.provenance == aoe_core::session::ConversationProvenance::Observed
                 })
         }),
         "qualified same-SID publication must confirm the fork child"

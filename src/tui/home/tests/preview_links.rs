@@ -59,7 +59,7 @@ fn trash_reader_never_opens_links_from_previous_pane() {
         Some("https://example.com/old".into())
     );
     env.view.mutate_instance(&id, |inst| {
-        inst.trashed_at = Some(crate::time::Timestamp::now())
+        inst.trashed_at = Some(aoe_core::time::Timestamp::now())
     });
     assert_eq!(env.view.preview_link_at(PANE.x, PANE.y), None);
 }
@@ -188,7 +188,7 @@ fn a_repointed_label_re_collects_targets_for_unchanged_cells() {
 fn a_non_web_target_stays_inert_until_a_prefix_allows_it() {
     // Extraction, the config reload, painting, the click hit-test and the hand-off
     // to the host terminal all follow `session.preview_link_prefixes`.
-    use crate::session::config::update_config;
+    use aoe_core::session::config::update_config;
     use ratatui::style::Modifier;
     const VSCODE: &str = "vscode://file/Users/u/notes/a.md:12";
     let mut env = create_test_env_empty();
@@ -291,16 +291,16 @@ fn every_opener_failure_ready_before_a_poll_is_reported() {
 fn the_link_policy_reloads_on_its_own() {
     // `refresh_link_policy` is what the main loop runs during live-send, when the
     // full config reload waits.
-    use crate::session::config::update_config;
+    use aoe_core::session::config::update_config;
     let mut env = create_test_env_empty();
     update_config(|c| c.session.preview_link_prefixes = vec!["vscode://file/".to_string()])
         .unwrap();
     assert!(env.view.refresh_link_policy());
     assert_eq!(env.view.preview_link_prefixes, ["vscode://file/"]);
-    assert!(crate::session::preview_link_openable("vscode://file/x"));
+    assert!(aoe_core::session::preview_link_openable("vscode://file/x"));
     assert!(!env.view.refresh_link_policy(), "unchanged");
     update_config(|c| c.session.preview_link_prefixes = Vec::new()).unwrap();
     assert!(env.view.refresh_link_policy());
     assert!(env.view.preview_link_prefixes.is_empty());
-    assert!(!crate::session::preview_link_openable("vscode://file/x"));
+    assert!(!aoe_core::session::preview_link_openable("vscode://file/x"));
 }

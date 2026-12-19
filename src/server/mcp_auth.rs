@@ -9,9 +9,9 @@ use reqwest::Url;
 use subtle::ConstantTimeEq;
 
 use super::mcp_probe::{Probe, Probes};
-use crate::mcp_oauth::{self, Discovery, OAuthError, OAuthHttp, Pkce};
-use crate::session::mcp::mcp_auth::{McpAuthKey, McpAuthKeyId};
-use crate::session::mcp::mcp_auth_store::{
+use aoe_core::mcp_oauth::{self, Discovery, OAuthError, OAuthHttp, Pkce};
+use aoe_core::session::mcp::mcp_auth::{McpAuthKey, McpAuthKeyId};
+use aoe_core::session::mcp::mcp_auth_store::{
     ClientRegistration, McpAuthStore, StoredLogin, StoredLoginSummary, TokenSet,
 };
 
@@ -123,11 +123,11 @@ pub trait LoginNotifier: Send + Sync {
     fn notify(&self, title: &str, body: &str);
 }
 
-impl LoginNotifier for crate::plugin::host::PluginHost {
+impl LoginNotifier for aoe_core::plugin::host::PluginHost {
     fn notify(&self, title: &str, body: &str) {
         self.notify_host(
             NOTICE_SOURCE,
-            crate::plugin::ui_state::Tone::Warn,
+            aoe_core::plugin::ui_state::Tone::Warn,
             title.to_string(),
             Some(body.to_string()),
         );
@@ -305,7 +305,7 @@ impl LoginManager {
         let epoch = self.core.epoch(&key.id());
         let http = &self.core.http;
         let discovery = mcp_oauth::discover(http, configured_url).await?;
-        if crate::session::mcp::mcp_auth::canonical_resource_url(&discovery.resource).ok()
+        if aoe_core::session::mcp::mcp_auth::canonical_resource_url(&discovery.resource).ok()
             != Some(key.resource().to_string())
         {
             return Err(LoginError::OAuth(OAuthError::ResourceMismatch));

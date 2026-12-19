@@ -23,12 +23,12 @@ fn restart_selected_session_requests_unsnooze_without_a_local_write() {
     // An admitted daemon submit records the cooldown; the assertion drains
     // the submission so it does not leak into the next test's feed.
     assert!(
-        respond(Ok(crate::daemon::RuntimeCursor {
+        respond(Ok(aoe_core::daemon::RuntimeCursor {
             epoch: "test".into(),
             revision: 2,
         }))
         .is_some_and(|(target, mutation)| target == id
-            && matches!(mutation, crate::daemon::SessionMutation::Restart(body) if body.unsnooze)),
+            && matches!(mutation, aoe_core::daemon::SessionMutation::Restart(body) if body.unsnooze)),
         "a proceeding restart requests an unsnooze from the daemon"
     );
     assert!(
@@ -42,10 +42,10 @@ fn restart_selected_session_requests_unsnooze_without_a_local_write() {
 fn restart_refusal_preserves_pending_fork_without_local_launch() {
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
-    crate::session::config::update_app_state(|state| state.has_acknowledged_agent_hooks = true)
+    aoe_core::session::config::update_app_state(|state| state.has_acknowledged_agent_hooks = true)
         .unwrap();
     let launched = temp.path().join("launched");
-    let _path = crate::session::test_support::install_login_shell_path_command(
+    let _path = aoe_core::session::test_support::install_login_shell_path_command(
         temp.path(),
         "codex",
         &format!(
@@ -60,11 +60,11 @@ fn restart_refusal_preserves_pending_fork_without_local_launch() {
     inst.tool = "claude".into();
     inst.command.clear();
     let sid = "11111111-1111-4111-8111-111111111111";
-    inst.resume_intent = crate::session::ResumeIntent::Fork { from: sid.into() };
-    inst.resume_binding = Some(crate::session::ConversationBinding {
+    inst.resume_intent = aoe_core::session::ResumeIntent::Fork { from: sid.into() };
+    inst.resume_binding = Some(aoe_core::session::ConversationBinding {
         session_id: sid.into(),
-        provenance: crate::session::ConversationProvenance::Observed,
-        execution: Some(crate::session::ExecutionBinding {
+        provenance: aoe_core::session::ConversationProvenance::Observed,
+        execution: Some(aoe_core::session::ExecutionBinding {
             agent: "claude".into(),
             stores: vec![temp.path().join(".claude")],
             configuration: Vec::new(),
@@ -76,8 +76,8 @@ fn restart_refusal_preserves_pending_fork_without_local_launch() {
         transcript_path: None,
     });
     let id = inst.id.clone();
-    let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(
-        crate::tmux::Session::generate_name(&id, &inst.title),
+    let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+        aoe_core::tmux::Session::generate_name(&id, &inst.title),
     );
     storage
         .update(|instances, _| {
@@ -89,7 +89,7 @@ fn restart_refusal_preserves_pending_fork_without_local_launch() {
     let mut view = HomeView::new_for_test(
         Some(profile.into()),
         AvailableTools::with_tools(&["claude", "codex"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     let mut respond = view.session_feed.command_driver_for_test();
@@ -110,9 +110,9 @@ fn restart_refusal_preserves_pending_fork_without_local_launch() {
     let rows = storage.load().unwrap();
     let row = rows.iter().find(|row| row.id == id).unwrap();
     assert!(
-        matches!(&row.resume_intent, crate::session::ResumeIntent::Fork { from } if from == sid)
+        matches!(&row.resume_intent, aoe_core::session::ResumeIntent::Fork { from } if from == sid)
     );
-    assert_eq!(row.status, crate::session::Status::Idle);
+    assert_eq!(row.status, aoe_core::session::Status::Idle);
 }
 
 /// A second restart is refused while the daemon request remains in flight,
@@ -133,7 +133,7 @@ fn restart_selected_session_skips_when_already_in_flight() {
     );
     assert_ne!(
         env.view.instance_at(0).status,
-        crate::session::Status::Starting,
+        aoe_core::session::Status::Starting,
         "the row must not be re-flipped to Starting by a dropped duplicate press"
     );
 }
@@ -162,7 +162,7 @@ async fn delete_selected_refused_during_restart() {
     assert!(result.is_ok());
     assert_ne!(
         env.view.instance_at(0).status,
-        crate::session::Status::Deleting
+        aoe_core::session::Status::Deleting
     );
     assert!(
         env.view.info_dialog.is_some(),
@@ -218,7 +218,7 @@ async fn delete_selected_refused_during_restart() {
                     .iter_mut()
                     .find(|instance| instance.id == id)
                     .unwrap()
-                    .status = crate::session::Status::Creating;
+                    .status = aoe_core::session::Status::Creating;
                 Ok(())
             })
             .unwrap();
@@ -237,14 +237,14 @@ async fn delete_selected_refused_during_restart() {
     assert_eq!(env.view.get_instance(&id).unwrap().group_path, "work");
     assert_eq!(
         env.view.get_instance(&id).unwrap().status,
-        crate::session::Status::Creating
+        aoe_core::session::Status::Creating
     );
     let (instances, groups) = Storage::open_unwatched("test")
         .unwrap()
         .load_with_groups()
         .unwrap();
     assert_eq!(instances[0].group_path, "work");
-    assert_eq!(instances[0].status, crate::session::Status::Creating);
+    assert_eq!(instances[0].status, aoe_core::session::Status::Creating);
     assert!(groups.iter().any(|group| group.path == "work"));
 }
 
@@ -254,7 +254,7 @@ async fn delete_selected_refused_during_restart() {
 #[test]
 #[serial]
 fn p_key_pins_project_on_header() {
-    use crate::session::config::GroupByMode;
+    use aoe_core::session::config::GroupByMode;
 
     let mut env = create_test_env_two_projects_mixed_attention();
     env.view.group_by = GroupByMode::Project;
@@ -299,7 +299,7 @@ fn p_key_pins_project_on_header() {
     );
     // The specific entry is kept (not just "registry non-empty") with its pin
     // flag cleared: unpin keeps the saved project, only Remove deletes it.
-    let after = crate::session::projects::load_global().unwrap();
+    let after = aoe_core::session::projects::load_global().unwrap();
     assert_eq!(after.len(), 1, "unpin must keep the registry entry");
     assert_eq!(after[0].name, "alpha");
     assert!(!after[0].pinned, "unpin must clear the pin flag");
@@ -312,8 +312,8 @@ fn p_key_pins_project_on_header() {
 #[test]
 #[serial]
 fn synthetic_scratch_bucket_is_distinct_from_real_repo() {
-    use crate::session::config::GroupByMode;
-    use crate::session::{SCRATCH_GROUP_NAME, SCRATCH_GROUP_PATH};
+    use aoe_core::session::config::GroupByMode;
+    use aoe_core::session::{SCRATCH_GROUP_NAME, SCRATCH_GROUP_PATH};
 
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
@@ -335,7 +335,7 @@ fn synthetic_scratch_bucket_is_distinct_from_real_repo() {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         AvailableTools::with_tools(&["claude"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     view.group_by = GroupByMode::Project;
@@ -396,8 +396,8 @@ fn synthetic_scratch_bucket_is_distinct_from_real_repo() {
 #[test]
 #[serial]
 fn scratch_bucket_lends_no_repo_path_for_new_session_prefill() {
-    use crate::session::config::GroupByMode;
-    use crate::session::SCRATCH_GROUP_PATH;
+    use aoe_core::session::config::GroupByMode;
+    use aoe_core::session::SCRATCH_GROUP_PATH;
 
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
@@ -417,7 +417,7 @@ fn scratch_bucket_lends_no_repo_path_for_new_session_prefill() {
     let view = HomeView::new_for_test(
         Some("test".to_string()),
         AvailableTools::with_tools(&["claude"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     assert_eq!(view.group_by, GroupByMode::Project);
@@ -432,8 +432,8 @@ fn scratch_bucket_lends_no_repo_path_for_new_session_prefill() {
 #[test]
 #[serial]
 fn unpin_profile_scoped_pin_from_all_profiles_clears_header() {
-    use crate::session::config::GroupByMode;
-    use crate::session::projects::{self, Project, ProjectScope};
+    use aoe_core::session::config::GroupByMode;
+    use aoe_core::session::projects::{self, Project, ProjectScope};
 
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
@@ -465,7 +465,8 @@ fn unpin_profile_scoped_pin_from_all_profiles_clears_header() {
 
     let tools = AvailableTools::with_tools(&["claude"]);
     let mut view =
-        HomeView::new_for_test(None, tools, crate::file_watch::FileWatchService::noop()).unwrap();
+        HomeView::new_for_test(None, tools, aoe_core::file_watch::FileWatchService::noop())
+            .unwrap();
     view.group_by = GroupByMode::Project;
     view.flat_items = view.build_flat_items();
 
@@ -519,7 +520,7 @@ async fn profile_move_group_metadata_survives_reload() {
     seed_profile("alpha", &[moved]);
     seed_profile("beta", &[]);
     let mut view = test_view(None);
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut view, &state).await;
     view.selected_session = Some("moved".into());
@@ -570,8 +571,8 @@ fn paint_never_forks_tmux_even_with_empty_absent_or_expired_caches() {
     env.view.selected_session = Some(id.clone());
     let theme = load_theme("empire");
 
-    let session_guard = crate::tmux::SessionCacheGuard::capture();
-    let pane_guard = crate::tmux::PaneMetaCacheGuard::capture();
+    let session_guard = aoe_core::tmux::SessionCacheGuard::capture();
+    let pane_guard = aoe_core::tmux::PaneMetaCacheGuard::capture();
 
     let modes = [
         ViewMode::Structured,
@@ -604,8 +605,8 @@ fn paint_never_forks_tmux_even_with_empty_absent_or_expired_caches() {
                 }
             }
 
-            crate::tmux::fork_probe::take();
-            let _armed = crate::tmux::fork_probe::arm();
+            aoe_core::tmux::fork_probe::take();
+            let _armed = aoe_core::tmux::fork_probe::arm();
             // Two frames: the first exercises cold paths (worker empty,
             // debounces arming), the second steady state.
             for _frame in 0..2 {
@@ -615,7 +616,7 @@ fn paint_never_forks_tmux_even_with_empty_absent_or_expired_caches() {
                     .draw(|f| env.view.render(f, f.area(), &theme, None))
                     .unwrap();
             }
-            let forks = crate::tmux::fork_probe::take();
+            let forks = aoe_core::tmux::fork_probe::take();
             assert_eq!(
                 forks, 0,
                 "{mode:?} with {label} caches: paint forked tmux {forks}x; \
@@ -642,21 +643,21 @@ async fn trashed_row_healing_lands_through_the_native_daemon_snapshot() {
         .unwrap();
     repo.commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])
         .unwrap();
-    let git = crate::git::GitWorktree::new(main_repo.clone()).unwrap();
+    let git = aoe_core::git::GitWorktree::new(main_repo.clone()).unwrap();
     let recorded = project.path().join("feat");
     git.create_worktree("feat", &recorded, true, None).unwrap();
     std::fs::write(recorded.join("payload"), b"retained").unwrap();
     let mut instance = Instance::new("trashed", recorded.to_str().unwrap());
-    instance.worktree_info = Some(crate::session::WorktreeInfo {
+    instance.worktree_info = Some(aoe_core::session::WorktreeInfo {
         branch: "feat".to_string(),
         main_repo_path: main_repo.to_string_lossy().into_owned(),
         managed_by_aoe: true,
-        created_at: crate::time::Timestamp::now(),
+        created_at: aoe_core::time::Timestamp::now(),
         base_branch: None,
     });
     instance.trash();
     let id = instance.id.clone();
-    let holding = crate::session::trash::trash_holding_path(&recorded, &id).unwrap();
+    let holding = aoe_core::session::trash::trash_holding_path(&recorded, &id).unwrap();
     std::fs::create_dir_all(holding.parent().unwrap()).unwrap();
     git.move_worktree(&recorded, &holding).unwrap();
     storage
@@ -669,7 +670,7 @@ async fn trashed_row_healing_lands_through_the_native_daemon_snapshot() {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         AvailableTools::with_tools(&["claude"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
 
@@ -705,28 +706,28 @@ async fn trashed_row_healing_lands_through_the_native_daemon_snapshot() {
 #[test]
 #[serial]
 fn tui_send_refuses_a_shelved_live_pane() {
-    if crate::tmux::tmux_command().arg("-V").output().is_err() {
-        crate::test_require::skip_or_fail("tmux not available");
+    if aoe_core::tmux::tmux_command().arg("-V").output().is_err() {
+        aoe_core::test_require::skip_or_fail("tmux not available");
         return;
     }
-    let shelves: [(fn(&mut Instance), crate::session::StartBlocked); 2] = [
-        (Instance::archive, crate::session::StartBlocked::Archived),
-        (Instance::trash, crate::session::StartBlocked::Trashed),
+    let shelves: [(fn(&mut Instance), aoe_core::session::StartBlocked); 2] = [
+        (Instance::archive, aoe_core::session::StartBlocked::Archived),
+        (Instance::trash, aoe_core::session::StartBlocked::Trashed),
     ];
     for (shelve, shelved_block) in shelves {
         for live_send in [false, true] {
             let mut env = create_test_env_with_sessions(1);
             let inst = env.view.instance_at(0).clone();
             env.view.mutate_instance(&inst.id, shelve);
-            let pane = crate::tmux::Session::generate_name(&inst.id, &inst.title);
-            let created = crate::tmux::tmux_command()
+            let pane = aoe_core::tmux::Session::generate_name(&inst.id, &inst.title);
+            let created = aoe_core::tmux::tmux_command()
                 .args(["new-session", "-d", "-s", &pane, "sleep", "60"])
                 .status();
             assert!(
                 created.map(|s| s.success()).unwrap_or(false),
                 "tmux new-session failed"
             );
-            crate::tmux::refresh_session_cache();
+            aoe_core::tmux::refresh_session_cache();
 
             // The branch submits a message through the daemon feed and starts
             // a live send through `enter_live_send_with`, neither of which is
@@ -745,8 +746,8 @@ fn tui_send_refuses_a_shelved_live_pane() {
                     "a shelved row must refuse a start visibly"
                 );
                 let (title, way_out) = match shelved_block {
-                    crate::session::StartBlocked::Archived => ("Session archived", "unarchive"),
-                    crate::session::StartBlocked::Trashed => ("Session in trash", "restore"),
+                    aoe_core::session::StartBlocked::Archived => ("Session archived", "unarchive"),
+                    aoe_core::session::StartBlocked::Trashed => ("Session in trash", "restore"),
                 };
                 let dialog = env.view.info_dialog.as_ref().expect("refusal dialog");
                 assert_eq!(dialog.title(), title, "live_send={live_send}");
@@ -756,10 +757,10 @@ fn tui_send_refuses_a_shelved_live_pane() {
                     dialog.message()
                 );
             }
-            let _ = crate::tmux::tmux_command()
+            let _ = aoe_core::tmux::tmux_command()
                 .args(["kill-session", "-t", &pane])
                 .output();
-            crate::tmux::test_helpers::settle_server();
+            aoe_core::tmux::test_helpers::settle_server();
             assert!(
                 env.view
                     .get_instance(&inst.id)

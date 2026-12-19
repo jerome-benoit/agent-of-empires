@@ -5,7 +5,7 @@
 //! palette.
 
 use super::*;
-use crate::session::config::{GroupByMode, SortOrder};
+use aoe_core::session::config::{GroupByMode, SortOrder};
 
 /// The persisted shared order and sort from before a switch to Custom, which Undo writes
 /// back. Workspaces no move placed stay unplaced.
@@ -116,7 +116,7 @@ impl HomeView {
     /// The workspaces lifted in the Hidden section, or in the list above it: a pin lifts its
     /// workspace under every header there, as the rows are sorted from what the filters leave.
     fn listed_pinned_workspaces(&self, hidden: bool) -> std::collections::HashSet<String> {
-        crate::session::pinned_workspaces(self.instances.values().filter(|i| {
+        aoe_core::session::pinned_workspaces(self.instances.values().filter(|i| {
             self.active_profile
                 .as_ref()
                 .is_none_or(|profile| &i.source_profile == profile)
@@ -302,7 +302,7 @@ impl HomeView {
         };
         let (freeze, switch) = self.frozen_order(order, &profile, repositories);
         self.submit_namespace_intent(
-            crate::daemon::NamespaceMutation::Reorder(crate::daemon::ReorderBody::Session {
+            aoe_core::daemon::NamespaceMutation::Reorder(aoe_core::daemon::ReorderBody::Session {
                 id: id.to_owned(),
                 profile,
                 source_group,
@@ -481,19 +481,19 @@ impl HomeView {
         after: Vec<String>,
         change: OrderChange,
     ) -> anyhow::Result<()> {
-        let freeze = crate::daemon::FrozenOrder {
+        let freeze = aoe_core::daemon::FrozenOrder {
             order,
             base: self.ordering_base(),
             groups: after,
             repositories: Some(repositories),
         };
         self.submit_namespace_intent(
-            crate::daemon::NamespaceMutation::Reorder(crate::daemon::ReorderBody::Session {
+            aoe_core::daemon::NamespaceMutation::Reorder(aoe_core::daemon::ReorderBody::Session {
                 id,
                 profile,
                 source_group,
                 destination: None,
-                direction: crate::daemon::MoveDirection::Down,
+                direction: aoe_core::daemon::MoveDirection::Down,
                 headers: Some(before),
                 freeze: Some(freeze),
             }),
@@ -532,7 +532,7 @@ impl HomeView {
     fn restore_sort(&mut self, sort: SortOrder) -> bool {
         let behind = self.session_feed.sidebar_view_pending();
         self.show_sidebar_view(self.group_by, sort);
-        let patch = crate::daemon::SidebarViewPatch {
+        let patch = aoe_core::daemon::SidebarViewPatch {
             sort: Some(sort),
             ..Default::default()
         };
@@ -621,7 +621,7 @@ impl HomeView {
             );
         }
         self.session_feed
-            .submit_workspace_ordering(crate::daemon::WorkspaceOrderingPatch {
+            .submit_workspace_ordering(aoe_core::daemon::WorkspaceOrderingPatch {
                 order,
                 repositories,
                 base: Some(base),
@@ -642,7 +642,7 @@ impl HomeView {
         order: Vec<String>,
         profile: &str,
         repositories: Option<Vec<String>>,
-    ) -> (crate::daemon::FrozenOrder, OrderChange) {
+    ) -> (aoe_core::daemon::FrozenOrder, OrderChange) {
         let snapshot = self.session_feed.applied_snapshot();
         let sessions = snapshot
             .as_ref()
@@ -664,7 +664,7 @@ impl HomeView {
             sort_changes: self.sort_changes,
         };
         (
-            crate::daemon::FrozenOrder {
+            aoe_core::daemon::FrozenOrder {
                 order,
                 base,
                 groups,
@@ -675,10 +675,10 @@ impl HomeView {
     }
 
     /// The stored row and header orders as the Daemon last published them.
-    fn ordering_base(&self) -> crate::daemon::WorkspaceOrderingBase {
+    fn ordering_base(&self) -> aoe_core::daemon::WorkspaceOrderingBase {
         let snapshot = self.session_feed.applied_snapshot();
         let contents = snapshot.as_ref().map(|snapshot| &snapshot.contents);
-        crate::daemon::WorkspaceOrderingBase {
+        aoe_core::daemon::WorkspaceOrderingBase {
             order: contents
                 .map(|c| c.placed_workspaces.clone())
                 .unwrap_or_default(),
@@ -705,7 +705,7 @@ impl HomeView {
     pub(super) fn order_change_committed(
         &mut self,
         change: OrderChange,
-        receipt: &crate::daemon::RuntimeCursor,
+        receipt: &aoe_core::daemon::RuntimeCursor,
     ) {
         match change {
             OrderChange::SwitchToCustom {
@@ -808,7 +808,7 @@ impl HomeView {
     /// `build_flat_items_by_project` ranks them in the current view and sort, is the one a
     /// move rewrites.
     fn repository_path_for_header(&self, label: &str) -> Option<String> {
-        if crate::session::is_synthetic_project_header(label) || label.contains('/') {
+        if aoe_core::session::is_synthetic_project_header(label) || label.contains('/') {
             return None;
         }
         let rank = |repo: &str| {
@@ -842,7 +842,7 @@ impl HomeView {
             .min()
             .map(|(_, repo)| repo)
             .or_else(|| {
-                crate::session::projects::unpopulated_projects(
+                aoe_core::session::projects::unpopulated_projects(
                     &std::collections::HashSet::new(),
                     &self.registered_projects,
                 )
@@ -977,7 +977,7 @@ impl HomeView {
         });
         let (freeze, switch) = frozen.unzip();
         self.submit_namespace_intent(
-            crate::daemon::NamespaceMutation::Reorder(crate::daemon::ReorderBody::Session {
+            aoe_core::daemon::NamespaceMutation::Reorder(aoe_core::daemon::ReorderBody::Session {
                 id: id.to_owned(),
                 profile,
                 source_group,
@@ -1040,7 +1040,7 @@ impl HomeView {
     pub(super) fn follow_committed_reorder(
         &mut self,
         id: &str,
-        destination: Option<&crate::daemon::GroupLocation>,
+        destination: Option<&aoe_core::daemon::GroupLocation>,
     ) {
         self.rebuild_flat_items_keeping_cursor();
         if let Some(at) = self
@@ -1084,7 +1084,7 @@ impl HomeView {
             .then(|| self.frozen_order(self.displayed_workspace_order(), &group.profile, None))
             .unzip();
         self.submit_namespace_intent(
-            crate::daemon::NamespaceMutation::Reorder(crate::daemon::ReorderBody::Group {
+            aoe_core::daemon::NamespaceMutation::Reorder(aoe_core::daemon::ReorderBody::Group {
                 group,
                 direction: move_direction(delta),
                 siblings,
@@ -1098,7 +1098,10 @@ impl HomeView {
 
     /// The profile Group behind a `repo/group` header under Repository: the one profile whose
     /// sessions sit under it. Flashes why when there is none.
-    fn nested_group_location(&mut self, header_path: &str) -> Option<crate::daemon::GroupLocation> {
+    fn nested_group_location(
+        &mut self,
+        header_path: &str,
+    ) -> Option<aoe_core::daemon::GroupLocation> {
         let (_, Some(path)) = super::rows::split_project_view_path(header_path) else {
             return None;
         };
@@ -1127,7 +1130,7 @@ impl HomeView {
                     .get(profile)
                     .is_some_and(|t| t.group_exists(path)) =>
             {
-                crate::daemon::GroupLocation {
+                aoe_core::daemon::GroupLocation {
                     profile: profile.clone(),
                     path: path.to_owned(),
                 }
@@ -1149,7 +1152,7 @@ impl HomeView {
     fn displayed_nested_siblings(
         &self,
         header_path: &str,
-        group: &crate::daemon::GroupLocation,
+        group: &aoe_core::daemon::GroupLocation,
     ) -> Vec<String> {
         let parent = |path: &str| path.rsplit_once('/').map(|(head, _)| head.to_owned());
         let repo = super::rows::split_project_view_path(header_path).0;
@@ -1173,7 +1176,7 @@ impl HomeView {
 
     /// The headers sharing `group`'s parent, profile and section, in the order the list shows
     /// them.
-    fn displayed_sibling_groups(&self, group: &crate::daemon::GroupLocation) -> Vec<String> {
+    fn displayed_sibling_groups(&self, group: &aoe_core::daemon::GroupLocation) -> Vec<String> {
         let parent = |path: &str| path.rsplit_once('/').map(|(head, _)| head.to_owned());
         let Some(tree) = self.group_trees.get(&group.profile) else {
             return Vec::new();
@@ -1203,11 +1206,11 @@ fn place_next_to(order: &mut Vec<String>, a: &str, b: &str, delta: isize) {
     order.insert(if delta > 0 { at + 1 } else { at }, moved);
 }
 
-fn move_direction(delta: isize) -> crate::daemon::MoveDirection {
+fn move_direction(delta: isize) -> aoe_core::daemon::MoveDirection {
     if delta < 0 {
-        crate::daemon::MoveDirection::Up
+        aoe_core::daemon::MoveDirection::Up
     } else {
-        crate::daemon::MoveDirection::Down
+        aoe_core::daemon::MoveDirection::Down
     }
 }
 
@@ -1271,13 +1274,13 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn the_undo_point_follows_the_stored_orders_at_its_receipt() {
-        use crate::daemon::RuntimeCursor;
         use crate::tui::session_feed::{SessionFeedResult, ViewWrite};
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::daemon::RuntimeCursor;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut view = HomeView::new_for_test(
             None,
-            crate::tmux::AvailableTools::with_tools(&["claude"]),
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::tmux::AvailableTools::with_tools(&["claude"]),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         let mut capture = view.session_feed.view_write_driver_for_test();
@@ -1501,8 +1504,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_carry_whose_placement_fails_keeps_its_move_and_reports_it() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let storage = crate::session::Storage::new_unwatched("reorder").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let storage = aoe_core::session::Storage::new_unwatched("reorder").unwrap();
         let rows: Vec<Instance> = [("one", "aaa"), ("two", "bbb")]
             .into_iter()
             .map(|(title, group)| {
@@ -1516,7 +1519,7 @@ mod tests {
             .update(|stored, groups| {
                 *stored = rows.clone();
                 *groups = ["aaa", "bbb"]
-                    .map(|path| crate::session::Group::new(path, path))
+                    .map(|path| aoe_core::session::Group::new(path, path))
                     .into();
                 Ok(())
             })
@@ -1541,7 +1544,7 @@ mod tests {
                 request_with_headers(&state, "POST", "/api/reorder", body).await;
             assert_eq!(status, axum::http::StatusCode::PAYLOAD_TOO_LARGE, "{value}");
         }
-        let ordering = crate::session::get_app_dir()
+        let ordering = aoe_core::session::get_app_dir()
             .unwrap()
             .join("workspace-ordering.json");
         std::fs::create_dir_all(&ordering).unwrap();
@@ -1567,8 +1570,8 @@ mod tests {
             (true, Some("aaa"), None, "moved"),
             (false, None, Some("bbb"), "moved"),
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
-            let storage = crate::session::Storage::new_unwatched("reorder").unwrap();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
+            let storage = aoe_core::session::Storage::new_unwatched("reorder").unwrap();
             let mut row = Instance::new("one", "/tmp/one");
             row.group_path = "aaa".into();
             if own {
@@ -1577,7 +1580,8 @@ mod tests {
             storage
                 .update(|stored, groups| {
                     *stored = vec![row.clone()];
-                    let paths = ["aaa", "bbb"].map(|path| crate::session::Group::new(path, path));
+                    let paths =
+                        ["aaa", "bbb"].map(|path| aoe_core::session::Group::new(path, path));
                     let mut tree = GroupTree::new_with_groups(stored, &paths);
                     if let Some(group) = group {
                         tree.set_hidden(group, true);
@@ -1606,8 +1610,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_group_move_on_another_sort_is_stale() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let storage = crate::session::Storage::new_unwatched("reorder").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let storage = aoe_core::session::Storage::new_unwatched("reorder").unwrap();
         let rows: Vec<Instance> = [("one", "aaa"), ("two", "bbb")]
             .into_iter()
             .map(|(title, group)| {
@@ -1620,7 +1624,7 @@ mod tests {
             .update(|stored, groups| {
                 *stored = rows.clone();
                 *groups = ["aaa", "bbb"]
-                    .map(|path| crate::session::Group::new(path, path))
+                    .map(|path| aoe_core::session::Group::new(path, path))
                     .into();
                 Ok(())
             })
@@ -1644,8 +1648,8 @@ mod tests {
         use crate::tui::session_feed::ViewWrite;
         for case in ["group", "carry", "in place"] {
             let carry = case == "carry";
-            let _home = crate::session::test_support::isolate_app_dir();
-            let storage = crate::session::Storage::new_unwatched("reorder").unwrap();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
+            let storage = aoe_core::session::Storage::new_unwatched("reorder").unwrap();
             let row = |title: &str, group: &str| {
                 let mut row = Instance::new(title, &format!("/tmp/{title}"));
                 row.group_path = group.into();
@@ -1664,7 +1668,7 @@ mod tests {
                 .update(|stored, groups| {
                     *stored = rows.clone();
                     *groups = ["ccc", "aaa", "bbb"]
-                        .map(|path| crate::session::Group::new(path, path))
+                        .map(|path| aoe_core::session::Group::new(path, path))
                         .into();
                     Ok(())
                 })
@@ -1672,8 +1676,8 @@ mod tests {
             let state = native_state(&["reorder"]).await;
             let mut view = HomeView::new_for_test(
                 Some("reorder".into()),
-                crate::tmux::AvailableTools::with_tools(&["claude"]),
-                crate::file_watch::FileWatchService::noop(),
+                aoe_core::tmux::AvailableTools::with_tools(&["claude"]),
+                aoe_core::file_watch::FileWatchService::noop(),
             )
             .unwrap();
             apply_published(&mut view, &state).await;
@@ -1724,7 +1728,7 @@ mod tests {
                 assert!(status.is_success(), "{status}: {value}");
                 assert_eq!(value["status"], "stale", "{case} {field}");
             }
-            assert!(crate::session::load_workspace_ordering()
+            assert!(aoe_core::session::load_workspace_ordering()
                 .unwrap()
                 .order
                 .is_empty());
@@ -1734,20 +1738,20 @@ mod tests {
             let (status, headers, value) =
                 request_with_headers(&state, "POST", "/api/reorder", body.clone()).await;
             assert!(status.is_success(), "{status}: {value}");
-            let receipt = crate::daemon::MutationReceipt {
+            let receipt = aoe_core::daemon::MutationReceipt {
                 cursor: receipt_cursor(&headers),
-                outcome: crate::daemon::NamespaceOutcome::Reordered(
+                outcome: aoe_core::daemon::NamespaceOutcome::Reordered(
                     serde_json::from_value(value).unwrap(),
                 ),
             };
             match respond(Ok(receipt)) {
-                Some(crate::daemon::NamespaceMutation::Reorder(sent)) => {
+                Some(aoe_core::daemon::NamespaceMutation::Reorder(sent)) => {
                     assert_eq!(serde_json::to_value(sent).unwrap(), body);
                 }
                 _ => panic!("expected the move"),
             }
             assert_eq!(
-                crate::session::load_workspace_ordering().unwrap().order,
+                aoe_core::session::load_workspace_ordering().unwrap().order,
                 expected,
                 "the move commits the order on screen with it"
             );
@@ -1813,20 +1817,20 @@ mod tests {
                 request_with_headers(&state, "POST", "/api/reorder", undo.clone()).await;
             assert!(status.is_success(), "{status}: {value}");
             assert_eq!(value["status"], "moved", "{case}");
-            let receipt = crate::daemon::MutationReceipt {
+            let receipt = aoe_core::daemon::MutationReceipt {
                 cursor: receipt_cursor(&headers),
-                outcome: crate::daemon::NamespaceOutcome::Reordered(
+                outcome: aoe_core::daemon::NamespaceOutcome::Reordered(
                     serde_json::from_value(value).unwrap(),
                 ),
             };
             match respond(Ok(receipt)) {
-                Some(crate::daemon::NamespaceMutation::Reorder(sent)) => {
+                Some(aoe_core::daemon::NamespaceMutation::Reorder(sent)) => {
                     assert_eq!(serde_json::to_value(sent).unwrap(), undo, "{case}");
                 }
                 _ => panic!("expected the Undo"),
             }
             assert_eq!(stored_groups(), ["ccc", "aaa", "bbb"], "{case}");
-            assert!(crate::session::load_workspace_ordering()
+            assert!(aoe_core::session::load_workspace_ordering()
                 .unwrap()
                 .order
                 .is_empty());

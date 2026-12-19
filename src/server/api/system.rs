@@ -20,7 +20,7 @@ use crate::server::auth::{
     handler_elevated, AuthenticatedBrowserSession, AuthenticatedDeviceClient,
 };
 use crate::server::principal::{authorize, Capability, Principal};
-use crate::session::config::settings_schema::{
+use aoe_core::session::config::settings_schema::{
     clear_path, rewrite_plugin_sections, runtime_schema, strip_local_only, validate_patch,
     validate_patch_with, PatchRejection, Scope,
 };
@@ -131,8 +131,8 @@ pub struct AgentInfo {
     /// shape is unchanged; the dashboard mirrors the shape in
     /// `web/src/lib/types.ts` (`AgentLifecycleInfo`) and renders a
     /// deprecated badge in the wizard picker and switch-agent modal.
-    #[serde(skip_serializing_if = "crate::agents::AgentLifecycle::is_active")]
-    pub lifecycle: crate::agents::AgentLifecycle,
+    #[serde(skip_serializing_if = "aoe_core::agents::AgentLifecycle::is_active")]
+    pub lifecycle: aoe_core::agents::AgentLifecycle,
     /// Command that installs the ACP adapter, when it is missing and known.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acp_install_command: Option<String>,
@@ -148,12 +148,12 @@ pub struct AgentInfo {
 /// Rows for the agents of dev plugins that `aoe serve --remote` keeps inactive: not
 /// installed, with the reason as the hint. A name already `listed` keeps its own row.
 fn remote_held_agent_infos<'a>(
-    registry: &crate::plugin::PluginRegistry,
+    registry: &aoe_core::plugin::PluginRegistry,
     listed: impl IntoIterator<Item = &'a str>,
 ) -> Vec<AgentInfo> {
-    crate::plugin::agent_integration::remote_held_catalog(
+    aoe_core::plugin::agent_integration::remote_held_catalog(
         registry,
-        crate::agents::builtin_tool_names(),
+        aoe_core::agents::builtin_tool_names(),
         listed,
     )
     .iter()
@@ -169,7 +169,7 @@ fn remote_held_agent_infos<'a>(
         always_yolo: false,
         acp_always_yolo: false,
         installed: false,
-        install_hint: crate::plugin::agent_integration::remote_held_reason(agent),
+        install_hint: aoe_core::plugin::agent_integration::remote_held_reason(agent),
         oneshot_capable: false,
         acp_capable: false,
         acp_installed: false,
@@ -177,7 +177,7 @@ fn remote_held_agent_infos<'a>(
         acp_allowed: false,
         acp_command: None,
         acp_args: Vec::new(),
-        lifecycle: crate::agents::AgentLifecycle::Active,
+        lifecycle: aoe_core::agents::AgentLifecycle::Active,
         acp_install_command: None,
         structured_only: false,
         held_by_remote: true,
@@ -187,17 +187,17 @@ fn remote_held_agent_infos<'a>(
 
 /// The bundled `aoe-agent` row, when the New Session form offers it.
 fn bundled_agent_info(
-    config: &crate::session::config::Config,
-    policy: &crate::acp::agent_policy::AgentPolicy,
+    config: &aoe_core::session::config::Config,
+    policy: &aoe_core::acp::agent_policy::AgentPolicy,
     data_dir: Option<&std::path::Path>,
     ready: impl FnOnce() -> bool,
 ) -> Option<AgentInfo> {
-    use crate::acp::quickstart::{bundled_offered, BUNDLED_AGENT};
+    use aoe_core::acp::quickstart::{bundled_offered, BUNDLED_AGENT};
     if !bundled_offered(config, policy, ready) {
         return None;
     }
     let (acp_command, acp_args) = acp_command_fields(
-        crate::acp::AgentRegistry::with_defaults().get(BUNDLED_AGENT),
+        aoe_core::acp::AgentRegistry::with_defaults().get(BUNDLED_AGENT),
         data_dir,
     );
     Some(AgentInfo {
@@ -212,7 +212,7 @@ fn bundled_agent_info(
         installed: true,
         install_hint: String::new(),
         oneshot_capable: false,
-        lifecycle: crate::agents::AgentLifecycle::Active,
+        lifecycle: aoe_core::agents::AgentLifecycle::Active,
         acp_capable: true,
         acp_installed: true,
         acp_create_ready: true,
@@ -229,10 +229,10 @@ fn bundled_agent_info(
 /// ones it pins, so a global copy of those would never run.
 fn adapter_install_command(acp_command: Option<&str>) -> Option<String> {
     let binary = adapter_binary(acp_command)?;
-    if crate::acp::adapters::is_bundled(binary) {
+    if aoe_core::acp::adapters::is_bundled(binary) {
         return None;
     }
-    crate::acp::install_hints::install_hint_for(binary).map(str::to_string)
+    aoe_core::acp::install_hints::install_hint_for(binary).map(str::to_string)
 }
 
 fn adapter_binary(acp_command: Option<&str>) -> Option<&str> {
@@ -244,7 +244,7 @@ fn adapter_binary(acp_command: Option<&str>) -> Option<&str> {
 /// matches what `supervisor::spawn_inner` actually runs. Returns
 /// `(None, [])` for agents without a registry entry.
 fn acp_command_fields(
-    spec: Option<&crate::acp::AgentSpec>,
+    spec: Option<&aoe_core::acp::AgentSpec>,
     data_dir: Option<&std::path::Path>,
 ) -> (Option<String>, Vec<String>) {
     let substitute = |value: &str| match data_dir {
@@ -267,37 +267,37 @@ fn build_custom_agent_infos(
     custom_agents: &HashMap<String, String>,
     agent_acp_cmd: &HashMap<String, String>,
     agent_detect_as: &HashMap<String, String>,
-    policy: &crate::acp::agent_policy::AgentPolicy,
+    policy: &aoe_core::acp::agent_policy::AgentPolicy,
 ) -> Vec<AgentInfo> {
     let mut entries: Vec<_> = custom_agents
         .iter()
         .filter(|(name, command)| {
             !name.trim().is_empty()
                 && !command.trim().is_empty()
-                && crate::agents::get_agent(name).is_none()
+                && aoe_core::agents::get_agent(name).is_none()
         })
         .map(|(name, _command)| {
             let own_adapter = agent_acp_cmd
                 .get(name)
-                .is_some_and(|cmd| crate::acp::AgentSpec::from_acp_cmd(name, cmd).is_ok());
-            let base = crate::acp::inherited_acp_base(name, agent_detect_as);
+                .is_some_and(|cmd| aoe_core::acp::AgentSpec::from_acp_cmd(name, cmd).is_ok());
+            let base = aoe_core::acp::inherited_acp_base(name, agent_detect_as);
             AgentInfo {
-                lifecycle: crate::agents::AgentLifecycle::Active,
+                lifecycle: aoe_core::agents::AgentLifecycle::Active,
                 kind: "custom".to_string(),
                 name: name.clone(),
                 display_name: name.clone(),
                 icon: None,
                 binary: name.clone(),
                 host_only: false,
-                always_yolo: crate::acp::runs_always_yolo(
+                always_yolo: aoe_core::acp::runs_always_yolo(
                     name,
-                    crate::session::View::Terminal,
+                    aoe_core::session::View::Terminal,
                     agent_acp_cmd,
                     agent_detect_as,
                 ),
-                acp_always_yolo: crate::acp::runs_always_yolo(
+                acp_always_yolo: aoe_core::acp::runs_always_yolo(
                     name,
-                    crate::session::View::Structured,
+                    aoe_core::session::View::Structured,
                     agent_acp_cmd,
                     agent_detect_as,
                 ),
@@ -368,7 +368,7 @@ pub async fn list_agents(
         // CityHall's create launches in the operator's first registered project, whatever the
         // caller sends, so the caller's path and scratch don't apply there.
         let project = if cityhall {
-            crate::session::projects::load_merged(&served)
+            aoe_core::session::projects::load_merged(&served)
                 .ok()
                 .and_then(|projects| projects.into_iter().next())
                 .map(|project| std::path::PathBuf::from(project.path))
@@ -376,18 +376,18 @@ pub async fn list_agents(
             path.filter(|path| !path.is_empty() && !scratch)
                 .map(std::path::PathBuf::from)
         };
-        let config = crate::session::config::profile_config::resolve_config_or_warn(&profile);
+        let config = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
         let custom_agents = &config.session.custom_agents;
         let agent_acp_cmd = &config.session.agent_acp_cmd;
         let agent_detect_as = &config.session.agent_detect_as;
-        let tools = crate::tmux::AvailableTools::detect_with_custom_agents(&config.session);
+        let tools = aoe_core::tmux::AvailableTools::detect_with_custom_agents(&config.session);
         let available = tools.available_list();
-        let acp_registry = crate::acp::AgentRegistry::with_defaults();
+        let acp_registry = aoe_core::acp::AgentRegistry::with_defaults();
         // Global config, not `config` above: the allowlist is an operator
         // control and a profile override must not widen it (#3241).
-        let policy = crate::acp::agent_policy::AgentPolicy::load();
-        let data_dir = crate::session::get_app_dir().ok();
-        let mut agents = crate::agents::listed_agents()
+        let policy = aoe_core::acp::agent_policy::AgentPolicy::load();
+        let data_dir = aoe_core::session::get_app_dir().ok();
+        let mut agents = aoe_core::agents::listed_agents()
             .map(|a| {
                 let (acp_command, acp_args) =
                     acp_command_fields(acp_registry.get(a.name), data_dir.as_deref());
@@ -398,8 +398,8 @@ pub async fn list_agents(
                     icon: None,
                     binary: a.binary.to_string(),
                     host_only: a.host_only,
-                    always_yolo: crate::agents::is_always_yolo(a.name),
-                    acp_always_yolo: crate::agents::is_always_yolo(a.name),
+                    always_yolo: aoe_core::agents::is_always_yolo(a.name),
+                    acp_always_yolo: aoe_core::agents::is_always_yolo(a.name),
                     installed: available.iter().any(|s| s == a.name),
                     install_hint: a.install_hint.to_string(),
                     oneshot_capable: a.oneshot_flag.is_some(),
@@ -416,10 +416,10 @@ pub async fn list_agents(
                 }
             })
             .collect::<Vec<_>>();
-        let registry = crate::plugin::registry();
-        let plugin_agents = crate::plugin::agent_integration::catalog(
+        let registry = aoe_core::plugin::registry();
+        let plugin_agents = aoe_core::plugin::agent_integration::catalog(
             &registry,
-            crate::agents::builtin_tool_names(),
+            aoe_core::agents::builtin_tool_names(),
             custom_agents
                 .iter()
                 .filter(|(_, command)| !command.trim().is_empty())
@@ -433,7 +433,7 @@ pub async fn list_agents(
             // A plugin's ACP agent reports its adapter, never its proxy.
             let paired = acp_registry.paired_agent(integration.tool);
             let adapter = paired.map(|agent| &agent.spec).or_else(|| {
-                crate::plugin::bundled_agents::contains(integration.tool)
+                aoe_core::plugin::bundled_agents::contains(integration.tool)
                     .then(|| acp_registry.get(integration.tool))
                     .flatten()
             });
@@ -465,16 +465,16 @@ pub async fn list_agents(
                         launch.yolo.as_ref(),
                         Some(aoe_plugin_api::agent_integration::AgentYoloDeclaration::Always)
                     ),
-                    None => crate::acp::runs_always_yolo(
+                    None => aoe_core::acp::runs_always_yolo(
                         integration.tool,
-                        crate::session::View::Terminal,
+                        aoe_core::session::View::Terminal,
                         agent_acp_cmd,
                         agent_detect_as,
                     ),
                 },
-                acp_always_yolo: crate::acp::runs_always_yolo(
+                acp_always_yolo: aoe_core::acp::runs_always_yolo(
                     integration.tool,
-                    crate::session::View::Structured,
+                    aoe_core::session::View::Structured,
                     agent_acp_cmd,
                     agent_detect_as,
                 ),
@@ -492,7 +492,7 @@ pub async fn list_agents(
                 acp_allowed: policy.allows(integration.tool),
                 acp_command,
                 acp_args,
-                lifecycle: crate::agents::AgentLifecycle::Active,
+                lifecycle: aoe_core::agents::AgentLifecycle::Active,
                 acp_install_command: None,
                 structured_only: false,
                 held_by_remote: false,
@@ -504,16 +504,16 @@ pub async fn list_agents(
             agent_detect_as,
             &policy,
         ));
-        use crate::session::builder::structured::{adapter_installed, preparation_hooks_apply};
+        use aoe_core::session::builder::structured::{adapter_installed, preparation_hooks_apply};
         let host_environment =
-            crate::session::environment::resolve_host_environment_pairs(&config.environment);
+            aoe_core::session::environment::resolve_host_environment_pairs(&config.environment);
         // The create resolves the repository's config over the profile's, which may re-alias
         // an agent through `agent_detect_as`.
         let create_config = project.as_deref().map(|path| {
-            crate::session::config::repo_config::resolve_config_with_repo_or_warn(&profile, path)
+            aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(&profile, path)
         });
         let create_environment = create_config.as_ref().map(|config| {
-            crate::session::environment::resolve_host_environment_pairs(&config.environment)
+            aoe_core::session::environment::resolve_host_environment_pairs(&config.environment)
         });
         // Without a project only the profile's hooks can run, as for scratch.
         let hooks_apply = || match project.as_deref() {
@@ -547,7 +547,7 @@ pub async fn list_agents(
             &config,
             &policy,
             data_dir.as_deref(),
-            crate::acp::quickstart::bundled_ready_cached,
+            aoe_core::acp::quickstart::bundled_ready_cached,
         ));
         agents
     })
@@ -639,8 +639,8 @@ pub async fn get_settings(
     // The profile layer reads as what a session actually runs with: the
     // profile's overrides resolved over the machine-wide values.
     let config_result = match profile {
-        Some(name) => crate::session::resolve_config(&name),
-        None => crate::session::Config::load(),
+        Some(name) => aoe_core::session::resolve_config(&name),
+        None => aoe_core::session::Config::load(),
     };
 
     match config_result {
@@ -671,7 +671,7 @@ pub async fn get_settings(
 /// machine-wide store otherwise. Unknown fields and `plugin:<id>` leaves are
 /// machine-wide, so the global-scope validation is the one that rejects them.
 fn split_patch_by_layer(
-    descriptors: &[crate::session::config::settings_schema::FieldDescriptor],
+    descriptors: &[aoe_core::session::config::settings_schema::FieldDescriptor],
     body: &serde_json::Value,
 ) -> (serde_json::Value, serde_json::Value) {
     let mut machine = serde_json::Map::new();
@@ -737,7 +737,7 @@ fn first_leaf(patch: &serde_json::Value) -> Option<String> {
 fn reject_response(rej: PatchRejection) -> axum::response::Response {
     if matches!(rej, PatchRejection::NeedsElevation { .. }) {
         return super::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::ElevationRequired,
+            aoe_core::daemon::ApiErrorCode::ElevationRequired,
             rej.message(),
         );
     }
@@ -754,11 +754,11 @@ fn reject_response(rej: PatchRejection) -> axum::response::Response {
 /// whether to reapply the temporary runtime filters.
 fn apply_machine_patch(
     mut patch: serde_json::Value,
-) -> anyhow::Result<(crate::session::Config, bool)> {
-    crate::session::update_config(|config| -> anyhow::Result<_> {
+) -> anyhow::Result<(aoe_core::session::Config, bool)> {
+    aoe_core::session::update_config(|config| -> anyhow::Result<_> {
         let mut current = serde_json::to_value(&*config)?;
-        crate::session::config::settings_schema::resolve_string_sets(&current, &mut patch);
-        crate::session::config::settings_schema::merge_json(&mut current, &patch);
+        aoe_core::session::config::settings_schema::resolve_string_sets(&current, &mut patch);
+        aoe_core::session::config::settings_schema::merge_json(&mut current, &patch);
         // The target editor sends the complete map, including removals.
         if let Some(targets) = patch.pointer("/logging/targets") {
             current["logging"]["targets"] = if targets.is_null() {
@@ -767,7 +767,7 @@ fn apply_machine_patch(
                 targets.clone()
             };
         }
-        let updated: crate::session::Config = serde_json::from_value(current)?;
+        let updated: aoe_core::session::Config = serde_json::from_value(current)?;
         let logging_changed = config.logging.default_level != updated.logging.default_level
             || config.logging.targets != updated.logging.targets;
         *config = updated;
@@ -783,12 +783,12 @@ fn apply_machine_patch(
 fn apply_profile_patch(
     name: &str,
     patch: &serde_json::Value,
-) -> anyhow::Result<crate::session::ProfileConfig> {
+) -> anyhow::Result<aoe_core::session::ProfileConfig> {
     // A settings save cannot create a profile.
-    crate::session::require_known_profile(name)?;
+    aoe_core::session::require_known_profile(name)?;
     #[cfg(test)]
     settings_write_pause(&PROFILE_PATCH_CHECKED, name);
-    crate::session::update_profile_config(name, |config| {
+    aoe_core::session::update_profile_config(name, |config| {
         let mut current = serde_json::to_value(&*config)?;
         if let Some(update_obj) = patch.as_object() {
             for (key, value) in update_obj {
@@ -985,7 +985,7 @@ async fn save_settings_patch(
         let stamp = stamp.clone();
         match write
             .run(move |applied| {
-                let result = crate::telemetry::consent::set_consent(enabled);
+                let result = aoe_core::telemetry::consent::set_consent(enabled);
                 if result.is_ok() {
                     record_applied(
                         applied,
@@ -1029,7 +1029,7 @@ async fn save_settings_patch(
                 obj.iter()
                     .filter_map(|(section, value)| {
                         let id =
-                            crate::session::config::settings_schema::section_plugin_id(section)?;
+                            aoe_core::session::config::settings_schema::section_plugin_id(section)?;
                         let keys: Vec<String> = value
                             .as_object()
                             .map(|m| m.keys().cloned().collect())
@@ -1064,8 +1064,8 @@ async fn save_settings_patch(
             if let Ok((Ok((config, changed)), _)) = &ran {
                 // No-op and restart-only edits preserve temporary runtime filters.
                 if *changed {
-                    if let Ok(app_dir) = crate::session::get_app_dir() {
-                        crate::logging::apply_persisted_config(
+                    if let Ok(app_dir) = aoe_core::session::get_app_dir() {
+                        aoe_core::logging::apply_persisted_config(
                             &config.logging.default_level,
                             &config.logging.targets,
                             &app_dir,
@@ -1128,12 +1128,12 @@ async fn save_settings_patch(
             tokio::task::spawn_blocking(move || {
                 #[cfg(test)]
                 settings_write_pause(&SETTINGS_READ_BACK, &name);
-                crate::session::resolve_config(&name)
+                aoe_core::session::resolve_config(&name)
             })
             .await
         }
         (None, Some(config)) => Ok(Ok(config)),
-        (None, None) => tokio::task::spawn_blocking(crate::session::Config::load).await,
+        (None, None) => tokio::task::spawn_blocking(aoe_core::session::Config::load).await,
     };
     let config = match effective {
         Ok(Ok(config)) => config,
@@ -1324,8 +1324,8 @@ fn internal_error() -> axum::response::Response {
 fn parse_bundle(
     body: &str,
     local_owner: bool,
-) -> anyhow::Result<crate::session::cityhall_bundle::CityHallBundle> {
-    let mut bundle = crate::session::cityhall_bundle::CityHallBundle::from_toml(body)?;
+) -> anyhow::Result<aoe_core::session::cityhall_bundle::CityHallBundle> {
+    let mut bundle = aoe_core::session::cityhall_bundle::CityHallBundle::from_toml(body)?;
     if !local_owner {
         strip_local_only(&mut bundle.settings);
     }
@@ -1344,7 +1344,7 @@ pub async fn apply_cityhall_bundle(
     let applied = tokio::task::spawn_blocking(move || {
         let bundle = parse_bundle(&body, local_owner)
             .map_err(|e| (StatusCode::BAD_REQUEST, "bad_bundle", e))?;
-        crate::session::cityhall_bundle::apply(&bundle)
+        aoe_core::session::cityhall_bundle::apply(&bundle)
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, "apply_failed", e))
     })
     .await;
@@ -1367,7 +1367,7 @@ pub async fn apply_cityhall_bundle(
 
 /// `GET /api/cityhall/bundle` returns this install's CityHall config bundle as
 /// TOML, for an admin to paste into CityHall. See
-/// `crate::session::cityhall_bundle`.
+/// `aoe_core::session::cityhall_bundle`.
 ///
 /// Refused in CityHall client mode: this is the surface an admin uses to
 /// configure workspaces, and an end user inside one has no business reading it.
@@ -1379,7 +1379,7 @@ pub async fn get_cityhall_bundle(
         return resp;
     }
     let built = tokio::task::spawn_blocking(|| {
-        crate::session::cityhall_bundle::export().and_then(|b| b.to_toml())
+        aoe_core::session::cityhall_bundle::export().and_then(|b| b.to_toml())
     })
     .await;
     match built {
@@ -1415,7 +1415,7 @@ pub async fn get_cityhall_bundle(
 /// secrets: descriptors are pure metadata (labels, widgets, validation, write
 /// policy), so this needs no elevation, only normal authentication.
 pub async fn get_settings_schema(
-) -> Json<Vec<crate::session::config::settings_schema::FieldDescriptor>> {
+) -> Json<Vec<aoe_core::session::config::settings_schema::FieldDescriptor>> {
     Json(runtime_schema())
 }
 
@@ -1425,9 +1425,9 @@ pub async fn get_settings_schema(
 /// dashboard uses it to show where a value comes from. Pure metadata derived
 /// from the same schema the surfaces render, so only normal authentication.
 pub async fn get_settings_resolved(
-) -> Json<Vec<crate::session::config::settings_schema::ResolvedSetting>> {
+) -> Json<Vec<aoe_core::session::config::settings_schema::ResolvedSetting>> {
     Json(
-        tokio::task::spawn_blocking(crate::session::config::settings_schema::resolve_all)
+        tokio::task::spawn_blocking(aoe_core::session::config::settings_schema::resolve_all)
             .await
             .unwrap_or_default(),
     )
@@ -1440,7 +1440,7 @@ pub struct ThemePatch {
     #[serde(default)]
     pub name: Option<String>,
     #[serde(default)]
-    pub color_mode: Option<crate::session::config::ColorMode>,
+    pub color_mode: Option<aoe_core::session::config::ColorMode>,
 }
 
 /// `PATCH /api/theme` sets the global theme name and/or color mode and returns
@@ -1511,7 +1511,7 @@ pub async fn update_theme(
     let result = tokio::task::spawn_blocking(move || {
         // `update_config` re-loads via `Config::load()`, so a corrupt
         // config.toml errors out instead of being replaced with defaults.
-        let theme_name = crate::session::update_config(|config| {
+        let theme_name = aoe_core::session::update_config(|config| {
             if let Some(name) = patch.name {
                 config.theme.name = name;
             }
@@ -1586,20 +1586,20 @@ pub struct TipsResponse {
 }
 
 /// Returns the web-surface tips and whether tips are enabled, composed from the
-/// shared `crate::tips` catalog plus `app_state.tips_seen` and
+/// shared `aoe_core::tips` catalog plus `app_state.tips_seen` and
 /// `session.show_tips`. A read projection, so it stays a plain GET behind the
 /// token wall like [`get_web_ui_state`]; the TUI-only tips never appear here.
 pub async fn get_tips(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let host = state.plugin_host.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let config = crate::session::Config::load()?;
-        let mut signals = crate::tips::TipSignals::from(&config);
+        let config = aoe_core::session::Config::load()?;
+        let mut signals = aoe_core::tips::TipSignals::from(&config);
         // The same providers and switches GET /api/suggestions reports. A store
         // error only drops this tip.
         let snapshot = host.as_ref().and_then(|host| {
-            let providers = crate::plugin::suggestions::providers();
+            let providers = aoe_core::plugin::suggestions::providers();
             host.with_suggestions_db(|conn, profile| {
-                crate::plugin::suggestions::snapshot(conn, profile, &providers)
+                aoe_core::plugin::suggestions::snapshot(conn, profile, &providers)
             })
             .ok()
         });
@@ -1608,13 +1608,13 @@ pub async fn get_tips(State(state): State<Arc<AppState>>) -> impl IntoResponse {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter(|p| p["id"] != crate::plugin::suggestions::AGENT_PROVIDER_ID)
+                .filter(|p| p["id"] != aoe_core::plugin::suggestions::AGENT_PROVIDER_ID)
                 .map(|p| p["enabled"].as_bool().unwrap_or(false))
                 .collect();
-            crate::tips::suggestions_setup_available(&enabled)
+            aoe_core::tips::suggestions_setup_available(&enabled)
         });
         let seen = &config.app_state.tips_seen;
-        let tips = crate::tips::eligible(crate::tips::TipSurface::Web, &signals)
+        let tips = aoe_core::tips::eligible(aoe_core::tips::TipSurface::Web, &signals)
             .into_iter()
             .map(|tip| TipDto {
                 id: tip.id.to_string(),
@@ -1669,7 +1669,7 @@ pub async fn mark_tip_seen(
         Ok(b) => b,
         Err(rej) => return rej.into_response(),
     };
-    if !crate::tips::id_in_catalog(&id) {
+    if !aoe_core::tips::id_in_catalog(&id) {
         return api_error(
             StatusCode::BAD_REQUEST,
             "unknown_tip",
@@ -1678,7 +1678,7 @@ pub async fn mark_tip_seen(
     }
 
     let result = tokio::task::spawn_blocking(move || {
-        crate::session::update_app_state(|state| {
+        aoe_core::session::update_app_state(|state| {
             if !state.tips_seen.iter().any(|s| s == &id) {
                 state.tips_seen.push(id);
             }
@@ -1733,7 +1733,7 @@ pub async fn set_show_tips(
     };
 
     let result = tokio::task::spawn_blocking(move || {
-        crate::session::update_config(|config| {
+        aoe_core::session::update_config(|config| {
             config.session.show_tips = enabled;
         })
     })
@@ -1790,7 +1790,7 @@ pub async fn dismiss_update(
     let persisted = version.clone();
 
     let result = tokio::task::spawn_blocking(move || {
-        crate::session::update_app_state(|state| {
+        aoe_core::session::update_app_state(|state| {
             state.dismissed_update_version = Some(persisted);
         })
     })
@@ -1828,7 +1828,7 @@ pub async fn dismiss_update(
 /// preferences).
 pub async fn get_web_ui_state(State(_state): State<Arc<AppState>>) -> impl IntoResponse {
     let result = tokio::task::spawn_blocking(|| {
-        let config = crate::session::Config::load()?;
+        let config = aoe_core::session::Config::load()?;
         Ok::<_, anyhow::Error>(config.app_state.web_ui_state)
     })
     .await;
@@ -1881,7 +1881,7 @@ pub async fn patch_web_ui_state(
     }
 
     let result = tokio::task::spawn_blocking(move || {
-        crate::session::update_app_state(|state| {
+        aoe_core::session::update_app_state(|state| {
             for (key, value) in patch {
                 match value {
                     serde_json::Value::Null => {
@@ -1933,7 +1933,7 @@ pub async fn mark_volume_ignores_globs_acknowledged(
     }
 
     let result = tokio::task::spawn_blocking(|| {
-        crate::session::update_app_state(|state| {
+        aoe_core::session::update_app_state(|state| {
             state.has_acknowledged_volume_ignores_globs = true;
         })
     })
@@ -2032,7 +2032,7 @@ pub async fn get_current_theme(
 ) -> Json<crate::tui::styles::ResolvedTheme> {
     tracing::debug!(target: "http.api.system", profile = %*state.served_profile(), "GET /api/theme/current");
     let resolved = tokio::task::spawn_blocking(move || {
-        let name = crate::session::config::resolve_theme_name();
+        let name = aoe_core::session::config::resolve_theme_name();
         crate::tui::styles::resolve_theme(&name)
     })
     .await
@@ -2078,7 +2078,7 @@ pub async fn list_profiles(State(state): State<Arc<AppState>>) -> impl IntoRespo
             description: profile.description.as_deref(),
         })
         .collect();
-    crate::session::sort_profiles_for_display(&mut profiles);
+    aoe_core::session::sort_profiles_for_display(&mut profiles);
     Json(profiles).into_response()
 }
 
@@ -2172,7 +2172,8 @@ pub async fn browse_filesystem(
             // Probing `.git` opens the directory, which prompts under macOS
             // TCC. None of the standard $HOME folders is ever a repo.
             let is_git_repo =
-                if crate::process::is_tcc_protected_home_dir(&canonical, &name, home.as_deref()) {
+                if aoe_core::process::is_tcc_protected_home_dir(&canonical, &name, home.as_deref())
+                {
                     false
                 } else {
                     entry_path.join(".git").exists()
@@ -2252,8 +2253,8 @@ pub async fn list_groups(
 /// Every group in the profile's tree (stored groups, the groups sessions are in,
 /// and each parent of a nested path), with its direct session count, sorted by
 /// path. The synthetic Archived, Trash and Scratch sections are left out.
-fn group_infos(session_groups: &[String], stored: &[crate::session::Group]) -> Vec<GroupInfo> {
-    let tree = crate::session::GroupTree::new_with_group_paths(
+fn group_infos(session_groups: &[String], stored: &[aoe_core::session::Group]) -> Vec<GroupInfo> {
+    let tree = aoe_core::session::GroupTree::new_with_group_paths(
         session_groups.iter().map(String::as_str),
         stored,
     );
@@ -2264,7 +2265,7 @@ fn group_infos(session_groups: &[String], stored: &[crate::session::Group]) -> V
     let mut groups: Vec<GroupInfo> = tree
         .get_all_groups()
         .into_iter()
-        .filter(|g| !g.path.is_empty() && !crate::session::is_synthetic_project_header(&g.path))
+        .filter(|g| !g.path.is_empty() && !aoe_core::session::is_synthetic_project_header(&g.path))
         .map(|g| GroupInfo {
             session_count: counts.get(g.path.as_str()).copied().unwrap_or_default(),
             archived: g.is_archived(),
@@ -2306,7 +2307,7 @@ pub struct SystemHealth {
 }
 
 pub async fn system_health(State(state): State<Arc<AppState>>) -> axum::response::Response {
-    use crate::process::metrics::pressure_band;
+    use aoe_core::process::metrics::pressure_band;
 
     // The per-agent rows are the population CityHall hides: the sampler's
     // `eligible_instance` selects the non-structured sessions that
@@ -2368,9 +2369,9 @@ pub struct DockerStatus {
 
 pub async fn docker_status() -> Json<DockerStatus> {
     let result = tokio::task::spawn_blocking(|| {
-        let runtime = crate::containers::get_container_runtime();
+        let runtime = aoe_core::containers::get_container_runtime();
         let available = runtime.is_available() && runtime.is_daemon_running();
-        let config = crate::session::Config::load_or_warn();
+        let config = aoe_core::session::Config::load_or_warn();
         DockerStatus {
             available,
             runtime_name: Some(runtime.display_name()),
@@ -2478,7 +2479,7 @@ pub struct ServerAbout {
     /// appears.
     pub acp_compaction_reminder_percent: u8,
     /// Resolved `acp.notice_display`: how the structured view shows agent notices.
-    pub acp_notice_display: crate::session::config::NoticeDisplay,
+    pub acp_notice_display: aoe_core::session::config::NoticeDisplay,
     /// Resolved `acp.notice_timeout_secs`, used when `acp_notice_display` is `timeout`.
     pub acp_notice_timeout_secs: u32,
     /// `"debug"` when built with `debug_assertions`, else `"release"`. The web
@@ -2510,7 +2511,7 @@ pub async fn get_about(State(state): State<Arc<AppState>>) -> Json<ServerAbout> 
     let replaced_binary = super::replaced_binary::replaced_binary_status(&state).await;
     let _namespace = state.profile_namespace.read().await;
     let profile = state.served_profile().to_string();
-    let acp_cfg = crate::session::config::profile_config::resolve_config_or_warn(&profile).acp;
+    let acp_cfg = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile).acp;
     let acp_show_tool_durations = acp_cfg.show_tool_durations;
     let acp_wrap_tool_output = acp_cfg.wrap_tool_output;
     let acp_show_message_times = acp_cfg.show_message_times;
@@ -2525,7 +2526,7 @@ pub async fn get_about(State(state): State<Arc<AppState>>) -> Json<ServerAbout> 
     let sleep_inhibit = derive_sleep_inhibit_status(
         snapshot & crate::server::SLEEP_INHIBIT_SNAPSHOT_ENABLED != 0,
         snapshot & crate::server::SLEEP_INHIBIT_SNAPSHOT_SLOT_PRESENT != 0,
-        crate::process::sleep_inhibit_backend_available(),
+        aoe_core::process::sleep_inhibit_backend_available(),
     );
     Json(ServerAbout {
         version: env!("CARGO_PKG_VERSION").to_string(),
@@ -2565,7 +2566,7 @@ pub async fn get_about(State(state): State<Arc<AppState>>) -> Json<ServerAbout> 
 /// (mode = `auto`) without separately fetching settings. See #984 and #1140.
 #[derive(Serialize)]
 pub struct UpdateStatusResponse {
-    pub update_check_mode: crate::session::config::UpdateCheckMode,
+    pub update_check_mode: aoe_core::session::config::UpdateCheckMode,
     pub current_version: String,
     pub latest_version: Option<String>,
     pub update_available: bool,
@@ -2581,7 +2582,7 @@ pub struct UpdateStatusResponse {
     /// should only be acknowledged once, not per browser).
     pub dismissed_version: Option<String>,
     /// How the Daemon's own binary was installed, so the banner can say how to update it.
-    pub install_method: crate::update::install::InstallKind,
+    pub install_method: aoe_core::update::install::InstallKind,
     /// What to run on the Daemon's machine to update; with checks off, a command that does not
     /// rely on them.
     pub update_command: String,
@@ -2590,13 +2591,13 @@ pub struct UpdateStatusResponse {
 pub async fn get_update_status(State(state): State<Arc<AppState>>) -> Json<UpdateStatusResponse> {
     let namespace = state.profile_namespace.read().await;
     let profile = state.served_profile().to_string();
-    let cfg = crate::session::config::profile_config::resolve_config_or_warn(&profile);
+    let cfg = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
     drop(namespace);
     let current = env!("CARGO_PKG_VERSION").to_string();
     let mode = cfg.updates.update_check_mode;
 
     if !mode.is_enabled() {
-        let install = crate::update::install::detected_install().await;
+        let install = aoe_core::update::install::detected_install().await;
         let update_command = install.update_command_without_checks(&current);
         let install_method = install.kind;
         return Json(UpdateStatusResponse {
@@ -2612,18 +2613,18 @@ pub async fn get_update_status(State(state): State<Arc<AppState>>) -> Json<Updat
         });
     }
 
-    let install_method = crate::update::install::install_kind().await;
+    let install_method = aoe_core::update::install::install_kind().await;
     let update_command = install_method.update_command().to_string();
 
-    match crate::update::check_for_update(&current, false).await {
+    match aoe_core::update::check_for_update(&current, false).await {
         Ok(info) => {
             // Same rule as the TUI: hide an update `aoe update` can't install yet.
             let update_available = info.available
-                && crate::update::install::update_actionable(&info.latest_version).await;
+                && aoe_core::update::install::update_actionable(&info.latest_version).await;
             let release_url = if info.latest_version.is_empty() {
                 None
             } else {
-                Some(crate::update::release_page_url(&info.latest_version))
+                Some(aoe_core::update::release_page_url(&info.latest_version))
             };
             Json(UpdateStatusResponse {
                 update_check_mode: mode,
@@ -2710,9 +2711,9 @@ fn settings_write_pause(slot: &std::sync::Mutex<Option<ProfileCommitPause>>, pro
 
 async fn commit_profile(
     state: Arc<AppState>,
-    mutation: crate::daemon::ProfileMutation,
+    mutation: aoe_core::daemon::ProfileMutation,
 ) -> axum::response::Response {
-    use crate::daemon::ProfileMutation;
+    use aoe_core::daemon::ProfileMutation;
 
     let names = match &mutation {
         ProfileMutation::Create(body) => [Some(body.name.as_str()), None],
@@ -2750,18 +2751,18 @@ async fn commit_profile(
 
 async fn commit_profile_owned(
     state: Arc<AppState>,
-    mutation: crate::daemon::ProfileMutation,
+    mutation: aoe_core::daemon::ProfileMutation,
 ) -> axum::response::Response {
-    use crate::daemon::{ProfileMutation, ReloadFailureCode, RuntimeHealth};
     use crate::server::reload::{load_configuration_profiles, merge_loaded_rows};
+    use aoe_core::daemon::{ProfileMutation, ReloadFailureCode, RuntimeHealth};
 
     let transaction = tokio::select! {
         _ = state.shutdown.cancelled() => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
-        transaction = crate::daemon::lifecycle::Transaction::acquire() => match transaction {
+        transaction = aoe_core::daemon::lifecycle::Transaction::acquire() => match transaction {
             Ok(transaction) => transaction,
             Err(error) => {
                 tracing::warn!(target: "http.api.system", %error, "profile catalogue ownership unavailable");
-                return (StatusCode::CONFLICT, crate::daemon::ApiErrorCode::LifecycleLocked.header(),
+                return (StatusCode::CONFLICT, aoe_core::daemon::ApiErrorCode::LifecycleLocked.header(),
                     Json(serde_json::json!({"error": "lifecycle_busy", "message": "Daemon lifecycle is busy"}))).into_response();
             }
         },
@@ -2787,7 +2788,7 @@ async fn commit_profile_owned(
     if creation_active {
         return (
             StatusCode::CONFLICT,
-            crate::daemon::ApiErrorCode::LifecycleLocked.header(),
+            aoe_core::daemon::ApiErrorCode::LifecycleLocked.header(),
             Json(serde_json::json!({"error": "lifecycle_busy", "message": "Profile has an active creation"})),
         ).into_response();
     }
@@ -2795,9 +2796,9 @@ async fn commit_profile_owned(
     let service = state.session_service.clone();
     let runtime = tokio::runtime::Handle::current();
     let prepared = tokio::task::spawn_blocking(move || {
-        let identity = crate::session::acquire_session_identity_lock()?;
+        let identity = aoe_core::session::acquire_session_identity_lock()?;
         let reload = runtime.block_on(service.disk_reload_guard());
-        let catalogue = crate::session::ProfileCatalogueTransaction::with_locked_identity(
+        let catalogue = aoe_core::session::ProfileCatalogueTransaction::with_locked_identity(
             transaction,
             identity,
         )?;
@@ -2888,7 +2889,7 @@ async fn commit_profile_owned(
     };
     let health = loaded.native_health();
     let suppressed =
-        crate::session::recovery::snapshot_recently_restarted(&state.recently_restarted);
+        aoe_core::session::recovery::snapshot_recently_restarted(&state.recently_restarted);
     merge_loaded_rows(
         &mut *state.instances.write().await,
         loaded.instances,
@@ -2931,10 +2932,10 @@ async fn commit_profile_owned(
         }
     };
     if let Err(error) = result {
-        if error.is::<crate::session::purge_owners::ProfileHasPendingPurges>() {
+        if error.is::<aoe_core::session::purge_owners::ProfileHasPendingPurges>() {
             return (
                 StatusCode::CONFLICT,
-                crate::daemon::ApiErrorCode::LifecycleLocked.header(),
+                aoe_core::daemon::ApiErrorCode::LifecycleLocked.header(),
                 Json(serde_json::json!({"error": "pending_purge", "message": error.to_string()})),
             )
                 .into_response();
@@ -2975,7 +2976,10 @@ async fn commit_profile_owned(
 
 pub async fn create_profile(
     State(state): State<Arc<AppState>>,
-    body: Result<Json<crate::daemon::CreateProfileBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<
+        Json<aoe_core::daemon::CreateProfileBody>,
+        axum::extract::rejection::JsonRejection,
+    >,
 ) -> impl IntoResponse {
     if state.read_only {
         return super::read_only_response();
@@ -2987,14 +2991,14 @@ pub async fn create_profile(
         Ok(body) => body,
         Err(error) => return error.into_response(),
     };
-    commit_profile(state, crate::daemon::ProfileMutation::Create(body)).await
+    commit_profile(state, aoe_core::daemon::ProfileMutation::Create(body)).await
 }
 
 pub async fn delete_profile(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(name): axum::extract::Path<String>,
     query: Result<
-        axum::extract::Query<crate::daemon::DeleteProfileQuery>,
+        axum::extract::Query<aoe_core::daemon::DeleteProfileQuery>,
         axum::extract::rejection::QueryRejection,
     >,
 ) -> impl IntoResponse {
@@ -3010,7 +3014,7 @@ pub async fn delete_profile(
     };
     commit_profile(
         state,
-        crate::daemon::ProfileMutation::Delete { name, query },
+        aoe_core::daemon::ProfileMutation::Delete { name, query },
     )
     .await
 }
@@ -3018,7 +3022,10 @@ pub async fn delete_profile(
 pub async fn rename_profile(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(name): axum::extract::Path<String>,
-    body: Result<Json<crate::daemon::RenameProfileBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<
+        Json<aoe_core::daemon::RenameProfileBody>,
+        axum::extract::rejection::JsonRejection,
+    >,
 ) -> impl IntoResponse {
     if state.read_only {
         return super::read_only_response();
@@ -3030,12 +3037,19 @@ pub async fn rename_profile(
         Ok(body) => body,
         Err(error) => return error.into_response(),
     };
-    commit_profile(state, crate::daemon::ProfileMutation::Rename { name, body }).await
+    commit_profile(
+        state,
+        aoe_core::daemon::ProfileMutation::Rename { name, body },
+    )
+    .await
 }
 
 pub async fn default_profile(
     State(state): State<Arc<AppState>>,
-    body: Result<Json<crate::daemon::DefaultProfileBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<
+        Json<aoe_core::daemon::DefaultProfileBody>,
+        axum::extract::rejection::JsonRejection,
+    >,
 ) -> impl IntoResponse {
     if state.read_only {
         return super::read_only_response();
@@ -3047,7 +3061,7 @@ pub async fn default_profile(
         Ok(body) => body,
         Err(error) => return error.into_response(),
     };
-    commit_profile(state, crate::daemon::ProfileMutation::SetDefault(body)).await
+    commit_profile(state, aoe_core::daemon::ProfileMutation::SetDefault(body)).await
 }
 
 pub async fn get_profile_settings(
@@ -3057,8 +3071,8 @@ pub async fn get_profile_settings(
         return api_error(StatusCode::BAD_REQUEST, "validation_failed", e);
     }
     let result = tokio::task::spawn_blocking(move || {
-        let profile = crate::session::load_profile_config(&name)?;
-        let global = crate::session::Config::load_or_warn();
+        let profile = aoe_core::session::load_profile_config(&name)?;
+        let global = aoe_core::session::Config::load_or_warn();
         let mut val = serde_json::to_value(&profile)?;
         // `logging` lives on the global Config with no profile override
         // surface, so splice it in; otherwise the settings dropdowns reset on
@@ -3149,7 +3163,7 @@ pub async fn update_profile_settings(
         if let Some(bad) = first_non_cityhall_profile_leaf(&body) {
             return (
                 StatusCode::FORBIDDEN,
-                crate::daemon::ApiErrorCode::CityhallMode.header(),
+                aoe_core::daemon::ApiErrorCode::CityhallMode.header(),
                 Json(serde_json::json!({
                     "error": "cityhall_mode",
                     "message": format!("Field '{bad}' is not writable in CityHall mode"),
@@ -3225,7 +3239,7 @@ pub async fn update_profile_settings(
 pub async fn serve_sound(
     axum::extract::Path(event): axum::extract::Path<String>,
 ) -> axum::response::Response {
-    let Some(event) = crate::sound::SoundEvent::parse(&event) else {
+    let Some(event) = aoe_core::sound::SoundEvent::parse(&event) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     (
@@ -3253,7 +3267,7 @@ pub struct AgentDefaultModel {
 }
 
 impl AgentDefaultModel {
-    fn of(acp: &crate::session::config::AcpConfig, profile: &str, agent: &str) -> Self {
+    fn of(acp: &aoe_core::session::config::AcpConfig, profile: &str, agent: &str) -> Self {
         let defaults = acp.acp_defaults_for(agent);
         Self {
             profile: profile.to_string(),
@@ -3271,7 +3285,7 @@ pub struct AgentDefaultModelBody {
 
 /// A write the profile lock refused; carried out of `update_profile_config` so nothing is saved.
 #[derive(Debug)]
-struct DefaultModelRefused(crate::daemon::ApiErrorCode, String);
+struct DefaultModelRefused(aoe_core::daemon::ApiErrorCode, String);
 
 impl std::fmt::Display for DefaultModelRefused {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -3282,13 +3296,13 @@ impl std::fmt::Display for DefaultModelRefused {
 impl std::error::Error for DefaultModelRefused {}
 
 fn agent_display(agent: &str) -> &str {
-    crate::acp::agent_registry::display_name_for(agent).unwrap_or(agent)
+    aoe_core::acp::agent_registry::display_name_for(agent).unwrap_or(agent)
 }
 
 /// 404 unless `name` is an existing profile, even on a first run with none, so a write
 /// can't mint `profiles/<name>`.
 fn require_listed_profile(name: &str) -> Result<(), axum::response::Response> {
-    match crate::session::list_profiles() {
+    match aoe_core::session::list_profiles() {
         Ok(known) if known.iter().any(|p| p == name) => Ok(()),
         Ok(_) => Err(api_error(
             StatusCode::NOT_FOUND,
@@ -3335,7 +3349,7 @@ pub async fn get_agent_default_model(
     }
     let result = tokio::task::spawn_blocking(move || {
         require_listed_profile(&name)?;
-        crate::session::resolve_config(&name)
+        aoe_core::session::resolve_config(&name)
             .map(|resolved| AgentDefaultModel::of(&resolved.acp, &name, &agent))
             .map_err(|e| {
                 api_error(
@@ -3396,23 +3410,23 @@ pub async fn set_agent_default_model(
         require_listed_profile(&name)?;
         #[cfg(test)]
         settings_write_pause(&AGENT_DEFAULT_MODEL_CHECKED, &name);
-        crate::session::update_profile_config(&name, |profile| {
-            let global = crate::session::Config::load()?;
+        aoe_core::session::update_profile_config(&name, |profile| {
+            let global = aoe_core::session::Config::load()?;
             #[cfg(test)]
             settings_write_pause(&AGENT_DEFAULT_MODEL_READ, &name);
-            let resolved = crate::session::merge_configs(global.clone(), profile);
+            let resolved = aoe_core::session::merge_configs(global.clone(), profile);
             // Only a name a spawn reads defaults under: the spawn's registry or a valid command.
-            let registered = crate::acp::AgentRegistry::with_defaults()
+            let registered = aoe_core::acp::AgentRegistry::with_defaults()
                 .get(&agent)
                 .is_some();
             let own_cmd = resolved
                 .session
                 .agent_acp_cmd
                 .get(&agent)
-                .is_some_and(|cmd| crate::acp::AgentSpec::from_acp_cmd(&agent, cmd).is_ok());
+                .is_some_and(|cmd| aoe_core::acp::AgentSpec::from_acp_cmd(&agent, cmd).is_ok());
             if !registered && !own_cmd {
                 let message =
-                    match crate::acp::inherited_acp_base(&agent, &resolved.session.agent_detect_as)
+                    match aoe_core::acp::inherited_acp_base(&agent, &resolved.session.agent_detect_as)
                     {
                         Some(base) => {
                             let base = agent_display(&base);
@@ -3421,14 +3435,14 @@ pub async fn set_agent_default_model(
                         None => format!("unknown Agent '{agent}'"),
                     };
                 return Err(DefaultModelRefused(
-                    crate::daemon::ApiErrorCode::UnknownAgent,
+                    aoe_core::daemon::ApiErrorCode::UnknownAgent,
                     message,
                 )
                 .into());
             }
             if resolved.acp.acp_defaults_for(&agent).is_some_and(|d| d.pin_model) {
                 return Err(DefaultModelRefused(
-                    crate::daemon::ApiErrorCode::ModelPinned,
+                    aoe_core::daemon::ApiErrorCode::ModelPinned,
                     format!(
                         "{}'s model is pinned in Agent defaults; change it there.",
                         agent_display(&agent)
@@ -3455,7 +3469,7 @@ pub async fn set_agent_default_model(
                 .insert("model".to_string(), serde_json::json!(model));
             // The machine config the checks ran against, not a later read.
             Ok(AgentDefaultModel::of(
-                &crate::session::merge_configs(global, profile).acp,
+                &aoe_core::session::merge_configs(global, profile).acp,
                 &name,
                 &agent,
             ))
@@ -3502,13 +3516,13 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn cancelled_catalogue_waiter_cannot_abandon_rename_adoption() -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let root = crate::session::get_app_dir()?;
-        crate::session::purge_owners::initialize(&root)?;
-        let storage = crate::session::Storage::new_unwatched("source")?;
-        let mut row = crate::session::Instance::new("rename producer", "/tmp");
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let root = aoe_core::session::get_app_dir()?;
+        aoe_core::session::purge_owners::initialize(&root)?;
+        let storage = aoe_core::session::Storage::new_unwatched("source")?;
+        let mut row = aoe_core::session::Instance::new("rename producer", "/tmp");
         row.source_profile = "source".into();
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         let id = row.id.clone();
         storage.update(|rows, _| {
             rows.push(row.clone());
@@ -3531,9 +3545,9 @@ mod tests {
         });
         let mut requester = tokio::spawn(commit_profile(
             state.clone(),
-            crate::daemon::ProfileMutation::Rename {
+            aoe_core::daemon::ProfileMutation::Rename {
                 name: "source".into(),
-                body: crate::daemon::RenameProfileBody {
+                body: aoe_core::daemon::RenameProfileBody {
                     new_name: "renamed".into(),
                 },
             },
@@ -3572,7 +3586,7 @@ mod tests {
             !root.join("profiles/source").exists(),
             "queue must not recreate the old catalogue"
         );
-        let rows = crate::session::Storage::open_unwatched("renamed")?.load()?;
+        let rows = aoe_core::session::Storage::open_unwatched("renamed")?.load()?;
         assert_eq!(rows[0].queued_prompts[0].id, "after-rename");
         assert_eq!(state.instances.read().await[0].source_profile, "renamed");
         state.runtime.work.drain().await;
@@ -3587,7 +3601,7 @@ mod tests {
     async fn settings_save_elevates_only_machine_wide_leaves() {
         use serde_json::json;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         let state =
             crate::server::test_support::build_test_app_state_configured(Vec::new(), |state| {
                 state.login_manager = Arc::new(crate::server::login::LoginManager::new(Some("pw")));
@@ -3616,9 +3630,14 @@ mod tests {
                 .status()
             }
         };
-        let machine_tool = || crate::session::Config::load().unwrap().session.default_tool;
+        let machine_tool = || {
+            aoe_core::session::Config::load()
+                .unwrap()
+                .session
+                .default_tool
+        };
         let profile_tool = || {
-            let config = crate::session::load_profile_config("test").unwrap();
+            let config = aoe_core::session::load_profile_config("test").unwrap();
             serde_json::to_value(config).unwrap()["session"]["default_tool"]
                 .as_str()
                 .map(str::to_owned)
@@ -3643,31 +3662,31 @@ mod tests {
     #[serial_test::serial]
     async fn retained_purge_owner_refuses_profile_mutation_without_degrading_health(
     ) -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let root = crate::session::get_app_dir()?;
-        crate::session::purge_owners::initialize(&root)?;
-        let storage = crate::session::Storage::new_unwatched("source")?;
-        crate::session::Storage::new_unwatched("keep")?;
-        let mut row = crate::session::Instance::new("retained owner", "/tmp");
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let root = aoe_core::session::get_app_dir()?;
+        aoe_core::session::purge_owners::initialize(&root)?;
+        let storage = aoe_core::session::Storage::new_unwatched("source")?;
+        aoe_core::session::Storage::new_unwatched("keep")?;
+        let mut row = aoe_core::session::Instance::new("retained owner", "/tmp");
         row.source_profile = "source".into();
         row.terminal_scopes = Some(vec![]);
-        let owner = crate::session::purge_owners::PurgeOwner::record(
+        let owner = aoe_core::session::purge_owners::PurgeOwner::record(
             &storage,
             &row,
-            crate::session::purge_owners::PurgeCapture::new(&row)?,
+            aoe_core::session::purge_owners::PurgeCapture::new(&row)?,
         )?;
         let state = crate::server::test_support::build_test_app_state(vec![]);
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
         for mutation in [
-            crate::daemon::ProfileMutation::Rename {
+            aoe_core::daemon::ProfileMutation::Rename {
                 name: "source".into(),
-                body: crate::daemon::RenameProfileBody {
+                body: aoe_core::daemon::RenameProfileBody {
                     new_name: "renamed".into(),
                 },
             },
-            crate::daemon::ProfileMutation::Delete {
+            aoe_core::daemon::ProfileMutation::Delete {
                 name: "source".into(),
-                query: crate::daemon::DeleteProfileQuery {
+                query: aoe_core::daemon::DeleteProfileQuery {
                     replacement_default: Some("keep".into()),
                 },
             },
@@ -3675,7 +3694,7 @@ mod tests {
             let response = commit_profile(state.clone(), mutation).await;
             assert_eq!(response.status(), StatusCode::CONFLICT);
             assert_eq!(
-                response.headers()[crate::daemon::ERROR_CODE_HEADER],
+                response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
                 "lifecycle_locked"
             );
             let body: serde_json::Value =
@@ -3683,7 +3702,7 @@ mod tests {
             assert_eq!(body["error"], "pending_purge");
             assert_eq!(
                 *state.canonical_health.read().await,
-                crate::daemon::RuntimeHealth::Healthy
+                aoe_core::daemon::RuntimeHealth::Healthy
             );
             assert!(root.join("profiles/source").is_dir());
             assert!(!root.join("profiles/renamed").exists());
@@ -3691,9 +3710,9 @@ mod tests {
         owner.release()?;
         let response = commit_profile(
             state,
-            crate::daemon::ProfileMutation::Rename {
+            aoe_core::daemon::ProfileMutation::Rename {
                 name: "source".into(),
-                body: crate::daemon::RenameProfileBody {
+                body: aoe_core::daemon::RenameProfileBody {
                     new_name: "renamed".into(),
                 },
             },
@@ -3715,18 +3734,18 @@ mod tests {
         use tower::ServiceExt;
 
         let temp = tempfile::tempdir()?;
-        let _guard = crate::session::test_support::isolate_app_dir_at(temp.path());
-        crate::session::purge_owners::initialize(&crate::session::get_app_dir()?)?;
+        let _guard = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+        aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir()?)?;
         let state = crate::server::test_support::build_test_app_state(Vec::new());
-        crate::session::Storage::new("alpha", state.file_watch.clone())?;
-        crate::session::save_profile_config(
+        aoe_core::session::Storage::new("alpha", state.file_watch.clone())?;
+        aoe_core::session::save_profile_config(
             "alpha",
-            &crate::session::ProfileConfig {
+            &aoe_core::session::ProfileConfig {
                 description: Some("retained catalogue description".into()),
                 ..Default::default()
             },
         )?;
-        crate::session::set_default_profile("alpha")?;
+        aoe_core::session::set_default_profile("alpha")?;
 
         *state.canonical_metadata.write().await =
             crate::server::reload::load_all_profiles(&state.file_watch)?.metadata;
@@ -3786,8 +3805,8 @@ mod tests {
                         )
                         .await?;
                     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-                    assert!(crate::session::get_profile_dir_path("gamma")?.is_dir());
-                    assert_eq!(crate::session::Config::load()?.default_profile, "gamma");
+                    assert!(aoe_core::session::get_profile_dir_path("gamma")?.is_dir());
+                    assert_eq!(aoe_core::session::Config::load()?.default_profile, "gamma");
                 }
             }
             let response = router
@@ -3803,7 +3822,7 @@ mod tests {
             assert_eq!(response.status(), status);
             let receipt = response
                 .headers()
-                .get(crate::daemon::RUNTIME_REVISION_HEADER)
+                .get(aoe_core::daemon::RUNTIME_REVISION_HEADER)
                 .expect("a successful profile mutation must acknowledge its published snapshot")
                 .to_str()?
                 .parse::<u64>()?;
@@ -3855,14 +3874,14 @@ mod tests {
             )
             .await?;
         assert_eq!(response.status(), StatusCode::CONFLICT);
-        assert!(crate::session::get_profile_dir_path("alpha")?.is_dir());
+        assert!(aoe_core::session::get_profile_dir_path("alpha")?.is_dir());
         assert_eq!(&*state.served_profile(), "alpha");
         assert_eq!(
             state.runtime.snapshot(&state).await?.value.cursor.revision,
             revision
         );
         std::fs::write(
-            crate::session::get_profile_dir_path("alpha")?.join("config.toml"),
+            aoe_core::session::get_profile_dir_path("alpha")?.join("config.toml"),
             "description = [",
         )?;
         let response = router
@@ -3876,11 +3895,11 @@ mod tests {
             )
             .await?;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert!(!crate::session::get_profile_dir_path("not-committed")?.exists());
+        assert!(!aoe_core::session::get_profile_dir_path("not-committed")?.exists());
         let snapshot = state.runtime.publish(&state).await?;
         assert!(
-            matches!(&snapshot.value.contents.health, crate::daemon::RuntimeHealth::Degraded {
-            code: crate::daemon::ReloadFailureCode::ProfileData, profiles
+            matches!(&snapshot.value.contents.health, aoe_core::daemon::RuntimeHealth::Degraded {
+            code: aoe_core::daemon::ReloadFailureCode::ProfileData, profiles
         } if profiles == &["alpha"])
         );
         let response = router
@@ -3937,8 +3956,8 @@ mod tests {
 
     /// The default policy, for the tests that predate the allowlist and care
     /// about other fields.
-    fn unrestricted() -> crate::acp::agent_policy::AgentPolicy {
-        crate::acp::agent_policy::AgentPolicy::for_test(false, &[])
+    fn unrestricted() -> aoe_core::acp::agent_policy::AgentPolicy {
+        aoe_core::acp::agent_policy::AgentPolicy::for_test(false, &[])
     }
 
     /// #3241: policy is a separate axis from capability. A disallowed agent must
@@ -3953,7 +3972,7 @@ mod tests {
             ("oc-sp", "ocp run sp acp"),
             ("blocked", "ocp run blocked acp"),
         ]);
-        let policy = crate::acp::agent_policy::AgentPolicy::for_test(true, &["oc-sp"]);
+        let policy = aoe_core::acp::agent_policy::AgentPolicy::for_test(true, &["oc-sp"]);
         let entries = build_custom_agent_infos(&custom, &acp, &HashMap::new(), &policy);
 
         let oc_sp = entries.iter().find(|e| e.name == "oc-sp").unwrap();
@@ -4039,11 +4058,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn agents_resolve_the_requested_profile() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for (profile, base) in [("alpha", "pi"), ("beta", "claude")] {
-            crate::session::create_profile(profile).unwrap();
+            aoe_core::session::create_profile(profile).unwrap();
             std::fs::write(
-                crate::session::config::profile_config::get_profile_config_path(profile).unwrap(),
+                aoe_core::session::config::profile_config::get_profile_config_path(profile).unwrap(),
                 format!(
                     "[session.custom_agents]\nwrapper = \"{base}\"\n\n[session.agent_detect_as]\nwrapper = \"{base}\"\n"
                 ),
@@ -4080,7 +4099,7 @@ mod tests {
         let resp = serve_sound(axum::extract::Path("idle".to_string())).await;
         assert_eq!(resp.status(), StatusCode::OK);
         let body = to_bytes(resp.into_body(), 1 << 20).await.unwrap();
-        assert_eq!(&body[..], crate::sound::SoundEvent::Idle.wav());
+        assert_eq!(&body[..], aoe_core::sound::SoundEvent::Idle.wav());
 
         for name in ["idle.wav", "../../../etc/passwd", "IDLE "] {
             let resp = serve_sound(axum::extract::Path(name.to_string())).await;
@@ -4096,7 +4115,7 @@ mod tests {
     async fn settings_save_drops_a_late_older_write_of_the_same_leaf() {
         use serde_json::json;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let save = |tab_seq: &'static str, body: serde_json::Value| {
             let state = state.clone();
@@ -4127,7 +4146,7 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert_eq!(
-            crate::session::Config::load().unwrap().systemd.slice,
+            aoe_core::session::Config::load().unwrap().systemd.slice,
             "newer.slice"
         );
         // Another tab has its own sequence, and an unstamped write is never dropped.
@@ -4157,8 +4176,8 @@ mod tests {
         let consent = |enabled: bool| json!({"telemetry": {"enabled": enabled}});
         assert_eq!(save("tab3.2", consent(true)).await, StatusCode::OK);
         assert_eq!(save("tab3.1", consent(false)).await, StatusCode::CONFLICT);
-        assert!(crate::session::get_telemetry_settings().enabled);
-        crate::telemetry::consent::set_consent(false).unwrap();
+        assert!(aoe_core::session::get_telemetry_settings().enabled);
+        aoe_core::telemetry::consent::set_consent(false).unwrap();
     }
 
     /// #7274: two windows that switch plugins without reading in between keep each other's switch.
@@ -4167,7 +4186,7 @@ mod tests {
     async fn muting_a_plugin_keeps_the_mutes_other_windows_saved() {
         use serde_json::json;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let (ok, bad) = (StatusCode::OK, StatusCode::BAD_REQUEST);
         for (value, status, muted) in [
@@ -4194,7 +4213,7 @@ mod tests {
             .await
             .into_response();
             assert_eq!(response.status(), status, "{value}");
-            let saved = crate::session::Config::load().unwrap().web;
+            let saved = aoe_core::session::Config::load().unwrap().web;
             assert_eq!(saved.notify_muted_plugins, muted, "{value}");
         }
     }
@@ -4202,9 +4221,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn theme_save_drops_a_late_older_write_of_the_same_leaf() {
-        use crate::session::config::ColorMode;
+        use aoe_core::session::config::ColorMode;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let save = |tab_seq: &'static str, name: Option<String>, mode: Option<ColorMode>| {
             let state = state.clone();
@@ -4234,7 +4253,7 @@ mod tests {
             StatusCode::CONFLICT
         );
         assert_eq!(
-            crate::session::Config::load().unwrap().theme.color_mode,
+            aoe_core::session::Config::load().unwrap().theme.color_mode,
             ColorMode::Palette
         );
 
@@ -4244,7 +4263,7 @@ mod tests {
             save("tab1.1", Some(name.clone()), Some(ColorMode::Truecolor)).await,
             StatusCode::OK
         );
-        let theme = crate::session::Config::load().unwrap().theme;
+        let theme = aoe_core::session::Config::load().unwrap().theme;
         assert_eq!(theme.name, name);
         assert_eq!(theme.color_mode, ColorMode::Palette);
     }
@@ -4266,7 +4285,7 @@ mod tests {
         let status = resp.status();
         let code = resp
             .headers()
-            .get(crate::daemon::ERROR_CODE_HEADER)
+            .get(aoe_core::daemon::ERROR_CODE_HEADER)
             .map(|v| v.to_str().unwrap().to_string());
         let body = to_bytes(resp.into_body(), usize::MAX).await.unwrap();
         (status, code, serde_json::from_slice(&body).unwrap())
@@ -4284,7 +4303,7 @@ mod tests {
     }
 
     fn set_profile_acp_defaults(profile: &str, defaults: serde_json::Value) {
-        crate::session::update_profile_config(profile, |p| {
+        aoe_core::session::update_profile_config(profile, |p| {
             p.overrides.remove("acp");
             if defaults.as_object().is_some_and(|d| !d.is_empty()) {
                 p.overrides.insert(
@@ -4298,14 +4317,14 @@ mod tests {
     }
 
     fn set_machine_acp_defaults(defaults: serde_json::Value) {
-        crate::session::update_config(|c| {
+        aoe_core::session::update_config(|c| {
             c.acp.acp_defaults = serde_json::from_value(defaults).unwrap();
         })
         .unwrap();
     }
 
     fn profile_acp(profile: &str) -> serde_json::Value {
-        let config = crate::session::load_profile_config(profile).unwrap();
+        let config = aoe_core::session::load_profile_config(profile).unwrap();
         config.overrides.get("acp").cloned().unwrap_or_default()
     }
 
@@ -4315,8 +4334,8 @@ mod tests {
     #[serial_test::serial]
     async fn agent_default_model_put_writes_only_that_model() {
         use serde_json::json;
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::create_profile("work").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::create_profile("work").unwrap();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         set_machine_acp_defaults(json!({"claude": {"effort": "high"}}));
         let kept = json!({"mode": "plan", "effort": "low", "effort_by_model": {"x": "max"}});
@@ -4374,7 +4393,7 @@ mod tests {
         }
         set_profile_acp_defaults("work", json!({}));
         put_default_model(&state, "work", "claude", "m").await;
-        let resolved = crate::session::resolve_config("work").unwrap();
+        let resolved = aoe_core::session::resolve_config("work").unwrap();
         assert_eq!(
             resolved
                 .acp
@@ -4394,8 +4413,8 @@ mod tests {
     #[serial_test::serial]
     async fn agent_default_model_put_refuses_a_pin_in_either_layer() {
         use serde_json::json;
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::create_profile("work").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::create_profile("work").unwrap();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let pin = |model: &str| json!({"claude": {"model": model, "pin_model": true}});
         for (name, profile, machine, requested) in [
@@ -4430,7 +4449,7 @@ mod tests {
                 "{name}"
             );
             let path =
-                crate::session::config::profile_config::get_profile_config_path("work").unwrap();
+                aoe_core::session::config::profile_config::get_profile_config_path("work").unwrap();
             let file = std::fs::read(&path).unwrap_or_default();
             let (status, code, body) = put_default_model(&state, "work", "claude", requested).await;
             assert_eq!(status, StatusCode::CONFLICT, "{name}: {body}");
@@ -4510,13 +4529,13 @@ mod tests {
     #[serial_test::serial]
     async fn settings_saves_hold_the_namespace_from_their_check_to_their_write(
     ) -> anyhow::Result<()> {
-        use crate::daemon::ProfileMutation;
+        use aoe_core::daemon::ProfileMutation;
         use serde_json::json;
         let mutation = |rename: bool| {
             if rename {
                 ProfileMutation::Rename {
                     name: "work".into(),
-                    body: crate::daemon::RenameProfileBody {
+                    body: aoe_core::daemon::RenameProfileBody {
                         new_name: "renamed".into(),
                     },
                 }
@@ -4573,14 +4592,14 @@ mod tests {
         {
             // A fresh app dir per row, so no row sees another's profiles. The stamp table is
             // process-wide, so each row stamps from its own tab.
-            let _home = crate::session::test_support::isolate_app_dir();
-            let root = crate::session::get_app_dir()?;
-            crate::session::purge_owners::initialize(&root)?;
+            let _home = aoe_core::session::test_support::isolate_app_dir();
+            let root = aoe_core::session::get_app_dir()?;
+            aoe_core::session::purge_owners::initialize(&root)?;
             let state = crate::server::test_support::build_test_app_state(Vec::new());
             let tab = format!("namespace-race-{row}");
             // A delete must leave a profile behind.
-            crate::session::create_profile("other")?;
-            crate::session::create_profile("work")?;
+            aoe_core::session::create_profile("other")?;
+            aoe_core::session::create_profile("work")?;
             crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
             let (entered, checked) = tokio::sync::oneshot::channel();
             let (resume, paused) = std::sync::mpsc::channel();
@@ -4628,7 +4647,7 @@ mod tests {
                 "{name}: the save recreated the profile"
             );
             if rename {
-                let config = crate::session::load_profile_config("renamed")?;
+                let config = aoe_core::session::load_profile_config("renamed")?;
                 assert_eq!(
                     config.overrides["session"]["default_tool"], "codex",
                     "{name}: the rename dropped the saved leaf"
@@ -4653,11 +4672,11 @@ mod tests {
     async fn an_unqualified_save_during_a_rename_saves_to_the_renamed_profile() -> anyhow::Result<()>
     {
         use serde_json::json;
-        let _home = crate::session::test_support::isolate_app_dir();
-        let root = crate::session::get_app_dir()?;
-        crate::session::purge_owners::initialize(&root)?;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let root = aoe_core::session::get_app_dir()?;
+        aoe_core::session::purge_owners::initialize(&root)?;
         let state = crate::server::test_support::build_test_app_state(Vec::new());
-        crate::session::create_profile("work")?;
+        aoe_core::session::create_profile("work")?;
         let served = state.served_profile().to_string();
         state.rename_served_profile(&served, "work");
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
@@ -4670,9 +4689,9 @@ mod tests {
         });
         let mut rename = tokio::spawn(commit_profile(
             state.clone(),
-            crate::daemon::ProfileMutation::Rename {
+            aoe_core::daemon::ProfileMutation::Rename {
                 name: "work".into(),
-                body: crate::daemon::RenameProfileBody {
+                body: aoe_core::daemon::RenameProfileBody {
                     new_name: "renamed".into(),
                 },
             },
@@ -4701,7 +4720,7 @@ mod tests {
             "the save addressed the profile's old name"
         );
         assert_eq!(
-            crate::session::load_profile_config("renamed")?.overrides["session"]["default_tool"],
+            aoe_core::session::load_profile_config("renamed")?.overrides["session"]["default_tool"],
             "codex"
         );
         Ok(())
@@ -4710,9 +4729,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn agent_default_model_put_rejects_requests_it_cannot_apply() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::create_profile("work").unwrap();
-        crate::session::update_profile_config("work", |p| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::create_profile("work").unwrap();
+        aoe_core::session::update_profile_config("work", |p| {
             p.overrides.insert(
                 "session".to_string(),
                 serde_json::json!({
@@ -4822,7 +4841,7 @@ mod tests {
         }
 
         // A first run with no profiles has none to write to, and mints none.
-        let profiles = crate::session::get_app_dir().unwrap().join("profiles");
+        let profiles = aoe_core::session::get_app_dir().unwrap().join("profiles");
         std::fs::remove_dir_all(&profiles).unwrap();
         let (got, _, body) = put_default_model(&state, "fresh", "claude", "m").await;
         assert_eq!(got, StatusCode::NOT_FOUND, "{body}");
@@ -4861,7 +4880,7 @@ mod tests {
         std::fs::create_dir(&home).unwrap();
         std::fs::create_dir(&outside).unwrap();
         std::os::unix::fs::symlink(&outside, home.join("escape")).unwrap();
-        let _home = crate::session::test_support::isolate_home(&home);
+        let _home = aoe_core::session::test_support::isolate_home(&home);
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         for path in [outside, home.join("escape")] {
             let (status, body) = browse(&state, &path, None, false).await;

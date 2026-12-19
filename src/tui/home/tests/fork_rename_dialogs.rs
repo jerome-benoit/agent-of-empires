@@ -15,11 +15,11 @@ fn fork_from_selection_seeds_terminal_fork_and_inherits_parent_context() {
         .as_mut()
         .unwrap()
         .cwd = inst.project_path.clone().into();
-    inst.worktree_info = Some(crate::session::WorktreeInfo {
+    inst.worktree_info = Some(aoe_core::session::WorktreeInfo {
         branch: "feature".into(),
         main_repo_path: "/tmp/repo".into(),
         managed_by_aoe: true,
-        created_at: crate::time::Timestamp::now(),
+        created_at: aoe_core::time::Timestamp::now(),
         base_branch: None,
     });
     let id = inst.id.clone();
@@ -36,14 +36,14 @@ fn fork_from_selection_seeds_terminal_fork_and_inherits_parent_context() {
     assert!(dialog.title_focused(), "a fork lands on Title");
     let seed = dialog.fork_seed().cloned().expect("fork seed present");
     match seed {
-        crate::session::ForkSeed::Terminal {
+        aoe_core::session::ForkSeed::Terminal {
             parent,
             child_session_id,
             ..
         } => {
             assert_eq!(parent.session_id, "parent-1111-2222-3333-444444444444");
             assert_ne!(child_session_id, "parent-1111-2222-3333-444444444444");
-            assert!(crate::session::capture::is_valid_session_id(
+            assert!(aoe_core::session::capture::is_valid_session_id(
                 &child_session_id
             ));
         }
@@ -62,15 +62,15 @@ fn fork_from_selection_reports_why_the_conversation_cannot_be_forked() {
     let recorded = "parent-1111-2222-3333-444444444444".to_string();
     let cases = [
         (
-            crate::session::ConversationProvenance::Preallocated,
-            crate::session::ForkDenied::UnqualifiedParent {
+            aoe_core::session::ConversationProvenance::Preallocated,
+            aoe_core::session::ForkDenied::UnqualifiedParent {
                 preallocated: true,
                 recorded: recorded.clone(),
             },
         ),
         (
-            crate::session::ConversationProvenance::Unknown,
-            crate::session::ForkDenied::UnqualifiedParent {
+            aoe_core::session::ConversationProvenance::Unknown,
+            aoe_core::session::ForkDenied::UnqualifiedParent {
                 preallocated: false,
                 recorded: recorded.clone(),
             },
@@ -105,8 +105,8 @@ fn fork_from_selection_reports_why_the_conversation_cannot_be_forked() {
 #[serial]
 fn fork_from_selection_keeps_a_custom_structured_parent_structured_under_a_terminal_default() {
     let mut env = create_test_env_empty();
-    crate::session::config::update_config(|config| {
-        config.acp.structured_view = crate::session::config::StructuredView::Terminal;
+    aoe_core::session::config::update_config(|config| {
+        config.acp.structured_view = aoe_core::session::config::StructuredView::Terminal;
         let session = &mut config.session;
         session
             .agent_acp_cmd
@@ -120,11 +120,11 @@ fn fork_from_selection_keeps_a_custom_structured_parent_structured_under_a_termi
     })
     .unwrap();
     // The parent lives in another profile than the view's.
-    crate::session::create_profile("personal").unwrap();
+    aoe_core::session::create_profile("personal").unwrap();
     let mut inst = Instance::new("parent", "/tmp/repo");
     inst.source_profile = "personal".to_string();
     inst.tool = "claude-acct".into();
-    inst.view = crate::session::View::Structured;
+    inst.view = aoe_core::session::View::Structured;
     inst.acp_session_id = Some("acp-parent-custom".into());
     let parent_profile = inst.effective_profile();
     let id = inst.id.clone();
@@ -140,7 +140,7 @@ fn fork_from_selection_keeps_a_custom_structured_parent_structured_under_a_termi
         .expect("fork opens the new-session dialog for a custom structured parent");
     assert_eq!(
         dialog.fork_seed().cloned(),
-        Some(crate::session::ForkSeed::Structured {
+        Some(aoe_core::session::ForkSeed::Structured {
             parent_acp_session_id: "acp-parent-custom".into(),
         })
     );
@@ -161,7 +161,7 @@ fn fork_from_selection_keeps_a_custom_structured_parent_structured_under_a_termi
 #[serial]
 async fn test_rename_group_noop_and_duplicate() {
     let mut env = create_test_env_with_groups();
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
     let context = || crate::tui::home::GroupRenameContext {
@@ -193,7 +193,7 @@ async fn test_rename_group_noop_and_duplicate() {
         "renaming to an existing group should fail"
     );
 
-    env.view.sort_order = crate::session::config::SortOrder::Name;
+    env.view.sort_order = aoe_core::session::config::SortOrder::Name;
     env.view.group_rename_context = Some(context());
     super::pickers_groups_sort::settle_rename_group(&state, &mut env.view, Some("aaa"), None)
         .await
@@ -248,10 +248,10 @@ async fn test_group_profile_move_is_all_or_nothing() {
     let mut view = HomeView::new_for_test(
         None,
         tools.clone(),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut view, &state).await;
     view.group_rename_context = Some(crate::tui::home::GroupRenameContext {
@@ -310,7 +310,8 @@ async fn test_group_profile_move_is_all_or_nothing() {
         .iter()
         .any(|group| group.path == "target-empty"));
     let reloaded =
-        HomeView::new_for_test(None, tools, crate::file_watch::FileWatchService::noop()).unwrap();
+        HomeView::new_for_test(None, tools, aoe_core::file_watch::FileWatchService::noop())
+            .unwrap();
     assert!(!reloaded.group_trees["alpha"].group_exists("work"));
     assert!(reloaded.group_trees["alpha"].group_exists("keep-empty"));
     assert!(reloaded.group_trees["beta"].group_exists("work"));
@@ -337,7 +338,8 @@ async fn group_profile_move_preflights_creating_and_expired_reservations() {
     let target = Storage::new_unwatched("beta").unwrap();
     let tools = AvailableTools::with_tools(&["claude"]);
     let mut view =
-        HomeView::new_for_test(None, tools, crate::file_watch::FileWatchService::noop()).unwrap();
+        HomeView::new_for_test(None, tools, aoe_core::file_watch::FileWatchService::noop())
+            .unwrap();
     let state = native_state(&["alpha", "beta"]).await;
     apply_published(&mut view, &state).await;
     source
@@ -413,9 +415,9 @@ async fn group_profile_move_preflights_creating_and_expired_reservations() {
     let stale = LifecycleReservation {
         op: LifecycleOperation::Launch,
         generation: 1,
-        at: crate::time::Timestamp::now()
+        at: aoe_core::time::Timestamp::now()
             - Instance::LIFECYCLE_RESERVATION_TTL
-            - crate::time::Duration::seconds(1),
+            - aoe_core::time::Duration::seconds(1),
         owner: None,
     };
     source

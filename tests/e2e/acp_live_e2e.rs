@@ -373,18 +373,16 @@ fn selected_claude_store_survives_stop_and_respawn() {
         );
     });
     assert_eq!(wait_for_session_loads(&log, 1), 1);
-    let original: agent_of_empires::process::worker_registry::WorkerRecord =
-        serde_json::from_slice(
-            &std::fs::read(
-                app_dir_in(h.home_path())
-                    .join("acp-workers")
-                    .join(format!("{id}.json")),
-            )
-            .unwrap(),
+    let original: aoe_core::process::worker_registry::WorkerRecord = serde_json::from_slice(
+        &std::fs::read(
+            app_dir_in(h.home_path())
+                .join("acp-workers")
+                .join(format!("{id}.json")),
         )
-        .unwrap();
-    let original_identity =
-        agent_of_empires::acp::runner_lifecycle::RunnerIdentity::from_record(&original);
+        .unwrap(),
+    )
+    .unwrap();
+    let original_identity = aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(&original);
     assert!(original_identity.birth_fingerprint.is_some());
     let captures_before: Vec<_> = capture_files(&capture_dir)
         .into_iter()
@@ -395,7 +393,7 @@ fn selected_claude_store_survives_stop_and_respawn() {
         let client = reqwest::Client::new();
         let response = client.delete(format!("{base}/acp")).send().await.unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
-        let stopped: agent_of_empires::session::Instance = serde_json::from_value(
+        let stopped: aoe_core::session::Instance = serde_json::from_value(
             h.read_sessions()
                 .as_array()
                 .and_then(|rows| rows.iter().find(|row| row["id"] == id))
@@ -403,11 +401,11 @@ fn selected_claude_store_survives_stop_and_respawn() {
                 .unwrap(),
         )
         .unwrap();
-        assert_eq!(stopped.status, agent_of_empires::session::Status::Stopped);
+        assert_eq!(stopped.status, aoe_core::session::Status::Stopped);
         assert!(stopped.is_idle_dormant());
-        use agent_of_empires::acp::runner_lifecycle::ProcessControl as _;
+        use aoe_core::acp::runner_lifecycle::ProcessControl as _;
         assert!(
-            !agent_of_empires::acp::runner_lifecycle::SystemProcessControl::default()
+            !aoe_core::acp::runner_lifecycle::SystemProcessControl::default()
                 .is_alive(original_identity)
         );
         let response = client

@@ -109,7 +109,7 @@ fn test_cli_add_sandbox_on_create_hooks_run_in_container() {
 #[test]
 #[parallel]
 fn migrate_reports_a_running_sandbox_until_it_stops() {
-    let current = agent_of_empires::migrations::current_schema_version();
+    let current = aoe_core::migrations::current_schema_version();
     for schema in [current - 1, current, 32] {
         migrate_running_sandbox_from_schema(schema);
     }
@@ -117,7 +117,7 @@ fn migrate_reports_a_running_sandbox_until_it_stops() {
 
 #[cfg(unix)]
 fn migrate_running_sandbox_from_schema(schema: u32) {
-    use agent_of_empires::{containers::DockerContainer, session::Instance};
+    use aoe_core::{containers::DockerContainer, session::Instance};
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
@@ -358,7 +358,7 @@ fn two_sandboxed_codex_sessions_capture_their_own_ids() {
 #[tokio::test]
 #[parallel]
 async fn native_purge_never_starts_the_managed_container() {
-    use agent_of_empires::session::Instance;
+    use aoe_core::session::Instance;
     use std::{fs, path::PathBuf, process::Command, time::Duration};
     crate::harness::require_tmux!();
     const IMAGE: &str = "ghcr.io/agent-of-empires/aoe-sandbox:latest";
@@ -371,7 +371,7 @@ async fn native_purge_never_starts_the_managed_container() {
             .env_remove("DOCKER_CONTEXT")
             .env_remove("DOCKER_TLS")
             .env_remove("DOCKER_TLS_VERIFY");
-        agent_of_empires::process::run_with_timeout(&mut command, Duration::from_secs(30))
+        aoe_core::process::run_with_timeout(&mut command, Duration::from_secs(30))
     }
     if !docker(&["image", "inspect", IMAGE])
         .ok()
@@ -511,7 +511,7 @@ async fn native_purge_never_starts_the_managed_container() {
         "{}",
         String::from_utf8_lossy(&started.stderr)
     );
-    let sdk = agent_of_empires::daemon::local_unix_client(app.join("daemon/api.sock")).unwrap();
+    let sdk = aoe_core::daemon::local_unix_client(app.join("daemon/api.sock")).unwrap();
     let epoch = sdk.runtime_info().await.unwrap().epoch;
     let http = reqwest::Client::builder()
         .unix_socket(app.join("daemon/api.sock"))
@@ -521,7 +521,7 @@ async fn native_purge_never_starts_the_managed_container() {
         .unwrap();
     let response = http
         .delete(format!("http://localhost/api/sessions/{session_id}"))
-        .header(agent_of_empires::daemon::RUNTIME_EPOCH_HEADER, epoch)
+        .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, epoch)
         .json(
             &serde_json::json!({"delete_worktree":true,"delete_branch":true,
                                  "delete_sandbox":true,"force_delete":true}),

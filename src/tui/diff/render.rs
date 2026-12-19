@@ -16,8 +16,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::{BranchPickerMouse, DiffView};
-use crate::git::diff::FileStatus;
 use crate::tui::styles::Theme;
+use aoe_core::git::diff::FileStatus;
 
 /// Display width as the renderer measures it: per grapheme cluster, with graphemes
 /// containing control characters dropped.
@@ -249,7 +249,7 @@ impl DiffView {
     /// marker, and content truncated to `content_w` columns. `None` renders an
     /// empty cell of the same width.
     fn split_cell(
-        line: Option<&crate::git::diff::DiffLine>,
+        line: Option<&aoe_core::git::diff::DiffLine>,
         is_left: bool,
         num_width: usize,
         content_w: usize,
@@ -765,8 +765,8 @@ impl DiffView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::diff::{DiffFile, DiffHunk, DiffLine, FileContents, FileDiff};
     use crate::tui::styles::load_theme;
+    use aoe_core::git::diff::{DiffFile, DiffHunk, DiffLine, FileContents, FileDiff};
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
     use std::path::PathBuf;

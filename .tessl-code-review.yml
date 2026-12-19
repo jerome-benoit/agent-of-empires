@@ -40,6 +40,7 @@ lenses:
   - ref: ./tessl-plugins/aoe-maintainer/lenses/aoe-test-evidence/SKILL.md
     globs:
       - src/**
+      - aoe-core/src/**
       - tests/**
       - web/**
       - acp-worker/**
@@ -50,12 +51,14 @@ lenses:
   - ref: ./tessl-plugins/aoe-maintainer/lenses/aoe-runtime-lifecycle/SKILL.md
     globs:
       - src/**
+      - aoe-core/src/**
       - web/src/**
       - acp-worker/**
-      - '!src/migrations/**'
+      - '!aoe-core/src/migrations/**'
   - ref: ./tessl-plugins/aoe-maintainer/lenses/aoe-sandbox-boundary/SKILL.md
     globs:
       - src/**
+      - aoe-core/src/**
       - docker/**
       - acp-worker/**
       - '!src/tui/**'

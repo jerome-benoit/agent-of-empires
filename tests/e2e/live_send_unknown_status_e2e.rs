@@ -79,7 +79,7 @@ agent_detect_as = { offline-probe = "omp" }"#,
     );
     let project = h.project_path();
     let id = h.add_session(&[project.to_str().unwrap(), "-t", TITLE, "--launch"]);
-    let session = agent_of_empires::tmux::Session::generate_name(&id, TITLE);
+    let session = aoe_core::tmux::Session::generate_name(&id, TITLE);
     wait_for_persisted_status(&h, TITLE, "error");
     let original_pane = pane_identity(&h, &session);
     let agent = original_pane.split_whitespace().next().unwrap();

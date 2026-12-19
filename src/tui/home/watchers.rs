@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::file_watch::{FileMatcher, FileWatchService, WatchSpec};
+use aoe_core::file_watch::{FileMatcher, FileWatchService, WatchSpec};
 
 use super::*;
 
@@ -39,23 +39,23 @@ impl HomeView {
     /// suggestions snapshot rather than this process's plugin registry.
     pub(in crate::tui) fn tip_signals(
         &self,
-        config: &crate::session::Config,
-    ) -> crate::tips::TipSignals {
-        let mut signals = crate::tips::TipSignals::from(config);
+        config: &aoe_core::session::Config,
+    ) -> aoe_core::tips::TipSignals {
+        let mut signals = aoe_core::tips::TipSignals::from(config);
         signals.suggestions_setup_available = self
             .suggestions_feed
             .providers_enabled()
-            .is_some_and(|enabled| crate::tips::suggestions_setup_available(&enabled));
+            .is_some_and(|enabled| aoe_core::tips::suggestions_setup_available(&enabled));
         signals
     }
 
     /// Eligible, unseen tip count for the home-view badge, honoring `session.show_tips`.
-    pub(in crate::tui) fn tips_unseen_count(&self, config: &crate::session::Config) -> usize {
+    pub(in crate::tui) fn tips_unseen_count(&self, config: &aoe_core::session::Config) -> usize {
         if !config.session.show_tips {
             return 0;
         }
-        crate::tips::unseen_count(
-            crate::tips::TipSurface::Tui,
+        aoe_core::tips::unseen_count(
+            aoe_core::tips::TipSurface::Tui,
             &config.app_state.tips_seen,
             &self.tip_signals(config),
         )
@@ -64,11 +64,11 @@ impl HomeView {
 
 /// A subscription plus the task forwarding its events into a dirty latch.
 pub(in crate::tui) struct DiskWatchEntry {
-    handle: crate::file_watch::SubscriptionHandle,
+    handle: aoe_core::file_watch::SubscriptionHandle,
     forwarder: tokio::task::AbortHandle,
     canonical_dir: PathBuf,
     /// `(dev, ino, btime)` at install: a recreated dir keeps its path and often its inode.
-    pub(super) installed_identity: crate::file_watch::WatchIdentity,
+    pub(super) installed_identity: aoe_core::file_watch::WatchIdentity,
 }
 
 impl DiskWatchEntry {
@@ -80,7 +80,7 @@ impl DiskWatchEntry {
         match current_dir.and_then(|p| std::fs::canonicalize(p).ok()) {
             Some(canonical) => {
                 canonical != self.canonical_dir
-                    || crate::file_watch::capture_watch_identity(&canonical)
+                    || aoe_core::file_watch::capture_watch_identity(&canonical)
                         .is_ok_and(|id| id != self.installed_identity)
             }
             None => true,
@@ -111,14 +111,14 @@ fn subscribe(
     capacity: usize,
     latches: &[Arc<AtomicBool>],
     span: tracing::Span,
-) -> Result<DiskWatchEntry, crate::file_watch::WatchError> {
+) -> Result<DiskWatchEntry, aoe_core::file_watch::WatchError> {
     use tracing::Instrument;
     let dir = spec.dir.clone();
     let (mut rx, handle) = file_watch.subscribe_channel_deferred(spec, capacity)?;
     let latches = latches.to_vec();
-    let join = crate::task_util::spawn_supervised(
+    let join = aoe_core::task_util::spawn_supervised(
         task_name,
-        crate::task_util::PanicPolicy::Log,
+        aoe_core::task_util::PanicPolicy::Log,
         async move {
             while rx.recv().await.is_some() {
                 for latch in &latches {
@@ -132,7 +132,7 @@ fn subscribe(
     Ok(DiskWatchEntry {
         handle,
         forwarder: join.abort_handle(),
-        installed_identity: crate::file_watch::capture_watch_identity(&canonical_dir)
+        installed_identity: aoe_core::file_watch::capture_watch_identity(&canonical_dir)
             .unwrap_or_default(),
         canonical_dir,
     })
@@ -149,7 +149,7 @@ fn watch_spec(dir: &Path, matcher: FileMatcher, debounce_ms: u64) -> WatchSpec {
 /// Profile dir for a new subscription; `None` (logged) when it can't be resolved or is gone.
 /// Uses the non-creating resolver so a peer-deleted profile isn't resurrected.
 fn existing_profile_dir(name: &str, what: &str) -> Option<PathBuf> {
-    match crate::session::get_profile_dir_path(name) {
+    match aoe_core::session::get_profile_dir_path(name) {
         Ok(dir) if dir.exists() => Some(dir),
         Ok(_) => {
             tracing::debug!(target: "tui.file_watch", profile = %name, "skipping {what} subscribe; profile dir absent");
@@ -172,7 +172,7 @@ fn diff_profiles<'a>(
     let mut prior_names = HashSet::new();
     for (name, entry) in prior {
         prior_names.insert(name.clone());
-        let stale = entry.invalidated(crate::session::get_profile_dir_path(name).ok());
+        let stale = entry.invalidated(aoe_core::session::get_profile_dir_path(name).ok());
         if stale {
             invalidated.insert(name.clone());
         }
@@ -323,7 +323,7 @@ impl ConfigWatchState {
         let global_invalidated = self
             .handles
             .get(&ConfigWatchKey::Global)
-            .is_some_and(|entry| entry.invalidated(crate::session::get_app_dir().ok()));
+            .is_some_and(|entry| entry.invalidated(aoe_core::session::get_app_dir().ok()));
         if global_invalidated {
             if let Some(entry) = self.handles.remove(&ConfigWatchKey::Global) {
                 drop_disk_watch_entry(entry);
@@ -350,7 +350,7 @@ impl ConfigWatchState {
         }
 
         if global_needs_install {
-            match crate::session::get_app_dir() {
+            match aoe_core::session::get_app_dir() {
                 Ok(app_dir) => {
                     let matcher = FileMatcher::Exact(app_dir.join("config.toml"));
                     let span = tracing::debug_span!("tui.config_watch.global.forwarder");
@@ -449,7 +449,7 @@ impl ConfigWatchState {
 /// Stable identity of a watcher-init failure; `notify`'s Display text is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::tui) enum WatcherInitErrorKind {
-    Watch(crate::file_watch::WatchErrorKind),
+    Watch(aoe_core::file_watch::WatchErrorKind),
     /// App-dir resolution failed before any subscribe attempt.
     Resolution,
 }
@@ -520,7 +520,7 @@ impl ReloadFailureState {
         let safe = result
             .as_ref()
             .map(|_| ())
-            .map_err(|error| anyhow::anyhow!(crate::session::sanitized_load_failure(error)));
+            .map_err(|error| anyhow::anyhow!(aoe_core::session::sanitized_load_failure(error)));
         self.record(|s| &mut s.config_error, &safe)
     }
 
@@ -618,7 +618,7 @@ impl ReloadFailureState {
 }
 
 /// Log each legacy duplicate once per process; it persists until the user edits files by hand.
-pub(in crate::tui) fn log_legacy_duplicates_once(reports: &[crate::session::DuplicateIdReport]) {
+pub(in crate::tui) fn log_legacy_duplicates_once(reports: &[aoe_core::session::DuplicateIdReport]) {
     static REPORTED_IDS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
     let mut seen = REPORTED_IDS
         .lock()
@@ -639,9 +639,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn deferred_config_watch_failure_retries_and_clears_only_after_success() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for observe_before_backoff in [true, false] {
-            let (service, backend) = crate::file_watch::test_support::manual_filewatch();
+            let (service, backend) = aoe_core::file_watch::test_support::manual_filewatch();
             let mut watches = ConfigWatchState {
                 dirty: Arc::new(AtomicBool::new(false)),
                 link_policy_dirty: Arc::new(AtomicBool::new(false)),

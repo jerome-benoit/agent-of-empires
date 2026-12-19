@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use agent_of_empires::{
+use aoe_core::{
     daemon::{StartSessionBody, TerminalTargetStatus},
     session::{AuxiliaryTarget, PanePresence, Status},
     tmux::{Session, TerminalSession},
@@ -85,10 +85,9 @@ async fn second_x_confirms_stop_in_terminal_and_agent_views() {
     let agent_pane = owned_pane(&h, &agent, "agent");
     let terminal = TerminalSession::generate_name(&id, TITLE);
 
-    let sdk = agent_of_empires::daemon::local_unix_client(
-        app_dir_in(h.home_path()).join("daemon/api.sock"),
-    )
-    .unwrap();
+    let sdk =
+        aoe_core::daemon::local_unix_client(app_dir_in(h.home_path()).join("daemon/api.sock"))
+            .unwrap();
     let epoch = sdk.runtime_info().await.unwrap().epoch;
     let receipt = sdk
         .ensure_terminal(&id, 0, &StartSessionBody::default(), &epoch)
@@ -131,7 +130,7 @@ async fn second_x_confirms_stop_in_terminal_and_agent_views() {
     let row = rows.iter().find(|row| row.id == id).unwrap();
     assert_eq!(row.status, "Stopped");
     assert_eq!(row.agent_pane.state, PanePresence::Absent);
-    let committed: Vec<agent_of_empires::session::Instance> = serde_json::from_slice(
+    let committed: Vec<aoe_core::session::Instance> = serde_json::from_slice(
         &std::fs::read(app_dir_in(h.home_path()).join("profiles/default/sessions.json")).unwrap(),
     )
     .unwrap();

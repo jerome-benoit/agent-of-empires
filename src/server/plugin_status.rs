@@ -8,8 +8,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::push::StatusChange;
 use super::AppState;
-use crate::plugin::host::PluginHost;
-use crate::session::lifecycle::LifecycleChange;
+use aoe_core::plugin::host::PluginHost;
+use aoe_core::session::lifecycle::LifecycleChange;
 
 /// Spawn the status and lifecycle forwarders. The caller guarantees the plugin host exists.
 pub fn spawn_forwarder(state: Arc<AppState>, host: Arc<PluginHost>) {
@@ -69,8 +69,8 @@ pub(crate) async fn run_lifecycle_forwarder(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::lifecycle::LifecycleKind;
-    use crate::session::Status;
+    use aoe_core::session::lifecycle::LifecycleKind;
+    use aoe_core::session::Status;
     use std::time::Duration;
     use tokio::sync::broadcast;
 
@@ -81,7 +81,7 @@ mod tests {
             effective_profile: "default".to_string(),
             old: Status::Running,
             new: Status::Idle,
-            at: crate::time::Timestamp::now(),
+            at: aoe_core::time::Timestamp::now(),
             restores_prior: false,
             boot_seed: false,
         }
@@ -160,7 +160,7 @@ mod tests {
             session_id: session.to_string(),
             effective_profile: profile.to_string(),
             kind: LifecycleKind::Created,
-            at: crate::time::Timestamp::now(),
+            at: aoe_core::time::Timestamp::now(),
             summary: Some(serde_json::json!({ "id": session })),
         }
     }

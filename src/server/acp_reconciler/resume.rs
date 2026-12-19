@@ -7,14 +7,14 @@ use std::time::Duration;
 use tokio::time::timeout;
 
 use super::{is_resumable, query_flushed, AppState, ResumeOutcome};
-use crate::acp::supervisor::{
+use crate::server::sandbox_login::LaunchOrigin;
+use crate::server::session_service::SessionService;
+use aoe_core::acp::supervisor::{
     command_override_for_spawn, BroadcastSink, ResumeKind, ResumeReservationOutcome, SpawnRequest,
     Supervisor, SupervisorError,
 };
-use crate::process::worker_registry;
-use crate::server::sandbox_login::LaunchOrigin;
-use crate::server::session_service::SessionService;
-use crate::session::Instance;
+use aoe_core::process::worker_registry;
+use aoe_core::session::Instance;
 
 /// A structured view session that needs a worker, snapshotted at the tick so
 /// resume tasks need not re-scan the instance list. Anything that a later pick
@@ -128,7 +128,7 @@ pub(super) async fn requeue_interrupted_monitor(state: &AppState, session_id: &s
             session_id,
             MONITOR_RESTART_REMINDER.to_string(),
             vec![],
-            crate::daemon::PromptOrigin::Aoe,
+            aoe_core::daemon::PromptOrigin::Aoe,
         )
         .await;
     tracing::debug!(target: "acp.supervisor", session = %session_id, "queued monitor re-arm reminder");
@@ -138,13 +138,13 @@ async fn admit(
     state: &AppState,
     id: &str,
     kind: ResumeKind,
-) -> Result<Option<crate::acp::supervisor::ResumeReservation>, SupervisorError> {
+) -> Result<Option<aoe_core::acp::supervisor::ResumeReservation>, SupervisorError> {
     match state
         .acp_supervisor
         .begin_resume(
             id,
             kind,
-            crate::process::worker_registry::ResumeAuthority::Automatic,
+            aoe_core::process::worker_registry::ResumeAuthority::Automatic,
         )
         .await?
     {
@@ -228,7 +228,7 @@ pub(super) async fn resume_one(state: Arc<AppState>, target: ResumeTarget) -> Re
                         target: "acp.supervisor",
                         session = %id,
                         old_build = %record.build_version,
-                        new_build = crate::build_info::build_version(),
+                        new_build = aoe_core::build_info::build_version(),
                         "adopting build-stale structured view worker to drain in-flight turn before respawn"
                     );
                 }
@@ -269,7 +269,7 @@ pub(super) async fn resume_one(state: Arc<AppState>, target: ResumeTarget) -> Re
                         return ResumeOutcome::SpawnFinished
                     }
                     Ok(Err(SupervisorError::Acp(
-                        crate::acp::acp_client::AcpError::AttachTimedOut,
+                        aoe_core::acp::acp_client::AcpError::AttachTimedOut,
                     ))) => {
                         return ResumeOutcome::Retry;
                     }
@@ -322,7 +322,7 @@ pub(super) async fn resume_one(state: Arc<AppState>, target: ResumeTarget) -> Re
                     target: "acp.supervisor",
                     session = %id,
                     old_build = %record.build_version,
-                    new_build = crate::build_info::build_version(),
+                    new_build = aoe_core::build_info::build_version(),
                     "respawning idle build-stale structured view worker on current binary"
                 );
                 if worker_registry::terminate_record_and_wait(record, ())
@@ -369,7 +369,8 @@ pub(super) async fn resume_one(state: Arc<AppState>, target: ResumeTarget) -> Re
         }
         Err(SupervisorError::TeardownPending(_)) => return ResumeOutcome::Retry,
         // The supervisor already parked the session; a startup error would bury it.
-        Err(SupervisorError::Acp(crate::acp::acp_client::AcpError::RateLimited(_))) | Ok(()) => {}
+        Err(SupervisorError::Acp(aoe_core::acp::acp_client::AcpError::RateLimited(_))) | Ok(()) => {
+        }
         Err(e) => report_spawn_failure(&state.session_service, &target, &agent, &e).await,
     }
     ResumeOutcome::SpawnFinished
@@ -543,7 +544,7 @@ async fn build_spawn_request(
     {
         Ok(info) => info,
         Err(e) => {
-            if let Some(blocked) = e.downcast_ref::<crate::session::SandboxLoginRequired>() {
+            if let Some(blocked) = e.downcast_ref::<aoe_core::session::SandboxLoginRequired>() {
                 tracing::warn!(target: "acp.supervisor", session = %target.id, "resume launch held: {blocked}");
                 service.sandbox_login.hold(&target.id, origin, blocked);
                 supervisor.publish_login_required(&target.id, blocked);
@@ -557,7 +558,7 @@ async fn build_spawn_request(
                 &target.source_profile,
                 target.lifecycle_generation,
                 message,
-                crate::session::SandboxLoginUnsupported::cause_of(&e),
+                aoe_core::session::SandboxLoginUnsupported::cause_of(&e),
             )
             .await;
             return Err(if published {
@@ -569,7 +570,7 @@ async fn build_spawn_request(
     };
 
     Ok(SpawnRequest {
-        launch_admission: Some(crate::acp::supervisor::LaunchAdmission {
+        launch_admission: Some(aoe_core::acp::supervisor::LaunchAdmission {
             store: native,
             generation: target.lifecycle_generation,
             namespace: Some(state.profile_namespace.clone()),
@@ -590,7 +591,7 @@ async fn build_spawn_request(
         model_config: acp_model_config,
         stored_acp_session_id: target.stored_acp_session_id.clone(),
         fork_from,
-        sandbox_continuation: crate::acp::supervisor::SandboxContinuation::Persisted,
+        sandbox_continuation: aoe_core::acp::supervisor::SandboxContinuation::Persisted,
         sandbox_info,
         workspace_info,
         source_profile: Some(target.source_profile.clone()),
@@ -628,7 +629,7 @@ pub(crate) enum ResumeTrigger {
 pub(crate) async fn trigger_resume_background(
     service: &Arc<SessionService>,
     id: &str,
-    authority: crate::process::worker_registry::ResumeAuthority,
+    authority: aoe_core::process::worker_registry::ResumeAuthority,
     origin: LaunchOrigin,
 ) -> Result<ResumeTrigger, SupervisorError> {
     trigger_resume_observing(service, id, authority, origin, None).await
@@ -639,9 +640,9 @@ pub(crate) async fn trigger_resume_background(
 pub(crate) async fn trigger_resume_observing(
     service: &Arc<SessionService>,
     id: &str,
-    authority: crate::process::worker_registry::ResumeAuthority,
+    authority: aoe_core::process::worker_registry::ResumeAuthority,
     origin: LaunchOrigin,
-    observed_stop: Option<Option<crate::process::worker_registry::StopIntent>>,
+    observed_stop: Option<Option<aoe_core::process::worker_registry::StopIntent>>,
 ) -> Result<ResumeTrigger, SupervisorError> {
     if service
         .instances
@@ -688,9 +689,9 @@ pub(crate) async fn trigger_resume_observing(
         return Ok(ResumeTrigger::NotFound);
     };
     let service = Arc::clone(service);
-    crate::task_util::spawn_supervised(
+    aoe_core::task_util::spawn_supervised(
         "acp.prompt_wake_resume",
-        crate::task_util::PanicPolicy::Log,
+        aoe_core::task_util::PanicPolicy::Log,
         async move {
             // Close a turn a dead worker left open before a new prompt lands (#3686).
             if orphaned_turn {
@@ -706,7 +707,7 @@ pub(crate) async fn trigger_resume_observing(
                 // The supervisor already parked the session; a startup error would bury it,
                 // and a prompt into a live limit lands here by design now that one can wake a
                 // parked session. Same exemption `resume_one` makes.
-                Err(SupervisorError::Acp(crate::acp::acp_client::AcpError::RateLimited(_)))
+                Err(SupervisorError::Acp(aoe_core::acp::acp_client::AcpError::RateLimited(_)))
                 | Ok(()) => {}
                 Err(e) => report_spawn_failure(&service, &target, &agent, &e).await,
             }
@@ -773,16 +774,16 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn build_spawn_request_reads_live_session_fields() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let mut moved = Instance::new("renamed", "/tmp/aoe-2260-after-rename");
         moved.id = "sess-moved".to_string();
         moved.source_profile = "default".into();
-        moved.view = crate::session::View::Structured;
+        moved.view = aoe_core::session::View::Structured;
         moved.acp_effort = Some("high".to_string());
         let mut unpinned = Instance::new("unpinned", "/tmp/aoe-effort-respawn");
         unpinned.id = "sess-unpinned".to_string();
         unpinned.source_profile = "default".into();
-        unpinned.view = crate::session::View::Structured;
+        unpinned.view = aoe_core::session::View::Structured;
         crate::server::test_support::seed_instances_on_disk_for_test(
             "default",
             vec![moved.clone(), unpinned.clone()],
@@ -832,7 +833,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn build_spawn_request_expects_the_conversation_a_view_switch_recorded() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         for (case, stored, terminal, expected) in [
             ("switched", Some("sid"), Some("sid"), true),
             ("no stored id", None, Some("sid"), true),
@@ -841,7 +842,7 @@ mod tests {
         ] {
             let mut inst = Instance::new(case, "/tmp/aoe-prior-conversation");
             inst.source_profile = "default".into();
-            inst.view = crate::session::View::Structured;
+            inst.view = aoe_core::session::View::Structured;
             inst.acp_session_id = stored.map(Into::into);
             inst.agent_session_id = terminal.map(Into::into);
             crate::server::test_support::seed_instances_on_disk_for_test(
@@ -863,14 +864,14 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn build_spawn_request_carries_the_workspace_layout() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let mut ws = crate::server::test_support::workspace_instance(
             "ws-resume",
             std::path::Path::new("/tmp/aoe-ws-resume"),
         );
         ws.id = "sess-ws-resume".to_string();
         ws.source_profile = "default".into();
-        ws.view = crate::session::View::Structured;
+        ws.view = aoe_core::session::View::Structured;
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![ws.clone()]);
         let state = crate::server::test_support::build_test_app_state(vec![ws.clone()]);
 
@@ -900,12 +901,12 @@ mod tests {
         let sid = "11111111-1111-4111-8111-111111111111";
         let mut instance = Instance::new("legacy", project.path().to_str().unwrap());
         instance.id = "s-legacy-routing".into();
-        instance.view = crate::session::View::Structured;
+        instance.view = aoe_core::session::View::Structured;
         instance.source_profile = profile.into();
         instance.agent_session_id = Some(sid.into());
-        instance.agent_session_binding = Some(crate::session::ConversationBinding {
+        instance.agent_session_binding = Some(aoe_core::session::ConversationBinding {
             session_id: sid.into(),
-            execution: Some(crate::session::ExecutionBinding {
+            execution: Some(aoe_core::session::ExecutionBinding {
                 agent: "claude".into(),
                 stores: vec![store],
                 configuration: Vec::new(),
@@ -914,10 +915,10 @@ mod tests {
                 filesystem: "host".into(),
                 exported_default_store: None,
             }),
-            provenance: crate::session::ConversationProvenance::Observed,
+            provenance: aoe_core::session::ConversationProvenance::Observed,
             transcript_path: None,
         });
-        let storage = crate::session::Storage::new_unwatched(profile).unwrap();
+        let storage = aoe_core::session::Storage::new_unwatched(profile).unwrap();
         storage
             .update(|rows, _| {
                 *rows = vec![instance.clone()];
@@ -993,13 +994,13 @@ mod tests {
     async fn prompt_wake_defers_while_the_open_turn_is_unknown() {
         let id = "sess-wake-unknown";
         let (_home, state, _project) = test_state(id);
-        let chunk = crate::acp::Event::AgentMessageChunk {
+        let chunk = aoe_core::acp::Event::AgentMessageChunk {
             text: "woken".into(),
             message_id: None,
         };
         state.acp_event_store.record(id, 1, &chunk).unwrap();
         state.acp_supervisor.hydrate_seqs([(id.to_string(), 1)]);
-        let authority = crate::process::worker_registry::ResumeAuthority::Explicit;
+        let authority = aoe_core::process::worker_registry::ResumeAuthority::Explicit;
 
         state.acp_event_store.test_set_unavailable(true);
         let deferred = trigger_resume_background(
@@ -1054,7 +1055,7 @@ mod tests {
         assert!(matches!(outcome, ResumeOutcome::Retry));
         assert_eq!(
             state.acp_supervisor.worker_state(id).await,
-            crate::daemon::AcpWorkerState::Absent
+            aoe_core::daemon::AcpWorkerState::Absent
         );
         assert!(state.acp_event_store.replay_from(id, 0).is_empty());
     }
@@ -1071,7 +1072,7 @@ mod tests {
             let id = "sess-monitor";
             let (_home, state, _project) = test_state(id);
             if armed {
-                let event = crate::acp::state::Event::MonitorArmed {
+                let event = aoe_core::acp::state::Event::MonitorArmed {
                     description,
                     timeout_ms: None,
                     tool_call_id: None,
@@ -1097,10 +1098,10 @@ mod tests {
     #[serial_test::serial]
     async fn a_retained_prompt_completion_does_not_close_an_agent_turn_on_reattach() {
         use super::super::test_fixtures::Tick;
-        use crate::acp::supervisor::test_support::{HeldAttachRunner, ObservedProcessControl};
-        use crate::acp::Event;
+        use aoe_core::acp::supervisor::test_support::{HeldAttachRunner, ObservedProcessControl};
+        use aoe_core::acp::Event;
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
         let id = "reconciler-agent-turn-reattach";
         let row = structured_instance(id, project.path().to_str().unwrap());
@@ -1127,7 +1128,7 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
             Event::Stopped {
                 reason: "prompt_complete".into(),
@@ -1178,7 +1179,7 @@ mod tests {
         .await
         .unwrap();
         // The completion precedes that chunk on the same stream, so it has been handled.
-        let stops = |store: &crate::acp::event_store::EventStore| {
+        let stops = |store: &aoe_core::acp::event_store::EventStore| {
             store
                 .replay_from(id, 0)
                 .iter()

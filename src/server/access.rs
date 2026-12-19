@@ -326,7 +326,7 @@ pub(super) fn access_denied() -> axum::response::Response {
     use axum::response::IntoResponse;
     (
         axum::http::StatusCode::FORBIDDEN,
-        crate::daemon::ApiErrorCode::AccessPolicyDenied.header(),
+        aoe_core::daemon::ApiErrorCode::AccessPolicyDenied.header(),
         "forbidden: host or origin not allowed",
     )
         .into_response()
@@ -1248,7 +1248,7 @@ mod tests {
     async fn cityhall_blocks_terminal_stop_before_body_extraction() {
         use tower::ServiceExt;
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = test_support::build_test_app_state_with_policy_configured(
             Vec::new(),
             vec!["localhost".into()],
@@ -1275,7 +1275,7 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
         assert_eq!(
-            response.headers()[crate::daemon::ERROR_CODE_HEADER],
+            response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             "cityhall_mode"
         );
     }
@@ -1293,25 +1293,25 @@ mod tests {
             (false, true, "group", axum::http::StatusCode::FORBIDDEN),
             (true, true, "headers", axum::http::StatusCode::FORBIDDEN),
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
-            let mut a = crate::session::Instance::new("first", "/tmp/first");
-            let mut b = crate::session::Instance::new("second", "/tmp/second");
+            let _home = aoe_core::session::test_support::isolate_app_dir();
+            let mut a = aoe_core::session::Instance::new("first", "/tmp/first");
+            let mut b = aoe_core::session::Instance::new("second", "/tmp/second");
             // A structured peer at the destination would rank the carry in the shared order.
-            let mut c = crate::session::Instance::new("third", "/tmp/third");
+            let mut c = aoe_core::session::Instance::new("third", "/tmp/third");
             for row in [&mut a, &mut b, &mut c] {
                 row.source_profile = "default".into();
                 row.group_path = "work".into();
-                row.status = crate::session::Status::Stopped;
+                row.status = aoe_core::session::Status::Stopped;
             }
             c.group_path = String::new();
-            c.view = crate::session::View::Structured;
+            c.view = aoe_core::session::View::Structured;
             if !native_peer {
-                a.view = crate::session::View::Structured;
+                a.view = aoe_core::session::View::Structured;
             }
             if structured {
-                b.view = crate::session::View::Structured;
+                b.view = aoe_core::session::View::Structured;
             }
-            let storage = crate::session::Storage::new_unwatched("default").unwrap();
+            let storage = aoe_core::session::Storage::new_unwatched("default").unwrap();
             storage
                 .update(|rows, _| {
                     *rows = vec![a.clone(), b.clone(), c.clone()];
@@ -1373,7 +1373,7 @@ mod tests {
                 assert_eq!(group_of(&b.id).as_deref(), Some(""), "the carry landed");
                 assert_eq!(group_of(&a.id).as_deref(), Some("work"));
                 assert!(
-                    !crate::session::get_app_dir()
+                    !aoe_core::session::get_app_dir()
                         .unwrap()
                         .join("workspace-ordering.json")
                         .exists(),
@@ -1614,7 +1614,7 @@ mod tests {
 
     #[test]
     fn sandbox_url_needs_a_wildcard_bind_and_the_allowed_host() {
-        use crate::session::mcp::daemon_endpoint::{sandbox_url_for, SANDBOX_HOST};
+        use aoe_core::session::mcp::daemon_endpoint::{sandbox_url_for, SANDBOX_HOST};
         use std::net::SocketAddr;
 
         let none: &[&str] = &[];
@@ -2107,7 +2107,7 @@ mod tests {
         use tower::ServiceExt;
 
         let home = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let login_manager =
             std::sync::Arc::new(crate::server::login::LoginManager::new(Some("test")));
         let binding = [0x42; 32];
@@ -2162,7 +2162,7 @@ mod tests {
                 .uri(&uri)
                 .header("host", "localhost")
                 .header("origin", "http://localhost:8080")
-                .header(crate::daemon::RUNTIME_EPOCH_HEADER, &epoch)
+                .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &epoch)
                 .header("content-type", "application/json")
                 .header("cookie", format!("aoe_session={session}"))
                 .header("x-aoe-device-binding", &binding_header)
@@ -2179,7 +2179,7 @@ mod tests {
             .unwrap_or_else(|_| panic!("{method} {path} did not answer"))
             .unwrap();
             let header_refused = response.status() == axum::http::StatusCode::FORBIDDEN
-                && response.headers().get(crate::daemon::ERROR_CODE_HEADER)
+                && response.headers().get(aoe_core::daemon::ERROR_CODE_HEADER)
                     == Some(&axum::http::HeaderValue::from_static("elevation_required"));
             let status = response.status();
             let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)

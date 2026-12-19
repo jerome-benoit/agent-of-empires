@@ -3,18 +3,18 @@
 use super::*;
 use std::path::{Path as FsPath, PathBuf};
 
-use crate::daemon::{
+use crate::server::api::api_error_with_code_header;
+use aoe_core::daemon::{
     ApiErrorCode, AttachProjectBody, AttachProjectOutcome, AttachedProject, AttachedWorkerOutcome,
     RenameOutcome, RenameSessionBody, SetWorktreeNameBody, WorktreeEditOutcome,
 };
-use crate::server::api::api_error_with_code_header;
-use crate::session::rename_transaction::{
+use aoe_core::session::rename_transaction::{
     apply_worktree_edit, ensure_container_released, ensure_idle, ensure_unique, rekey_tmux,
     rekey_warning, RenameRefusal, WorktreeChange,
 };
-use crate::session::worktree_edit::{self, WorktreeEditError};
-use crate::session::worktree_reconcile::{inspect_worktree_path, WorktreePathResolution};
-use crate::session::SessionStore;
+use aoe_core::session::worktree_edit::{self, WorktreeEditError};
+use aoe_core::session::worktree_reconcile::{inspect_worktree_path, WorktreePathResolution};
+use aoe_core::session::SessionStore;
 
 pub async fn rename_session(
     State(state): State<Arc<AppState>>,
@@ -107,8 +107,8 @@ struct RecoveredWorktree {
     profile_identity: (u64, u64),
     path: PathBuf,
     reference: String,
-    proof: crate::git::diff::CheckoutProof,
-    git: crate::git::GitWorktree,
+    proof: aoe_core::git::diff::CheckoutProof,
+    git: aoe_core::git::GitWorktree,
 }
 
 fn path_absent(error: &std::io::Error) -> bool {
@@ -133,7 +133,7 @@ fn ensure_standalone_worktree_idle(before: &mut Instance, tied: bool) -> anyhow:
     {
         before.last_error_check = None;
         before.detection = Default::default();
-        crate::tmux::refresh_session_cache();
+        aoe_core::tmux::refresh_session_cache();
         before.update_status_once(None, None);
     }
     anyhow::ensure!(
@@ -149,7 +149,7 @@ impl RecoveredWorktree {
         storage: &Storage,
         moves_directory: bool,
     ) -> anyhow::Result<()> {
-        use crate::session::NativeStoreUnavailable;
+        use aoe_core::session::NativeStoreUnavailable;
 
         let registry = storage.sessions_path().to_path_buf();
         let id = self.recorded.id.clone();
@@ -175,8 +175,10 @@ impl RecoveredWorktree {
                 self.recorded.project_path.clone().into(),
             )
             .into()),
-            (true, Some(Err(error))) if error.is::<crate::session::LifecycleReservationError>() => {
-                Err(crate::session::LifecycleReservationError::Superseded.into())
+            (true, Some(Err(error)))
+                if error.is::<aoe_core::session::LifecycleReservationError>() =>
+            {
+                Err(aoe_core::session::LifecycleReservationError::Superseded.into())
             }
             (true, Some(Err(error))) => {
                 tracing::warn!(target: "http.api.sessions", session = %self.recorded.id, %error, "could not verify checkout ownership");
@@ -205,7 +207,7 @@ impl RecoveredWorktree {
             old_absent
                 && still_same_repo
                 && self.proof.recheck_ref(&self.path, &self.reference) == Some(true),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         Ok(())
     }
@@ -219,7 +221,7 @@ const SANDBOX_REMOVED_NOTICE: &str =
     " The stopped sandbox was removed before the edit failed; the next start recreates it.";
 
 fn release_recovered_sandbox(row: &Instance, discard: bool) -> anyhow::Result<bool> {
-    use crate::containers::{error::DockerError, DockerContainer};
+    use aoe_core::containers::{error::DockerError, DockerContainer};
 
     if !row.is_sandboxed() {
         return Ok(false);
@@ -230,7 +232,7 @@ fn release_recovered_sandbox(row: &Instance, discard: bool) -> anyhow::Result<bo
         .as_ref()
         .and_then(|info| info.container_id.as_deref());
     let ambient_present = if container.runtime().kind
-        == crate::containers::RuntimeKind::AppleContainer
+        == aoe_core::containers::RuntimeKind::AppleContainer
         && !container.exists().map_err(|_| RecoveredSandboxUnverified)?
     {
         false
@@ -245,7 +247,7 @@ fn release_recovered_sandbox(row: &Instance, discard: bool) -> anyhow::Result<bo
         (Some(pin), Some(id)) if pin.container_id == id => {
             if ambient_present {
                 let same_endpoint =
-                    crate::containers::RuntimeExecutionSnapshot::capture(container.runtime())
+                    aoe_core::containers::RuntimeExecutionSnapshot::capture(container.runtime())
                         .is_ok_and(|ambient| {
                             ambient.kind == pin.runtime.kind
                                 && ambient.endpoint == pin.runtime.endpoint
@@ -268,7 +270,7 @@ fn observe_recovered_worktree(
     state: Arc<AppState>,
     live: &Instance,
 ) -> anyhow::Result<Option<Arc<RecoveredWorktree>>> {
-    use crate::session::LifecycleReservationError::Superseded;
+    use aoe_core::session::LifecycleReservationError::Superseded;
 
     let profile = &live.source_profile;
     let id = &live.id;
@@ -305,7 +307,7 @@ fn observe_recovered_worktree(
         .as_ref()
         .expect("recovered managed worktree");
     let reference = format!("refs/heads/{}", info.branch);
-    let proof = crate::git::diff::validate_ref(
+    let proof = aoe_core::git::diff::validate_ref(
         &path,
         &reference,
         Some(FsPath::new(&info.main_repo_path)),
@@ -313,11 +315,11 @@ fn observe_recovered_worktree(
     )
     .map_err(|error| error.context(Superseded))?;
     anyhow::ensure!(
-        crate::git::GitWorktree::get_current_branch(&path).is_ok_and(|name| name == info.branch),
+        aoe_core::git::GitWorktree::get_current_branch(&path).is_ok_and(|name| name == info.branch),
         Superseded
     );
     // Both branch and directory commands must use the verified repository, not a mutable alias.
-    let git = crate::git::GitWorktree::new(proof.common_dir().canonicalize()?)?;
+    let git = aoe_core::git::GitWorktree::new(proof.common_dir().canonicalize()?)?;
     #[cfg(test)]
     notify_recovery_hook(&AFTER_WORKTREE_OBSERVATION, id);
     Ok(Some(Arc::new(RecoveredWorktree {
@@ -513,8 +515,8 @@ async fn edit_session(
     let target_profile = requested_profile.to_owned();
     let prepare_state = state.clone();
     let prepared = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        let identity = crate::session::acquire_session_identity_lock()?;
-        let title_lock = crate::session::acquire_session_title_lock(&live.id)?;
+        let identity = aoe_core::session::acquire_session_identity_lock()?;
+        let title_lock = aoe_core::session::acquire_session_title_lock(&live.id)?;
         let native = crate::server::session_store::NativeSessionStore::open(
             prepare_state.clone(),
             &live.source_profile,
@@ -526,12 +528,12 @@ async fn edit_session(
             .iter()
             .find(|row| row.id == live.id)
             .cloned()
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         before.source_profile.clone_from(&live.source_profile);
         before.merge_runtime_from_reload(&live);
         anyhow::ensure!(
             before.lifecycle_reservation.is_none(),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         let mut after = before.clone();
         let tied = before.tie_workdir_applies(
@@ -550,8 +552,9 @@ async fn edit_session(
                 if let Some(group) = body.group {
                     after.group_path = group;
                 }
-                let name = (tied && (title_requested || body.rename_branch))
-                    .then(|| crate::session::worktree_edit::worktree_leaf_from_title(&after.title));
+                let name = (tied && (title_requested || body.rename_branch)).then(|| {
+                    aoe_core::session::worktree_edit::worktree_leaf_from_title(&after.title)
+                });
                 (name, body.rename_branch, true)
             }
             SessionEdit::Worktree(body) => {
@@ -559,7 +562,7 @@ async fn edit_session(
 
                 recovered = recovery?;
                 if let Some(found) = &recovered {
-                    use crate::session::LifecycleReservationError::Superseded;
+                    use aoe_core::session::LifecycleReservationError::Superseded;
                     anyhow::ensure!(
                         before.source_profile == found.profile
                             && edit_identity_matches(&before, &found.recorded)
@@ -580,11 +583,11 @@ async fn edit_session(
             let worktree = before
                 .worktree_info
                 .as_ref()
-                .ok_or(crate::session::worktree_edit::WorktreeEditError::NotManaged)?;
+                .ok_or(aoe_core::session::worktree_edit::WorktreeEditError::NotManaged)?;
             after.project_path =
-                crate::session::worktree_edit::target_worktree_path(current_path, name)
+                aoe_core::session::worktree_edit::target_worktree_path(current_path, name)
                     .ok_or_else(|| {
-                        crate::session::worktree_edit::WorktreeEditError::NoParent(
+                        aoe_core::session::worktree_edit::WorktreeEditError::NoParent(
                             before.project_path.clone().into(),
                         )
                     })?
@@ -592,7 +595,7 @@ async fn edit_session(
                     .into_owned();
             if rename_branch {
                 after.worktree_info.as_mut().expect("checked above").branch =
-                    crate::session::builder::git_sanitize_branch_name(name);
+                    aoe_core::session::builder::git_sanitize_branch_name(name);
             }
             let change = WorktreeChange {
                 moves_dir: FsPath::new(&after.project_path) != current_path,
@@ -772,7 +775,7 @@ async fn edit_session(
                     *worktree_outcome_slot.lock().expect("worktree outcome slot") = Some(result);
                     Ok(())
                 }
-                Err(crate::session::worktree_edit::WorktreeEditError::Unchanged)
+                Err(aoe_core::session::worktree_edit::WorktreeEditError::Unchanged)
                     if allow_unchanged =>
                 {
                     Ok(())
@@ -780,7 +783,7 @@ async fn edit_session(
                 Err(error) => {
                     if matches!(
                         error,
-                        crate::session::worktree_edit::WorktreeEditError::RollbackFailed { .. }
+                        aoe_core::session::worktree_edit::WorktreeEditError::RollbackFailed { .. }
                     ) {
                         effect_flag.store(true, std::sync::atomic::Ordering::SeqCst);
                     }
@@ -790,11 +793,11 @@ async fn edit_session(
         };
         if let Some(target) = target {
             let group_move =
-                crate::session::GroupMovePlan::single(&before.group_path, &after.group_path);
+                aoe_core::session::GroupMovePlan::single(&before.group_path, &after.group_path);
             native.move_instances_to_with_effect(
                 &target,
                 &changes,
-                crate::session::ProfileMovePlan {
+                aoe_core::session::ProfileMovePlan {
                     group_move: &group_move,
                     merge_complete_post: true,
                     account_swap: false,
@@ -803,7 +806,7 @@ async fn edit_session(
                     let candidate = &candidates[0];
                     anyhow::ensure!(
                         edit_identity_matches(candidate, after),
-                        crate::session::LifecycleReservationError::Superseded
+                        aoe_core::session::LifecycleReservationError::Superseded
                     );
                     ensure_unique(rows, before, candidate).map_err(Into::into)
                 },
@@ -814,10 +817,10 @@ async fn edit_session(
                 let row = rows
                     .iter()
                     .find(|row| row.id == before.id)
-                    .ok_or(crate::session::SessionGone)?;
+                    .ok_or(aoe_core::session::SessionGone)?;
                 anyhow::ensure!(
                     edit_identity_matches(row, before),
-                    crate::session::LifecycleReservationError::Superseded
+                    aoe_core::session::LifecycleReservationError::Superseded
                 );
                 ensure_unique(rows, before, after)?;
                 effect(after)?;
@@ -832,7 +835,7 @@ async fn edit_session(
                     row.worktree_info.clone_from(&after.worktree_info);
                 }
                 if !row.group_path.is_empty() {
-                    let mut tree = crate::session::GroupTree::new_with_groups(&[], groups);
+                    let mut tree = aoe_core::session::GroupTree::new_with_groups(&[], groups);
                     tree.create_group(&row.group_path);
                     *groups = tree.get_all_groups();
                 }
@@ -848,8 +851,8 @@ async fn edit_session(
             let partial = effect_applied.load(std::sync::atomic::Ordering::SeqCst);
             if partial {
                 state
-                    .mark_reload_failure(crate::daemon::RuntimeHealth::Degraded {
-                        code: crate::daemon::ReloadFailureCode::ProfileData,
+                    .mark_reload_failure(aoe_core::daemon::RuntimeHealth::Degraded {
+                        code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                         profiles,
                     })
                     .await;
@@ -864,8 +867,8 @@ async fn edit_session(
         Err(error) => {
             tracing::error!(target: "http.api.sessions", %error, "session edit task failed after admission");
             state
-                .mark_reload_failure(crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::ProfileData,
+                .mark_reload_failure(aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                     profiles,
                 })
                 .await;
@@ -916,11 +919,11 @@ fn session_edit_error(
         return api_error(StatusCode::INTERNAL_SERVER_ERROR, "persist_failed",
             describe("Git effects occurred, but the session edit could not be committed and published; the filesystem/branch effects were not rolled back"));
     }
-    if error.is::<crate::session::SessionGone>() {
+    if error.is::<aoe_core::session::SessionGone>() {
         return session_not_found();
     }
-    if error.is::<crate::session::NativeStoreUnavailable>()
-        || error.is::<crate::session::SessionCommitApplied>()
+    if error.is::<aoe_core::session::NativeStoreUnavailable>()
+        || error.is::<aoe_core::session::SessionCommitApplied>()
     {
         if sandbox_removed {
             return api_error(
@@ -931,8 +934,8 @@ fn session_edit_error(
         }
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
-    if error.is::<crate::session::LifecycleReservationError>()
-        || error.is::<crate::session::ProfileMoveRejected>()
+    if error.is::<aoe_core::session::LifecycleReservationError>()
+        || error.is::<aoe_core::session::ProfileMoveRejected>()
     {
         return api_error(
             StatusCode::CONFLICT,
@@ -1016,7 +1019,7 @@ async fn quiesce_structured_worker(
         .shutdown_and_wait(id, std::time::Duration::from_secs(5))
         .await
     {
-        Ok(()) | Err(crate::acp::supervisor::SupervisorError::UnknownSession(_)) => Ok(()),
+        Ok(()) | Err(aoe_core::acp::supervisor::SupervisorError::UnknownSession(_)) => Ok(()),
         Err(e) => {
             tracing::warn!(
                 target: "http.api.sessions",
@@ -1036,9 +1039,9 @@ async fn quiesce_structured_worker(
 /// Validation failures are 400/409; git/IO failures stay generic, since raw git
 /// stderr and IO paths must not reach the wire.
 fn worktree_edit_error_response(
-    e: &crate::session::worktree_edit::WorktreeEditError,
+    e: &aoe_core::session::worktree_edit::WorktreeEditError,
 ) -> (StatusCode, String) {
-    use crate::session::worktree_edit::WorktreeEditError as E;
+    use aoe_core::session::worktree_edit::WorktreeEditError as E;
     match e {
         E::NotManaged => (
             StatusCode::BAD_REQUEST,
@@ -1145,9 +1148,9 @@ pub async fn attach_session_project(
         Err(message) => return api_error(StatusCode::BAD_REQUEST, "invalid_project", message),
     };
     let on_existing = if body.attach_existing_branch {
-        crate::session::attach_project::ExistingBranch::Attach
+        aoe_core::session::attach_project::ExistingBranch::Attach
     } else {
-        crate::session::attach_project::ExistingBranch::Refuse
+        aoe_core::session::attach_project::ExistingBranch::Refuse
     };
     let result =
         crate::server::attach_project::attach_project(&state, &id, &repo, on_existing, strict)
@@ -1197,15 +1200,18 @@ pub async fn attach_session_project(
                     api_error(StatusCode::CONFLICT, "turn_in_flight", error.to_string())
                 }
                 AttachError::Rejected(cause)
-                    if cause.is::<crate::session::NativeStoreUnavailable>()
-                        || cause.is::<crate::session::SessionCommitApplied>()
+                    if cause.is::<aoe_core::session::NativeStoreUnavailable>()
+                        || cause.is::<aoe_core::session::SessionCommitApplied>()
                         || cause
-                            .is::<crate::session::attach_project::AttachRollbackIncomplete>() =>
+                            .is::<aoe_core::session::attach_project::AttachRollbackIncomplete>(
+                            ) =>
                 {
                     StatusCode::SERVICE_UNAVAILABLE.into_response()
                 }
                 AttachError::Rejected(cause) if strict => {
-                    use crate::session::attach_project::{AttachBranchExists, AttachResumeBound};
+                    use aoe_core::session::attach_project::{
+                        AttachBranchExists, AttachResumeBound,
+                    };
                     let code = if cause.is::<AttachBranchExists>() {
                         ApiErrorCode::AttachBranchExists
                     } else if cause.is::<AttachResumeBound>() {
@@ -1216,7 +1222,7 @@ pub async fn attach_session_project(
                     attach_project_diagnostic(&id, code, local, format!("{cause:#}"))
                 }
                 AttachError::Rejected(cause)
-                    if cause.is::<crate::session::attach_project::AttachPersistFailed>() =>
+                    if cause.is::<aoe_core::session::attach_project::AttachPersistFailed>() =>
                 {
                     api_error(
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -1268,7 +1274,7 @@ async fn resolve_project_input(profile: &str, raw: &str) -> Result<std::path::Pa
     let profile = profile.to_string();
     let name = raw.to_string();
     tokio::task::spawn_blocking(move || {
-        crate::session::projects::resolve_names(&profile, &[name])
+        aoe_core::session::projects::resolve_names(&profile, &[name])
             .map_err(|e| format!("{e:#}"))
             .and_then(|projects| {
                 projects

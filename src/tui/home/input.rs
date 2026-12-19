@@ -11,11 +11,6 @@ use super::{
     live_send, DragKind, HomeView, NamespaceIntent, PendingExtensionDecision,
     PendingExtensionOffer, PermissionResponseTarget, PreviewSelection, TerminalMode, ViewMode,
 };
-use crate::session::config::repo_config;
-use crate::session::config::{
-    load_config, update_app_state, update_config, GroupByMode, SidebarPosition, SortOrder,
-};
-use crate::session::{list_profiles_for_display, Instance, Item, LifecycleOperation, Status};
 use crate::tui::app::Action;
 use crate::tui::dialogs::{
     builtin_commands, CommandPaletteDialog, ConfirmDialog, ContextMenuAction, ContextMenuDialog,
@@ -30,6 +25,11 @@ use crate::tui::diff::{DiffAction, DiffView};
 use crate::tui::responsive;
 use crate::tui::settings::{SettingsAction, SettingsView};
 use crate::tui::suggestions::SuggestionsAction;
+use aoe_core::session::config::repo_config;
+use aoe_core::session::config::{
+    load_config, update_app_state, update_config, GroupByMode, SidebarPosition, SortOrder,
+};
+use aoe_core::session::{list_profiles_for_display, Instance, Item, LifecycleOperation, Status};
 
 /// Empty Trash checkbox keys.
 const EMPTY_TRASH_FORCE_FAILED: &str = "force_failed";
@@ -52,7 +52,7 @@ pub(super) enum SidebarSection {
 /// The `aoe.web` plugin serves the dashboard; with it disabled, the Connections row says so
 /// and Enter on it explains why.
 pub(super) fn web_plugin_disabled() -> bool {
-    crate::plugin::registry()
+    aoe_core::plugin::registry()
         .get("aoe.web")
         .is_some_and(|p| !p.enabled)
 }
@@ -62,7 +62,7 @@ impl HomeView {
     /// offered alongside the terminal agents, so a machine with none still gets
     /// a dialog rather than the no-agents pointer, and the wizard's choice stays
     /// selectable where native tools exist.
-    pub(super) fn dialog_tools(&self) -> crate::tmux::AvailableTools {
+    pub(super) fn dialog_tools(&self) -> aoe_core::tmux::AvailableTools {
         self.dialog_tools_with_bundle(self.bundle_ready())
     }
 
@@ -71,9 +71,9 @@ impl HomeView {
     /// here would spawn a process on the UI thread every time the dialog opens.
     fn bundle_ready(&self) -> bool {
         let config = load_config().ok().flatten().unwrap_or_default();
-        crate::acp::quickstart::bundled_offered(
+        aoe_core::acp::quickstart::bundled_offered(
             &config,
-            &crate::acp::agent_policy::AgentPolicy::load(),
+            &aoe_core::acp::agent_policy::AgentPolicy::load(),
             || self.bundled_ready,
         )
     }
@@ -81,12 +81,12 @@ impl HomeView {
     pub(super) fn dialog_tools_with_bundle(
         &self,
         bundle_ready: bool,
-    ) -> crate::tmux::AvailableTools {
+    ) -> aoe_core::tmux::AvailableTools {
         if !bundle_ready {
             return self.available_tools.clone();
         }
         self.available_tools
-            .with_tool(crate::acp::quickstart::BUNDLED_AGENT)
+            .with_tool(aoe_core::acp::quickstart::BUNDLED_AGENT)
     }
 }
 
@@ -211,7 +211,7 @@ impl PaneSlice {
 /// A pointer outside pane 0 is dropped rather than clamped, which would synthesise a
 /// click on its border.
 fn mouse_target(
-    cursor: &crate::tmux::PaneCursor,
+    cursor: &aoe_core::tmux::PaneCursor,
     view: super::PreviewTextView,
     col: u16,
     row: u16,
@@ -230,7 +230,7 @@ fn mouse_target(
 /// clipped to the preview. Split from [`mouse_target`] for mid-gesture events, which are not
 /// position-gated so a drag that began on pane 0 completes even after the pointer
 /// wanders off it.
-fn mouse_pane(cursor: &crate::tmux::PaneCursor, view: super::PreviewTextView) -> PaneSlice {
+fn mouse_pane(cursor: &aoe_core::tmux::PaneCursor, view: super::PreviewTextView) -> PaneSlice {
     let pane = view.pane;
     let Some(rect) = cursor.composite_pane0 else {
         return PaneSlice {
@@ -318,7 +318,7 @@ fn mouse_event_bytes(
 /// button-agnostic code 3 plus the motion bit, what a real terminal emits, so an app that
 /// highlights content under the pointer reacts as it would over a direct attach.
 fn hover_forward_bytes(
-    cursor: &crate::tmux::PaneCursor,
+    cursor: &aoe_core::tmux::PaneCursor,
     view: super::PreviewTextView,
     col: u16,
     row: u16,
@@ -337,7 +337,7 @@ const WHEEL_PAGE_STEP: usize = 1;
 /// fall back to the capture-window scroll. Pure, so the branch (page keys vs raw mouse
 /// bytes vs no forward) is asserted without a worker; see `forward_wheel_to_preview`.
 fn wheel_forward_key(
-    cursor: &crate::tmux::PaneCursor,
+    cursor: &aoe_core::tmux::PaneCursor,
     up: bool,
     view: super::PreviewTextView,
     col: u16,
@@ -383,7 +383,7 @@ pub(super) fn parse_hotkey(s: &str) -> Option<(KeyCode, KeyModifiers)> {
 /// parse. Tool hotkeys must match `Alt+<single-char>`, so a typo surfaces as an error
 /// rather than a silently dead binding.
 pub(super) fn validate_tool_hotkeys(
-    tools: &std::collections::HashMap<String, crate::session::config::ToolSessionConfig>,
+    tools: &std::collections::HashMap<String, aoe_core::session::config::ToolSessionConfig>,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
     for (name, config) in tools {
@@ -405,7 +405,7 @@ pub(super) fn validate_tool_hotkeys(
 /// parses, sorted by name so the alphabetically first tool wins a duplicate. Built at
 /// startup and on settings reload, then iterated on every keystroke.
 pub(super) fn build_tool_hotkey_cache(
-    tools: &std::collections::HashMap<String, crate::session::config::ToolSessionConfig>,
+    tools: &std::collections::HashMap<String, aoe_core::session::config::ToolSessionConfig>,
 ) -> Vec<(String, KeyCode, KeyModifiers)> {
     let mut sorted: Vec<_> = tools.iter().collect();
     sorted.sort_by_key(|(name, _)| name.to_owned());
@@ -522,13 +522,13 @@ impl HomeView {
         let trashed_at = row
             .trashed_at
             .as_deref()
-            .map(crate::time::Timestamp::parse_rfc3339)
+            .map(aoe_core::time::Timestamp::parse_rfc3339)
             .transpose()?;
         anyhow::ensure!(
             trashed_at == instance.trashed_at,
             "Trash identity changed; reopen the delete confirmation"
         );
-        let mut request = crate::daemon::DeleteSessionBody::default();
+        let mut request = aoe_core::daemon::DeleteSessionBody::default();
         if let Some(stamp) = trashed_at {
             let identity = row
                 .trash_lifecycle_id
@@ -586,7 +586,7 @@ impl HomeView {
                 && row
                     .trashed_at
                     .as_deref()
-                    .and_then(|stamp| crate::time::Timestamp::parse_rfc3339(stamp).ok())
+                    .and_then(|stamp| aoe_core::time::Timestamp::parse_rfc3339(stamp).ok())
                     == pending.request.expected_trashed_at)
     }
 
@@ -740,7 +740,7 @@ impl HomeView {
                     row.auxiliary.iter().any(|observation| {
                         matches!(
                             observation.target,
-                            crate::session::AuxiliaryTarget::Tool { .. }
+                            aoe_core::session::AuxiliaryTarget::Tool { .. }
                         )
                     })
                 })
@@ -755,7 +755,7 @@ impl HomeView {
             .into_iter()
             .flat_map(|row| row.auxiliary.iter())
             .filter_map(|observation| match &observation.target {
-                crate::session::AuxiliaryTarget::Tool { tool_name } => Some(tool_name.as_str()),
+                aoe_core::session::AuxiliaryTarget::Tool { tool_name } => Some(tool_name.as_str()),
                 _ => None,
             });
         self.tool_picker_dialog = Some(crate::tui::dialogs::ToolPickerDialog::new(
@@ -771,7 +771,7 @@ impl HomeView {
         let observed = self.selected_session.as_ref()
             .and_then(|id| self.get_instance(id))
             .is_some_and(|row| row.auxiliary.iter().any(|observation| {
-                matches!(&observation.target, crate::session::AuxiliaryTarget::Tool { tool_name: name } if name == &tool_name)
+                matches!(&observation.target, aoe_core::session::AuxiliaryTarget::Tool { tool_name: name } if name == &tool_name)
             }));
         let recovery_only = observed
             && self
@@ -821,10 +821,10 @@ impl HomeView {
             if let Some(id) = self.selected_session.clone() {
                 if let Err(error) = self.prepare_native_attachment(
                     &id,
-                    super::panes::NativePane::Auxiliary(crate::session::AuxiliaryTarget::Tool {
+                    super::panes::NativePane::Auxiliary(aoe_core::session::AuxiliaryTarget::Tool {
                         tool_name,
                     }),
-                    crate::terminal::get_size(),
+                    aoe_core::terminal::get_size(),
                     super::panes::PaneIntent::Preview,
                 ) {
                     self.info_dialog =
@@ -953,7 +953,7 @@ impl HomeView {
         let Some(url) = self.web_dashboard_link().map(str::to_owned) else {
             return;
         };
-        let status = match crate::util::open_url::open_url(&url) {
+        let status = match aoe_core::util::open_url::open_url(&url) {
             Ok(()) => "opened the web dashboard".to_owned(),
             Err(e) => {
                 crate::tui::clipboard::copy_to_clipboard(&url);
@@ -1606,7 +1606,7 @@ impl HomeView {
                     }
                     if let Err(error) = self.session_feed.submit(
                         session_id,
-                        crate::daemon::SessionMutation::StopAuxiliary(target),
+                        aoe_core::daemon::SessionMutation::StopAuxiliary(target),
                     ) {
                         self.info_dialog = Some(InfoDialog::new("Stop failed", &error.to_string()));
                     }
@@ -1742,8 +1742,8 @@ impl HomeView {
         // Name the scope and show the full path, or nested groups sharing a leaf segment
         // would be ambiguous.
         let (title, scope) = match self.group_by {
-            crate::session::config::GroupByMode::Project => ("Archive repository", "repository"),
-            crate::session::config::GroupByMode::Group => ("Archive group", "group"),
+            aoe_core::session::config::GroupByMode::Project => ("Archive repository", "repository"),
+            aoe_core::session::config::GroupByMode::Group => ("Archive group", "group"),
         };
         let noun = if count == 1 { "session" } else { "sessions" };
         self.confirm_dialog = Some(
@@ -1751,7 +1751,7 @@ impl HomeView {
                 title,
                 &format!(
                     "Archive all {count} {noun} in {scope} \"{}\"?",
-                    crate::session::project_group_display_name(&group_path)
+                    aoe_core::session::project_group_display_name(&group_path)
                 ),
                 "archive_group",
             )
@@ -1770,7 +1770,7 @@ impl HomeView {
         self.settings_close_confirm = false;
         // Theme is a global preference, not profile-merged: revert any live
         // preview to the saved global theme so boot and Settings agree.
-        Action::SetTheme(crate::session::config::resolve_theme_name())
+        Action::SetTheme(aoe_core::session::config::resolve_theme_name())
     }
 
     pub fn handle_dialog_click(&mut self, col: u16, row: u16) -> bool {
@@ -1872,7 +1872,7 @@ impl HomeView {
                         self.pending_hooks_install_data = None;
                     }
                     DialogResult::Submit(_) => {
-                        match crate::session::config::update_app_state(|state| {
+                        match aoe_core::session::config::update_app_state(|state| {
                             state.has_acknowledged_agent_hooks = true;
                         }) {
                             Ok(()) => {
@@ -2345,7 +2345,7 @@ impl HomeView {
                     data.tool.clone()
                 };
 
-                let resolved_config = crate::session::host_hook_disclosure_config_with_repo(
+                let resolved_config = aoe_core::session::host_hook_disclosure_config_with_repo(
                     &data.profile,
                     std::path::Path::new(&data.path),
                 );
@@ -2357,7 +2357,7 @@ impl HomeView {
                 } else {
                     data.command_override.clone()
                 };
-                let config = crate::session::config::load_config().ok().flatten();
+                let config = aoe_core::session::config::load_config().ok().flatten();
                 let hooks_enabled = resolved_config.session.agent_hooks;
                 let acknowledged = config
                     .as_ref()
@@ -2366,19 +2366,19 @@ impl HomeView {
                 // A sandboxed session stages its hooks in its own container
                 // config and the launch gate never asks, so asking here
                 // would consent to a write that cannot happen.
-                let dialog_for = |hook_agent: &crate::agents::AgentDef| {
+                let dialog_for = |hook_agent: &aoe_core::agents::AgentDef| {
                     (!data.sandbox
-                        && crate::agents::hook_install_required(hook_agent, hooks_enabled)
+                        && aoe_core::agents::hook_install_required(hook_agent, hooks_enabled)
                         && !acknowledged)
                         .then(|| HooksInstallDialog::new(&tool_name, hook_agent, &resolved_config))
                 };
-                let dialog = match crate::session::host_hook_declared_agent(
+                let dialog = match aoe_core::session::host_hook_declared_agent(
                     &tool_name,
                     &command,
                     &resolved_config.session,
                 ) {
                     Some(declared) => declared.with_definition(dialog_for).flatten(),
-                    None => crate::session::host_hook_agent(
+                    None => aoe_core::session::host_hook_agent(
                         &tool_name,
                         &command,
                         &resolved_config.session,
@@ -2407,7 +2407,7 @@ impl HomeView {
     pub fn handle_key(
         &mut self,
         key: KeyEvent,
-        update_info: Option<&crate::update::UpdateInfo>,
+        update_info: Option<&aoe_core::update::UpdateInfo>,
     ) -> Option<Action> {
         // A key is a context change: a pending native attachment was prepared
         // for the session, profile, view and terminal mode in force when it was
@@ -2555,8 +2555,8 @@ impl HomeView {
                             "Turn on auto start",
                             &format!(
                                 "Auto start launches an agent on text written by others (issue and PR content) with no human check.{yolo}\n\nRight away and from each refresh, this kind's suggestions start with their preset: up to {cap} per refresh, and {in_flight} running at once in a project. One with no single Start project, or whose hooks need a review, stays a suggestion with a note.\n\nTurn it on?",
-                                cap = crate::plugin::suggestions::DEFAULT_CAP,
-                                in_flight = crate::plugin::suggestions::DEFAULT_IN_FLIGHT,
+                                cap = aoe_core::plugin::suggestions::DEFAULT_CAP,
+                                in_flight = aoe_core::plugin::suggestions::DEFAULT_IN_FLIGHT,
                             ),
                             "suggestion_auto_start",
                         )
@@ -2655,7 +2655,7 @@ impl HomeView {
                     // Reload the theme from the global config (theme is a global
                     // preference, not profile-merged) so the repaint matches boot.
                     return Some(Action::SetTheme(
-                        crate::session::config::resolve_theme_name(),
+                        aoe_core::session::config::resolve_theme_name(),
                     ));
                 }
                 SettingsAction::UnsavedChangesWarning => {
@@ -2911,7 +2911,7 @@ impl HomeView {
                     self.pending_hooks_install_data = None;
                 }
                 DialogResult::Submit(_) => {
-                    match crate::session::config::update_app_state(|state| {
+                    match aoe_core::session::config::update_app_state(|state| {
                         state.has_acknowledged_agent_hooks = true;
                     }) {
                         Ok(()) => {
@@ -3291,9 +3291,9 @@ impl HomeView {
                     }
                     ProfilePickerAction::Created(name) => {
                         let result = self.submit_namespace_intent(
-                            crate::daemon::NamespaceMutation::Profile(
-                                crate::daemon::ProfileMutation::Create(
-                                    crate::daemon::CreateProfileBody { name: name.clone() },
+                            aoe_core::daemon::NamespaceMutation::Profile(
+                                aoe_core::daemon::ProfileMutation::Create(
+                                    aoe_core::daemon::CreateProfileBody { name: name.clone() },
                                 ),
                             ),
                             NamespaceIntent::ProfileCreated(name),
@@ -3310,8 +3310,8 @@ impl HomeView {
                     }
                     ProfilePickerAction::Deleted(name) => {
                         let result = self.submit_namespace_intent(
-                            crate::daemon::NamespaceMutation::Profile(
-                                crate::daemon::ProfileMutation::Delete {
+                            aoe_core::daemon::NamespaceMutation::Profile(
+                                aoe_core::daemon::ProfileMutation::Delete {
                                     name: name.clone(),
                                     query: Default::default(),
                                 },
@@ -3374,7 +3374,7 @@ impl HomeView {
                                 answers,
                             };
                         if let Some(instance) = self.get_instance(&session_id) {
-                            if let Err(error) = crate::plugin::agent_integration::respond(
+                            if let Err(error) = aoe_core::plugin::agent_integration::respond(
                                 instance, &snapshot, response,
                             ) {
                                 self.info_dialog =
@@ -3435,7 +3435,7 @@ impl HomeView {
                                         crate::tui::dialogs::PermissionResponseChoice::Deny => aoe_plugin_api::agent_integration::IntegrationApprovalChoice::Deny,
                                     },
                                 };
-                                if let Err(error) = crate::plugin::agent_integration::respond(
+                                if let Err(error) = aoe_core::plugin::agent_integration::respond(
                                     instance, &snapshot, response,
                                 ) {
                                     self.info_dialog = Some(InfoDialog::new(
@@ -3489,7 +3489,7 @@ impl HomeView {
         if !self.search_active
             && self
                 .pending_tip_pop
-                .is_some_and(|tip| tip.id != crate::tips::SHORTCUT_BAR_TIP_ID)
+                .is_some_and(|tip| tip.id != aoe_core::tips::SHORTCUT_BAR_TIP_ID)
             && self.drain_pending_tip_pop()
         {
             return None;
@@ -3546,7 +3546,7 @@ impl HomeView {
     fn dispatch_action_key(
         &mut self,
         key: KeyEvent,
-        update_info: Option<&crate::update::UpdateInfo>,
+        update_info: Option<&aoe_core::update::UpdateInfo>,
     ) -> Option<Action> {
         // Dynamic tool session hotkeys (checked before everything else).
         if let Some(tool_name) = self.match_tool_hotkey(&key) {
@@ -3749,7 +3749,7 @@ impl HomeView {
     pub(super) fn run_action(
         &mut self,
         id: ActionId,
-        update_info: Option<&crate::update::UpdateInfo>,
+        update_info: Option<&aoe_core::update::UpdateInfo>,
     ) -> Option<Action> {
         // A row still being created has no runtime to command yet. The
         // keyboard dispatcher and the command palette both route here, so they
@@ -4086,7 +4086,7 @@ impl HomeView {
                 // its display label in the Group field, not the raw sentinel (#3237).
                 self.selected_group
                     .as_deref()
-                    .map(|g| crate::session::project_group_display_name(g).to_string())
+                    .map(|g| aoe_core::session::project_group_display_name(g).to_string())
             });
 
         if prefill_path.is_some() || prefill_group.is_some() || self.selected_group.is_some() {
@@ -4133,7 +4133,7 @@ impl HomeView {
             return false;
         };
         if inst.is_structured() {
-            crate::session::fork::structured_fork_capable_in(
+            aoe_core::session::fork::structured_fork_capable_in(
                 &inst.source_profile,
                 inst.repo_config_path(),
                 &inst.tool,
@@ -4143,14 +4143,16 @@ impl HomeView {
             let sandboxed = inst.is_sandboxed();
             inst.fork_parent_ref().ok().flatten().is_some_and(|parent| {
                 let agent = match parent {
-                    crate::session::fork::ForkParentRef::Unattributed { agent, .. } => Some(agent),
+                    aoe_core::session::fork::ForkParentRef::Unattributed { agent, .. } => {
+                        Some(agent)
+                    }
                     _ => parent
                         .binding()
                         .and_then(|binding| binding.execution.as_ref())
                         .map(|execution| execution.agent.as_str()),
                 };
                 agent.is_some_and(|agent| {
-                    crate::session::fork::terminal_agent_can_fork_in(agent, sandboxed)
+                    aoe_core::session::fork::terminal_agent_can_fork_in(agent, sandboxed)
                 })
             })
         }
@@ -4174,13 +4176,13 @@ impl HomeView {
         if inst.is_structured() {
             return Some(true);
         }
-        let config = crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+        let config = aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
             &inst.source_profile,
             inst.repo_config_path(),
         );
         // The reverse direction stays available regardless, so a session can always get out.
         (config.acp.structured_view.is_offered()
-            && crate::session::builder::structured::tool_acp_capable(&inst.tool, &config))
+            && aoe_core::session::builder::structured::tool_acp_capable(&inst.tool, &config))
         .then_some(false)
     }
 
@@ -4297,7 +4299,7 @@ impl HomeView {
         let title = parent.title.clone();
         let parent_is_structured = parent.is_structured();
         let parent_can_fork_structured = parent_is_structured
-            && crate::session::fork::structured_fork_capable_in(
+            && aoe_core::session::fork::structured_fork_capable_in(
                 &parent.source_profile,
                 parent.repo_config_path(),
                 &tool,
@@ -4335,15 +4337,17 @@ impl HomeView {
                 ));
                 return;
             };
-            crate::session::ForkSeed::Structured {
+            aoe_core::session::ForkSeed::Structured {
                 parent_acp_session_id: acp_id,
             }
         } else {
-            let child_id = crate::session::capture::generate_session_uuid();
+            let child_id = aoe_core::session::capture::generate_session_uuid();
             let seed = match parent_ref {
-                Ok(parent_ref) => {
-                    crate::session::fork::terminal_fork_seed(parent_ref, child_id, parent_sandboxed)
-                }
+                Ok(parent_ref) => aoe_core::session::fork::terminal_fork_seed(
+                    parent_ref,
+                    child_id,
+                    parent_sandboxed,
+                ),
                 Err(error) => {
                     self.info_dialog = Some(InfoDialog::new("Fork not supported", &error));
                     return;
@@ -4353,14 +4357,14 @@ impl HomeView {
                 Ok(s) => s,
                 Err(denied) => {
                     let dialog_title = match denied {
-                        crate::session::ForkDenied::AgentCannotFork { .. }
-                        | crate::session::ForkDenied::ChildNotCapturable { .. }
-                        | crate::session::ForkDenied::SandboxedParent { .. } => {
+                        aoe_core::session::ForkDenied::AgentCannotFork { .. }
+                        | aoe_core::session::ForkDenied::ChildNotCapturable { .. }
+                        | aoe_core::session::ForkDenied::SandboxedParent { .. } => {
                             "Fork not supported"
                         }
-                        crate::session::ForkDenied::NoParentSession
-                        | crate::session::ForkDenied::UnlaunchedFork => "Nothing to fork yet",
-                        crate::session::ForkDenied::UnqualifiedParent { .. } => {
+                        aoe_core::session::ForkDenied::NoParentSession
+                        | aoe_core::session::ForkDenied::UnlaunchedFork => "Nothing to fork yet",
+                        aoe_core::session::ForkDenied::UnqualifiedParent { .. } => {
                             "Conversation not qualified"
                         }
                     };
@@ -4413,7 +4417,7 @@ impl HomeView {
     /// `<app_dir>/scratch/<id>` would tie a new session's cwd to another session's
     /// lifetime (#3237).
     pub(super) fn group_repo_path(&self, group_path: &str) -> Option<String> {
-        if crate::session::is_synthetic_project_header(group_path) {
+        if aoe_core::session::is_synthetic_project_header(group_path) {
             return None;
         }
         let nested = format!("{group_path}/");
@@ -4440,7 +4444,7 @@ impl HomeView {
                     self.registered_projects
                         .iter()
                         .find(|p| {
-                            crate::session::projects::repo_label(&p.path)
+                            aoe_core::session::projects::repo_label(&p.path)
                                 == super::rows::split_project_view_path(group_path).0
                         })
                         .map(|p| p.path.clone())
@@ -4525,7 +4529,7 @@ impl HomeView {
         // view mode picks which target this is.
         let terminal_running = matches!(
             self.auxiliary_presence_for_view(inst),
-            crate::session::PanePresence::Alive | crate::session::PanePresence::Dead
+            aoe_core::session::PanePresence::Alive | aoe_core::session::PanePresence::Dead
         );
         if !terminal_running {
             return;
@@ -4536,12 +4540,12 @@ impl HomeView {
         );
         let mode = self.effective_terminal_mode(&session_id);
         let target = match mode {
-            TerminalMode::Host => crate::session::AuxiliaryTarget::Host { index: 0 },
-            TerminalMode::Container => crate::session::AuxiliaryTarget::Container { index: 0 },
+            TerminalMode::Host => aoe_core::session::AuxiliaryTarget::Host { index: 0 },
+            TerminalMode::Container => aoe_core::session::AuxiliaryTarget::Container { index: 0 },
         };
         self.pending_stop_auxiliary = Some((
             session_id,
-            crate::daemon::StopAuxiliaryBody {
+            aoe_core::daemon::StopAuxiliaryBody {
                 target,
                 adoption: None,
             },
@@ -4560,7 +4564,7 @@ impl HomeView {
         let Some(inst) = self.get_instance(&session_id) else {
             return;
         };
-        let target = crate::session::AuxiliaryTarget::Tool {
+        let target = aoe_core::session::AuxiliaryTarget::Tool {
             tool_name: tool_name.to_owned(),
         };
         let Some(pane) = inst
@@ -4584,7 +4588,7 @@ impl HomeView {
         } else {
             pane.legacy_tool
                 .as_ref()
-                .map(|identity| crate::session::LegacyToolAdoption {
+                .map(|identity| aoe_core::session::LegacyToolAdoption {
                     tmux_session: pane.tmux_session.clone().expect("legacy observation name"),
                     identity: identity.identity.clone(),
                     server: identity.server.clone(),
@@ -4609,7 +4613,7 @@ impl HomeView {
         };
         self.pending_stop_auxiliary = Some((
             session_id,
-            crate::daemon::StopAuxiliaryBody { target, adoption },
+            aoe_core::daemon::StopAuxiliaryBody { target, adoption },
         ));
         self.confirm_dialog = Some(
             self.confirm_by_repeating(ActionId::Stop, "Kill Tool", &message, "stop_auxiliary")
@@ -4653,7 +4657,7 @@ impl HomeView {
 
         // A session on a non-git project runs in place, so there is no repo to diff
         // against; say so rather than surfacing the git layer's raw error.
-        if !crate::git::GitWorktree::is_git_repo(&repo_path) {
+        if !aoe_core::git::GitWorktree::is_git_repo(&repo_path) {
             self.info_dialog = Some(InfoDialog::new(
                 "No Git Repository",
                 "This session runs in place in a non-git directory, so there is no diff to show.",
@@ -4774,17 +4778,17 @@ impl HomeView {
         }
     }
 
-    fn run_update(&mut self, update_info: Option<&crate::update::UpdateInfo>) -> Option<Action> {
+    fn run_update(&mut self, update_info: Option<&aoe_core::update::UpdateInfo>) -> Option<Action> {
         if let Some(info) = update_info {
             if info.available && self.update_confirm_dialog.is_none() {
-                let method = match crate::update::install::detect_install_method() {
+                let method = match aoe_core::update::install::detect_install_method() {
                     Ok(m) => m,
                     Err(e) => {
                         tracing::warn!(target: "tui.input", "update detection failed: {e}");
                         return None;
                     }
                 };
-                use crate::update::install::InstallMethod;
+                use aoe_core::update::install::InstallMethod;
                 if !matches!(
                     &method,
                     InstallMethod::Homebrew { .. } | InstallMethod::Tarball { .. }
@@ -4806,7 +4810,7 @@ impl HomeView {
                 let needs_sudo = matches!(
                     &method,
                     InstallMethod::Tarball { binary_path }
-                        if !crate::update::install::parent_is_writable(binary_path)
+                        if !aoe_core::update::install::parent_is_writable(binary_path)
                 );
                 self.update_confirm_dialog = Some(crate::tui::dialogs::UpdateConfirmDialog::new(
                     info.current_version.clone(),
@@ -4855,7 +4859,7 @@ impl HomeView {
 
     fn open_command_palette(&mut self) {
         crate::tui::telemetry::report_feature_use(
-            crate::telemetry::feature_use::FeatureUse::CommandPalette,
+            aoe_core::telemetry::feature_use::FeatureUse::CommandPalette,
         );
         let mut entries: Vec<PaletteCommand> = builtin_commands(self.strict_hotkeys);
 
@@ -4922,16 +4926,16 @@ impl HomeView {
                     // is not a real group, so skip it: the palette must not surface the
                     // sentinel path or offer Jump-to-group navigation the rest of the
                     // codebase disarms.
-                    if crate::session::is_within_archived_section(path)
-                        || crate::session::is_within_trash_section(path)
-                        || crate::session::is_hidden_section_path(path)
+                    if aoe_core::session::is_within_archived_section(path)
+                        || aoe_core::session::is_within_trash_section(path)
+                        || aoe_core::session::is_hidden_section_path(path)
                     {
                         continue;
                     }
                     // The parenthetical disambiguates org keys (owner vs owner@host);
                     // route it through the display mapper so a synthetic bucket's sentinel
                     // path never leaks (#3237).
-                    let disambiguator = crate::session::project_group_display_name(path);
+                    let disambiguator = aoe_core::session::project_group_display_name(path);
                     let label = if name.as_str() == disambiguator {
                         format!("Jump to group: {}", name)
                     } else {
@@ -5000,7 +5004,7 @@ impl HomeView {
     fn dispatch_palette_action(
         &mut self,
         action: PaletteAction,
-        update_info: Option<&crate::update::UpdateInfo>,
+        update_info: Option<&aoe_core::update::UpdateInfo>,
     ) -> Option<Action> {
         // The palette can be opened over live mode via the leader, but every command
         // steps out of the per-session relay: jumping navigates away and the others change
@@ -5138,7 +5142,7 @@ impl HomeView {
                 // creating rows, where activation is left alone.
                 if matches!(
                     self.default_attach_mode(&id),
-                    Some(crate::session::AttachMode::LiveSend)
+                    Some(aoe_core::session::AttachMode::LiveSend)
                 ) {
                     self.start_live_send()
                 } else {
@@ -5152,7 +5156,7 @@ impl HomeView {
                 // container, whichever shows); otherwise fall back to tmux attach.
                 if matches!(
                     self.default_attach_mode(&id),
-                    Some(crate::session::AttachMode::LiveSend)
+                    Some(aoe_core::session::AttachMode::LiveSend)
                 ) {
                     return self.start_live_send();
                 }
@@ -5171,7 +5175,7 @@ impl HomeView {
             ViewMode::Tool(ref tool_name) => {
                 if matches!(
                     self.default_attach_mode(&id),
-                    Some(crate::session::AttachMode::LiveSend)
+                    Some(aoe_core::session::AttachMode::LiveSend)
                 ) {
                     return self.start_live_send();
                 }
@@ -5226,9 +5230,9 @@ impl HomeView {
                 }
                 Item::Group { path, .. } => {
                     self.selected_session = None;
-                    if crate::session::is_within_archived_section(path)
-                        || crate::session::is_within_trash_section(path)
-                        || crate::session::is_hidden_section_path(path)
+                    if aoe_core::session::is_within_archived_section(path)
+                        || aoe_core::session::is_within_trash_section(path)
+                        || aoe_core::session::is_hidden_section_path(path)
                     {
                         // The synthetic Archived section (and its Project-mode
                         // sub-folders) is not a real group and cannot be renamed, deleted,
@@ -5324,7 +5328,7 @@ impl HomeView {
             self.sort_changes += 1;
         }
         self.show_sidebar_view(self.group_by, new_order);
-        let _ = self.save_sidebar_view(crate::daemon::SidebarViewPatch {
+        let _ = self.save_sidebar_view(aoe_core::daemon::SidebarViewPatch {
             sort: Some(new_order),
             ..Default::default()
         });
@@ -5333,7 +5337,7 @@ impl HomeView {
     pub(super) fn apply_group_by(&mut self, new_mode: GroupByMode) {
         crate::tui::telemetry::report_feature_use(new_mode.into());
         self.show_sidebar_view(new_mode, self.sort_order);
-        let _ = self.save_sidebar_view(crate::daemon::SidebarViewPatch {
+        let _ = self.save_sidebar_view(aoe_core::daemon::SidebarViewPatch {
             group_by: Some(new_mode),
             ..Default::default()
         });
@@ -5361,7 +5365,7 @@ impl HomeView {
     /// value, while an offline view keeps the pick.
     pub(super) fn save_sidebar_view(
         &mut self,
-        patch: crate::daemon::SidebarViewPatch,
+        patch: aoe_core::daemon::SidebarViewPatch,
     ) -> anyhow::Result<()> {
         let result = self.session_feed.submit_sidebar_view(patch);
         if let Err(error) = &result {
@@ -5397,7 +5401,7 @@ impl HomeView {
 
     /// Follow the Daemon's grouping and sort when a snapshot changes it, unless this view's
     /// own change is still on its way there.
-    pub(super) fn adopt_sidebar_view(&mut self, view: crate::session::config::SidebarView) {
+    pub(super) fn adopt_sidebar_view(&mut self, view: aoe_core::session::config::SidebarView) {
         self.web_plugin_sort = view.web_plugin_sort.is_some();
         // Pending first: a value seen while this view's write is in flight stays unrecorded,
         // so the next snapshot still counts as a change.
@@ -5416,10 +5420,10 @@ impl HomeView {
     /// Returns whether anything changed.
     pub(super) fn follow_sidebar_view(
         &mut self,
-        view: &crate::session::config::SidebarView,
-        seen: Option<&crate::session::config::SidebarView>,
+        view: &aoe_core::session::config::SidebarView,
+        seen: Option<&aoe_core::session::config::SidebarView>,
     ) -> bool {
-        use crate::session::config::ClientKind;
+        use aoe_core::session::config::ClientKind;
         if (view.group_by, view.sort) == (self.group_by, self.sort_order) {
             return false;
         }
@@ -5474,7 +5478,7 @@ impl HomeView {
                 format!("Press {toggle} and pick Groups to {what}.")
             }
         };
-        let nested_group = !crate::session::is_synthetic_project_header(path)
+        let nested_group = !aoe_core::session::is_synthetic_project_header(path)
             && super::rows::split_project_view_path(path).1.is_some();
         Some(if nested_group {
             (
@@ -5504,15 +5508,15 @@ impl HomeView {
     fn toggle_group_collapsed(&mut self, path: &str) {
         // The synthetic Archived section is not in any GroupTree; its collapsed state
         // lives on HomeView. Route here before either branch mutates a nonexistent group.
-        if crate::session::is_archived_section_path(path) {
+        if aoe_core::session::is_archived_section_path(path) {
             self.toggle_archived_section();
             return;
         }
-        if crate::session::is_trash_section_path(path) {
+        if aoe_core::session::is_trash_section_path(path) {
             self.toggle_trashed_section();
             return;
         }
-        if crate::session::is_hidden_section_path(path) {
+        if aoe_core::session::is_hidden_section_path(path) {
             self.toggle_hidden_section();
             return;
         }
@@ -5648,7 +5652,7 @@ impl HomeView {
     /// preview too, where `send_to_preview_pane` forks a one-shot send. `None` lets the
     /// event fall through to aoe's handlers; Shift is the caller's escape hatch. The
     /// cursor comes back so the caller can read `mouse_sgr` for the encoding.
-    fn preview_forwards_mouse(&self) -> Option<crate::tmux::PaneCursor> {
+    fn preview_forwards_mouse(&self) -> Option<aoe_core::tmux::PaneCursor> {
         if self.selected_is_trashed() {
             return None;
         }
@@ -5975,17 +5979,17 @@ impl HomeView {
                 path, collapsed, ..
             } = &self.flat_items[idx]
             {
-                if crate::session::is_trash_section_path(path) {
+                if aoe_core::session::is_trash_section_path(path) {
                     self.context_menu =
                         Some(ContextMenuDialog::for_trash_section(anchor, *collapsed));
                     return true;
                 }
-                if crate::session::is_archived_section_path(path) {
+                if aoe_core::session::is_archived_section_path(path) {
                     self.context_menu =
                         Some(ContextMenuDialog::for_archived_section(anchor, *collapsed));
                     return true;
                 }
-                if crate::session::is_hidden_section_path(path) {
+                if aoe_core::session::is_hidden_section_path(path) {
                     self.context_menu =
                         Some(ContextMenuDialog::for_hidden_section(anchor, *collapsed));
                     return true;
@@ -6032,7 +6036,7 @@ impl HomeView {
                     .then_some(is_snoozed);
                 // The unread toggle is always-on (any sort), so it shows
                 // whenever the feature is enabled.
-                let unread = crate::session::unread_enabled().then_some(is_unread);
+                let unread = aoe_core::session::unread_enabled().then_some(is_unread);
                 // Show "Fork session" only when the agent can actually fork, so
                 // a resume-only agent doesn't offer an action the palette would
                 // refuse. Matches the web sidebar's `acp_can_fork` gating.
@@ -6280,11 +6284,11 @@ impl HomeView {
     pub(super) fn section_at_cursor(&self) -> Option<SidebarSection> {
         match self.flat_items.get(self.cursor) {
             Some(super::Item::Group { path, .. }) => {
-                if crate::session::is_trash_section_path(path) {
+                if aoe_core::session::is_trash_section_path(path) {
                     Some(SidebarSection::Trash)
-                } else if crate::session::is_archived_section_path(path) {
+                } else if aoe_core::session::is_archived_section_path(path) {
                     Some(SidebarSection::Archived)
-                } else if crate::session::is_hidden_section_path(path) {
+                } else if aoe_core::session::is_hidden_section_path(path) {
                     Some(SidebarSection::Hidden)
                 } else {
                     None
@@ -6306,7 +6310,7 @@ impl HomeView {
 
     /// The dialog itself, for a toolset already resolved: the gate has to see
     /// the bundled adapter the dialog can offer, not only the native tools.
-    pub(super) fn open_new_session_dialog_with(&mut self, tools: crate::tmux::AvailableTools) {
+    pub(super) fn open_new_session_dialog_with(&mut self, tools: aoe_core::tmux::AvailableTools) {
         if self.creating_stub_id.is_some() {
             self.info_dialog = Some(InfoDialog::new(
                 "Please Wait",
@@ -6333,14 +6337,16 @@ impl HomeView {
         self.new_dialog = Some(dialog);
     }
 
-    /// Open the tips overlay from `crate::tips`, shared by the palette, the `?` screen
+    /// Open the tips overlay from `aoe_core::tips`, shared by the palette, the `?` screen
     /// and the badge. Always opens, even with nothing eligible, so an explicit "Show tips"
     /// gives an empty state rather than silence.
     pub(super) fn open_tips_dialog(&mut self) {
-        crate::tui::telemetry::report_feature_use(crate::telemetry::feature_use::FeatureUse::Tips);
+        crate::tui::telemetry::report_feature_use(
+            aoe_core::telemetry::feature_use::FeatureUse::Tips,
+        );
         let config = load_config().ok().flatten().unwrap_or_default();
         let signals = self.tip_signals(&config);
-        let eligible = crate::tips::eligible(crate::tips::TipSurface::Tui, &signals);
+        let eligible = aoe_core::tips::eligible(aoe_core::tips::TipSurface::Tui, &signals);
         self.tips_dialog = Some(TipsDialog::new(
             eligible,
             config.app_state.tips_seen.clone(),
@@ -6426,24 +6432,24 @@ impl HomeView {
         }
     }
 
-    pub(super) fn queue_shortcut_bar_tip(&mut self, config: &crate::session::Config) {
+    pub(super) fn queue_shortcut_bar_tip(&mut self, config: &aoe_core::session::Config) {
         if !config.session.show_tips || self.pending_tip_pop.is_some() {
             return;
         }
-        self.pending_tip_pop = crate::tips::eligible_unseen(
-            crate::tips::TipSurface::Tui,
+        self.pending_tip_pop = aoe_core::tips::eligible_unseen(
+            aoe_core::tips::TipSurface::Tui,
             &config.app_state.tips_seen,
             &self.tip_signals(config),
         )
         .into_iter()
-        .find(|tip| tip.id == crate::tips::SHORTCUT_BAR_TIP_ID);
+        .find(|tip| tip.id == aoe_core::tips::SHORTCUT_BAR_TIP_ID);
     }
 
     /// Present without consuming a key or interrupting agent input or another action.
     pub(in crate::tui) fn try_present_shortcut_bar_tip(&mut self) -> bool {
         if !self
             .pending_tip_pop
-            .is_some_and(|tip| tip.id == crate::tips::SHORTCUT_BAR_TIP_ID)
+            .is_some_and(|tip| tip.id == aoe_core::tips::SHORTCUT_BAR_TIP_ID)
             || self.has_dialog()
             || self.is_creation_pending()
             || self.structured_preview_pending
@@ -6468,8 +6474,8 @@ impl HomeView {
             return;
         }
         let signals = self.tip_signals(&config);
-        self.pending_tip_pop = crate::tips::next_earned_pop(
-            crate::tips::TipSurface::Tui,
+        self.pending_tip_pop = aoe_core::tips::next_earned_pop(
+            aoe_core::tips::TipSurface::Tui,
             &config.app_state.tips_seen,
             &signals,
         );
@@ -6492,13 +6498,13 @@ impl HomeView {
         let config = load_config().ok().flatten().unwrap_or_default();
         self.tips_unseen = self.tips_unseen_count(&config);
         if self.pending_tip_pop.is_none() && config.session.show_tips {
-            self.pending_tip_pop = crate::tips::eligible_unseen(
-                crate::tips::TipSurface::Tui,
+            self.pending_tip_pop = aoe_core::tips::eligible_unseen(
+                aoe_core::tips::TipSurface::Tui,
                 &config.app_state.tips_seen,
                 &self.tip_signals(&config),
             )
             .into_iter()
-            .find(|tip| tip.id == crate::tips::SUGGESTED_SESSIONS_TIP_ID);
+            .find(|tip| tip.id == aoe_core::tips::SUGGESTED_SESSIONS_TIP_ID);
         }
     }
 
@@ -6511,8 +6517,8 @@ impl HomeView {
         };
         let config = load_config().ok().flatten().unwrap_or_default();
         if !config.session.show_tips
-            || !crate::tips::eligible_unseen(
-                crate::tips::TipSurface::Tui,
+            || !aoe_core::tips::eligible_unseen(
+                aoe_core::tips::TipSurface::Tui,
                 &config.app_state.tips_seen,
                 &self.tip_signals(&config),
             )
@@ -6521,7 +6527,7 @@ impl HomeView {
         {
             return false;
         }
-        if tip.id == crate::tips::SHORTCUT_BAR_TIP_ID {
+        if tip.id == aoe_core::tips::SHORTCUT_BAR_TIP_ID {
             // Claim before opening so concurrent TUIs and interrupted dialogs cannot repeat it.
             match update_app_state(|state| {
                 if state.tips_seen.iter().any(|seen| seen == tip.id) {
@@ -6613,7 +6619,7 @@ impl HomeView {
                     // The upstream probe is a quick `git for-each-ref`; this
                     // is a one-shot on dialog open, not a hot path.
                     let upstream =
-                        crate::git::GitWorktree::new(std::path::PathBuf::from(&main_repo))
+                        aoe_core::git::GitWorktree::new(std::path::PathBuf::from(&main_repo))
                             .ok()
                             .and_then(|g| g.branch_upstream(&branch));
                     dialog = dialog.with_worktree_branch(&branch, upstream);
@@ -6759,7 +6765,7 @@ impl HomeView {
                 // filter: in all-profiles view `config_profile()` can differ from the row's
                 // `source_profile` and would apply the wrong retention policy. See #2489.
                 let session_cfg =
-                    crate::session::resolve_config_or_warn(&inst.source_profile).session;
+                    aoe_core::session::resolve_config_or_warn(&inst.source_profile).session;
                 let delete_to_trash = session_cfg.delete_to_trash;
                 if delete_to_trash && !already_trashed {
                     let sid = session_id.clone();
@@ -6959,7 +6965,7 @@ impl HomeView {
                 if archived
                     || matches!(
                         self.click_action(&id),
-                        Some(crate::session::ClickAction::SelectOnly)
+                        Some(aoe_core::session::ClickAction::SelectOnly)
                     )
                 {
                     // Do not leave keystrokes aimed at the previously live row.
@@ -7549,7 +7555,10 @@ impl HomeView {
 
     /// The paired terminal live send reaches for `inst`: the container shell when a
     /// sandboxed session is in container mode, else the host shell.
-    fn paired_terminal_target(&self, inst: &crate::session::Instance) -> live_send::LiveSendTarget {
+    fn paired_terminal_target(
+        &self,
+        inst: &aoe_core::session::Instance,
+    ) -> live_send::LiveSendTarget {
         if inst.is_sandboxed() && self.get_terminal_mode(&inst.id) == TerminalMode::Container {
             live_send::LiveSendTarget::ContainerTerminal
         } else {
@@ -7765,7 +7774,7 @@ impl HomeView {
     /// The pinned worker restores the exact windows it resized under its owner token.
     pub(super) fn exit_live_send_and_restore_sizing(&mut self, state: &live_send::LiveSendState) {
         if self.live_pinned_pane().is_none() {
-            crate::tmux::Session::from_name(&state.tmux_name).reset_size_to_latest_client();
+            aoe_core::tmux::Session::from_name(&state.tmux_name).reset_size_to_latest_client();
         }
         self.teardown_live_send();
     }
@@ -7803,7 +7812,7 @@ impl HomeView {
     /// Drift established by row metadata alone; a presentation reload must not probe
     /// pane liveness or retarget an otherwise unchanged live-send session.
     fn live_send_projection_drift_reason(
-        instance: Option<&crate::session::Instance>,
+        instance: Option<&aoe_core::session::Instance>,
         state: &live_send::LiveSendState,
     ) -> Option<&'static str> {
         let Some(inst) = instance else {
@@ -7811,16 +7820,16 @@ impl HomeView {
         };
         let current_name = match &state.target {
             live_send::LiveSendTarget::Agent => {
-                crate::tmux::Session::resolve_name(&inst.id, &inst.title)
+                aoe_core::tmux::Session::resolve_name(&inst.id, &inst.title)
             }
             live_send::LiveSendTarget::Terminal => {
-                crate::tmux::TerminalSession::resolve_name(&inst.id, &inst.title)
+                aoe_core::tmux::TerminalSession::resolve_name(&inst.id, &inst.title)
             }
             live_send::LiveSendTarget::ContainerTerminal => {
-                crate::tmux::ContainerTerminalSession::resolve_name(&inst.id, &inst.title)
+                aoe_core::tmux::ContainerTerminalSession::resolve_name(&inst.id, &inst.title)
             }
             live_send::LiveSendTarget::Tool(name) => {
-                crate::tmux::ToolSession::new(&inst.id, &inst.title, name)
+                aoe_core::tmux::ToolSession::new(&inst.id, &inst.title, name)
                     .session_name()
                     .to_string()
             }
@@ -7846,15 +7855,15 @@ impl HomeView {
             return Some(reason);
         }
         let inst = instance?;
-        use crate::session::{AuxiliaryTarget, PanePresence};
+        use aoe_core::session::{AuxiliaryTarget, PanePresence};
         let gone = match &state.target {
             live_send::LiveSendTarget::Agent => {
                 // The daemon may have created the pane after this process's last scan, so a
                 // cached miss is not evidence of death (the asymmetry documented on
                 // `session_exists`). Confirm with a live probe; Unknown stays put.
-                !crate::tmux::session_exists(&state.tmux_name)
-                    && crate::tmux::probe_session_existence(&state.tmux_name)
-                        == crate::tmux::SessionExistence::Absent
+                !aoe_core::tmux::session_exists(&state.tmux_name)
+                    && aoe_core::tmux::probe_session_existence(&state.tmux_name)
+                        == aoe_core::tmux::SessionExistence::Absent
             }
             live_send::LiveSendTarget::Terminal => matches!(
                 inst.auxiliary_presence(&AuxiliaryTarget::Host { index: 0 }),
@@ -7939,7 +7948,7 @@ impl HomeView {
         if self.end_live_send_on_drift(&state) {
             return true;
         }
-        let owner = crate::tmux::Session::from_name(&state.tmux_name).size_owner();
+        let owner = aoe_core::tmux::Session::from_name(&state.tmux_name).size_owner();
         let taker =
             live_send::LiveTakeover::from_owner_id(owner.as_ref().map(|(id, _)| id.as_str()));
         self.teardown_live_send();
@@ -7984,7 +7993,7 @@ impl HomeView {
             None
         } else if matches!(
             self.default_attach_mode(id),
-            Some(crate::session::AttachMode::LiveSend)
+            Some(aoe_core::session::AttachMode::LiveSend)
         ) {
             Some(LiveKey::Enter)
         } else {
@@ -8058,8 +8067,8 @@ impl HomeView {
             return;
         }
         // Reply-enabled integrations fail closed instead of falling through to terminal keys.
-        if crate::plugin::agent_integration::replies_configured(inst) {
-            let Some(snapshot) = crate::plugin::agent_integration::snapshot(inst) else {
+        if aoe_core::plugin::agent_integration::replies_configured(inst) {
+            let Some(snapshot) = aoe_core::plugin::agent_integration::snapshot(inst) else {
                 self.info_dialog = Some(InfoDialog::new(
                     "Integration Unavailable",
                     "The approved provider report is missing, stale, or invalid. No response was sent.",
@@ -8131,9 +8140,9 @@ impl HomeView {
         }
         // A declared pane never takes the native keys of the agent it replaced.
         let definition = if inst.declared_agent().is_some() {
-            crate::agents::get_agent(&tool)
+            aoe_core::agents::get_agent(&tool)
         } else {
-            crate::agents::execution_definition(&tool, &inst.command)
+            aoe_core::agents::execution_definition(&tool, &inst.command)
         };
         let Some(response) = definition.and_then(|a| a.permission_response) else {
             self.info_dialog = Some(InfoDialog::new(
@@ -8199,7 +8208,7 @@ impl HomeView {
         }
         let target = self.current_send_target();
         let ready = match &target {
-            live_send::LiveSendTarget::Agent => crate::tmux::Session::new(&inst.id, &inst.title)
+            live_send::LiveSendTarget::Agent => aoe_core::tmux::Session::new(&inst.id, &inst.title)
                 .map(|s| s.exists())
                 .unwrap_or(false),
             live_send::LiveSendTarget::Terminal | live_send::LiveSendTarget::ContainerTerminal => {
@@ -8262,7 +8271,7 @@ impl HomeView {
     }
 
     /// Re-score matches after a reload without moving the cursor.
-    fn search_haystack_for(inst: &crate::session::Instance) -> String {
+    fn search_haystack_for(inst: &aoe_core::session::Instance) -> String {
         format!("{} {}", inst.title, inst.project_path)
     }
 
@@ -8415,7 +8424,7 @@ impl HomeView {
     /// a failure leaves every target as it was and does not stop the session.
     pub(super) fn install_companion_extension(
         &mut self,
-        offer: &crate::daemon::AgentExtensionOffer,
+        offer: &aoe_core::daemon::AgentExtensionOffer,
         data: NewSessionData,
     ) {
         self.show_extension_waiting_message();
@@ -8423,7 +8432,7 @@ impl HomeView {
             result: crate::tui::companion_extension::submit_decision(extension_decision(
                 offer,
                 &data,
-                crate::daemon::AgentExtensionAction::Install,
+                aoe_core::daemon::AgentExtensionAction::Install,
             )),
             display_name: offer.display_name.clone(),
             is_update: offer.is_update,
@@ -8435,7 +8444,7 @@ impl HomeView {
     /// Send the skip answer to the Daemon so the offer is not repeated for this agent.
     pub(super) fn record_extension_skip(
         &mut self,
-        offer: &crate::daemon::AgentExtensionOffer,
+        offer: &aoe_core::daemon::AgentExtensionOffer,
         data: NewSessionData,
     ) {
         self.show_extension_waiting_message();
@@ -8443,7 +8452,7 @@ impl HomeView {
             result: crate::tui::companion_extension::submit_decision(extension_decision(
                 offer,
                 &data,
-                crate::daemon::AgentExtensionAction::Skip,
+                aoe_core::daemon::AgentExtensionAction::Skip,
             )),
             display_name: offer.display_name.clone(),
             is_update: false,
@@ -8509,7 +8518,7 @@ impl HomeView {
         let config =
             repo_config::resolve_config_with_repo(&data.profile, std::path::Path::new(&data.path))
                 .ok()?;
-        let expansions = crate::session::config::container_config::preview_glob_volume_ignores(
+        let expansions = aoe_core::session::config::container_config::preview_glob_volume_ignores(
             &data.path,
             None,
             &config.sandbox.volume_ignores,
@@ -8552,7 +8561,7 @@ impl HomeView {
         data: NewSessionData,
         skip_on_create: bool,
     ) -> Option<Action> {
-        use crate::session::TrustSurface;
+        use aoe_core::session::TrustSurface;
         self.pending_repo_trust_recovery = None;
         // A fingerprint we cannot build can only refuse.
         let (trust, fingerprint) = match creation_trust_review(&data) {
@@ -8567,7 +8576,7 @@ impl HomeView {
             }
         };
 
-        let repo_hooks: Option<crate::session::HooksConfig> = match &trust.hooks {
+        let repo_hooks: Option<aoe_core::session::HooksConfig> = match &trust.hooks {
             TrustSurface::Trusted(h) | TrustSurface::NeedsTrust { config: h, .. } => {
                 Some(h.clone())
             }
@@ -8706,11 +8715,11 @@ impl HomeView {
 
 /// The decision body for one offered extension and the creation it pauses.
 fn extension_decision(
-    offer: &crate::daemon::AgentExtensionOffer,
+    offer: &aoe_core::daemon::AgentExtensionOffer,
     data: &NewSessionData,
-    action: crate::daemon::AgentExtensionAction,
-) -> crate::daemon::AgentExtensionDecision {
-    crate::daemon::AgentExtensionDecision {
+    action: aoe_core::daemon::AgentExtensionAction,
+) -> aoe_core::daemon::AgentExtensionDecision {
+    aoe_core::daemon::AgentExtensionDecision {
         plugin_id: offer.plugin_id.clone(),
         plugin_version: offer.plugin_version.clone(),
         tool: offer.tool.clone(),
@@ -8727,12 +8736,12 @@ pub(super) fn creation_trust_review(
     data: &NewSessionData,
 ) -> anyhow::Result<(
     repo_config::RepoTrust,
-    crate::daemon::CreationTrustFingerprint,
+    aoe_core::daemon::CreationTrustFingerprint,
 )> {
     use anyhow::Context;
     let trust = repo_config::check_repo_trust(std::path::Path::new(&data.path))
         .context("checking repo trust")?;
-    let config = crate::session::config::profile_config::resolve_config(&data.profile)
+    let config = aoe_core::session::config::profile_config::resolve_config(&data.profile)
         .context("resolving the trust review base")?;
     let fingerprint = repo_config::creation_trust_fingerprint(&config.hooks, &trust);
     Ok((trust, fingerprint))
@@ -8742,10 +8751,12 @@ pub(super) fn creation_trust_review(
 /// daemon runs them; otherwise nothing is approved but the fingerprint still travels.
 pub(super) fn unprompted_trust_decision(
     trust: &repo_config::RepoTrust,
-    fingerprint: crate::daemon::CreationTrustFingerprint,
+    fingerprint: aoe_core::daemon::CreationTrustFingerprint,
 ) -> RepoTrustDecision {
     match &trust.hooks {
-        crate::session::TrustSurface::Trusted(_) => RepoTrustDecision::Approve(Some(fingerprint)),
+        aoe_core::session::TrustSurface::Trusted(_) => {
+            RepoTrustDecision::Approve(Some(fingerprint))
+        }
         _ => RepoTrustDecision::Unpinned(Some(fingerprint)),
     }
 }
@@ -8754,11 +8765,11 @@ pub(super) fn unprompted_trust_decision(
 #[derive(Debug, Clone)]
 pub(super) enum RepoTrustDecision {
     /// Approve the hooks the fingerprint pins; the daemon writes the hashes itself.
-    Approve(Option<crate::daemon::CreationTrustFingerprint>),
+    Approve(Option<aoe_core::daemon::CreationTrustFingerprint>),
     /// Approve nothing, so repo hooks stay gated and the global set runs.
     Refuse,
     /// No prompt was needed: no approval, but the reviewed fingerprint still travels.
-    Unpinned(Option<crate::daemon::CreationTrustFingerprint>),
+    Unpinned(Option<aoe_core::daemon::CreationTrustFingerprint>),
 }
 
 impl RepoTrustDecision {
@@ -8767,7 +8778,7 @@ impl RepoTrustDecision {
         self,
     ) -> (
         Option<bool>,
-        Option<crate::daemon::CreationTrustFingerprint>,
+        Option<aoe_core::daemon::CreationTrustFingerprint>,
     ) {
         match self {
             Self::Approve(fingerprint) => (Some(true), fingerprint),
@@ -8785,8 +8796,8 @@ mod tests {
         alternate_on: bool,
         mouse_tracking: bool,
         mouse_sgr: bool,
-    ) -> crate::tmux::PaneCursor {
-        crate::tmux::PaneCursor {
+    ) -> aoe_core::tmux::PaneCursor {
+        aoe_core::tmux::PaneCursor {
             x: 0,
             y: 0,
             visible: true,

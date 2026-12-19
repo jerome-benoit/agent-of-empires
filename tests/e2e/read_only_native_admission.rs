@@ -1,6 +1,6 @@
 use std::{fs, time::Duration};
 
-use agent_of_empires::tmux::Session;
+use aoe_core::tmux::Session;
 use serial_test::parallel;
 
 use crate::harness::{require_tmux, wait_until, write_executable, TuiTestHarness};

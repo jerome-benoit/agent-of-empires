@@ -2,9 +2,9 @@
 //!
 //! Sample memory and process counts on a worker thread, outside rendering.
 
-use crate::process::metrics::{MetricsSampler, MetricsSnapshot};
-use crate::session::Instance;
 use crate::tui::worker::Worker;
+use aoe_core::process::metrics::{MetricsSampler, MetricsSnapshot};
+use aoe_core::session::Instance;
 
 /// Background thread that samples system memory + agent counts without blocking
 /// the UI.

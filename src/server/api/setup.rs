@@ -8,7 +8,7 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use serde::{Deserialize, Serialize};
 
 use super::{api_error, AppState};
-use crate::session::config::AppStateConfig;
+use aoe_core::session::config::AppStateConfig;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SetupStatus {
@@ -22,23 +22,23 @@ pub struct SetupStatus {
 }
 
 fn agent_installed(profile: &str) -> bool {
-    agent_installed_with(profile, crate::acp::quickstart::bundled_ready_cached)
+    agent_installed_with(profile, aoe_core::acp::quickstart::bundled_ready_cached)
 }
 
 /// The bundled agent counts when the New Session form offers it.
 fn agent_installed_with(profile: &str, bundled_ready: impl FnOnce() -> bool) -> bool {
-    let config = crate::session::config::profile_config::resolve_config_or_warn(profile);
+    let config = aoe_core::session::config::profile_config::resolve_config_or_warn(profile);
     !detect_agents(&config).available_list().is_empty()
-        || crate::acp::quickstart::bundled_offered(
+        || aoe_core::acp::quickstart::bundled_offered(
             &config,
-            &crate::acp::agent_policy::AgentPolicy::load(),
+            &aoe_core::acp::agent_policy::AgentPolicy::load(),
             bundled_ready,
         )
 }
 
 /// The new-session form lists the served Profile's Agents, so detect the same set.
-fn detect_agents(config: &crate::session::config::Config) -> crate::tmux::AvailableTools {
-    crate::tmux::AvailableTools::detect_with_custom_agents(&config.session)
+fn detect_agents(config: &aoe_core::session::config::Config) -> aoe_core::tmux::AvailableTools {
+    aoe_core::tmux::AvailableTools::detect_with_custom_agents(&config.session)
 }
 
 fn internal_error(e: impl std::fmt::Display) -> axum::response::Response {
@@ -90,7 +90,7 @@ pub async fn approve_agent_hooks(State(state): State<Arc<AppState>>) -> impl Int
         return resp;
     }
     let result = tokio::task::spawn_blocking(|| {
-        crate::session::config::update_app_state(|app| app.has_acknowledged_agent_hooks = true)
+        aoe_core::session::config::update_app_state(|app| app.has_acknowledged_agent_hooks = true)
     })
     .await;
     match result {
@@ -123,7 +123,7 @@ pub async fn patch_setup(
                 "Install an agent before finishing first run.".to_string()
             ));
         }
-        crate::session::update_app_state(|app| {
+        aoe_core::session::update_app_state(|app| {
             // Finishing is one-way.
             app.setup_finished |= patch.finished.unwrap_or(false);
             if let Some(deferred) = patch.deferred {
@@ -158,7 +158,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn the_dashboard_approves_agent_hooks_for_the_installation() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let status = approve_agent_hooks(State(state))
             .await
@@ -170,7 +170,7 @@ mod tests {
 
     /// A Session start would install the bundled agent; these cases need it absent.
     fn manual_adapter_installs() {
-        crate::session::config::update_config(|config| {
+        aoe_core::session::config::update_config(|config| {
             config.acp.auto_install_adapters = false;
         })
         .unwrap();
@@ -179,10 +179,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn finishing_needs_an_agent_on_the_served_profile() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         manual_adapter_installs();
-        let memo = crate::tmux::AgentAvailabilityGuard::capture();
-        for agent in crate::agents::listed_agents() {
+        let memo = aoe_core::tmux::AgentAvailabilityGuard::capture();
+        for agent in aoe_core::agents::listed_agents() {
             memo.seed(agent.name, false);
         }
         let state = crate::server::test_support::build_test_app_state(Vec::new());
@@ -211,7 +211,7 @@ mod tests {
         let app = AppStateConfig::load().unwrap();
         assert!(!app.setup_finished && !app.has_seen_welcome);
 
-        crate::session::config::profile_config::update_profile_config(&profile, |config| {
+        aoe_core::session::config::profile_config::update_profile_config(&profile, |config| {
             config.overrides.insert(
                 "session".into(),
                 serde_json::json!({ "custom_agents": { "mine": "sh" } }),

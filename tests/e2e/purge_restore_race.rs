@@ -34,7 +34,7 @@ fn inject_reservation(h: &TuiTestHarness, title: &str, operation: &str) {
     row["lifecycle_reservation"] = serde_json::json!({
         "op": operation,
         "generation": generation,
-        "at": agent_of_empires::time::Timestamp::now().to_rfc3339(),
+        "at": aoe_core::time::Timestamp::now().to_rfc3339(),
     });
     write_sessions(h, &value);
 }
@@ -163,9 +163,7 @@ fn purge_refused_while_restore_reservation_present_then_removes_row() {
 #[tokio::test]
 #[parallel]
 async fn daemon_purge_keeps_peer_retrash_when_only_identity_is_stale() {
-    use agent_of_empires::daemon::{
-        DeleteSessionBody, PurgeOutcome, RuntimeSnapshot, TrashSessionBody,
-    };
+    use aoe_core::daemon::{DeleteSessionBody, PurgeOutcome, RuntimeSnapshot, TrashSessionBody};
     use std::time::Duration;
 
     let mut h = TuiTestHarness::new_in_tmp("purge_retrash_identity");
@@ -173,7 +171,7 @@ async fn daemon_purge_keeps_peer_retrash_when_only_identity_is_stale() {
     h.stop_daemon_on_drop();
     create_trashed(&h, "RaceIdentity");
     let socket = crate::harness::app_dir_in(h.home_path()).join("daemon/api.sock");
-    let sdk = agent_of_empires::daemon::local_unix_client(&socket).unwrap();
+    let sdk = aoe_core::daemon::local_unix_client(&socket).unwrap();
     let client = reqwest::Client::builder()
         .unix_socket(socket.as_path())
         .no_proxy()
@@ -222,8 +220,7 @@ async fn daemon_purge_keeps_peer_retrash_when_only_identity_is_stale() {
     let mut body = DeleteSessionBody {
         expected_trash: true,
         expected_trashed_at: Some(
-            agent_of_empires::time::Timestamp::parse_rfc3339(current.trashed_at.as_ref().unwrap())
-                .unwrap(),
+            aoe_core::time::Timestamp::parse_rfc3339(current.trashed_at.as_ref().unwrap()).unwrap(),
         ),
         expected_generation: Some(current.lifecycle_generation),
         expected_trash_lifecycle_id: Some(original_identity),

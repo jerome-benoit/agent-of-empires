@@ -7,10 +7,10 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 
 use super::DialogResult;
-use crate::daemon::AgentExtensionOffer;
 use crate::tui::components::hover::{paint_hover_bg, HoverState};
 use crate::tui::components::text::wrapped_line_count;
 use crate::tui::styles::Theme;
+use aoe_core::daemon::AgentExtensionOffer;
 
 /// How long the dialog ignores answers after it opens. It opens by itself, so
 /// a click or key meant for the form must not decide.

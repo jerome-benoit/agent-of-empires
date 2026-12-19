@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::logging::{self, ActiveSink};
+use aoe_core::logging::{self, ActiveSink};
 
 use super::{api_error, cityhall_block, read_only_response, AppState};
 

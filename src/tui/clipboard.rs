@@ -116,7 +116,7 @@ fn run_subprocess(cmd: &'static str, args: &[&str], text: &str) -> Result<&'stat
         Ok(c) => c,
         Err(e) => return Err(format!("{cmd} spawn: {e}")),
     };
-    match crate::process::wait_with_timeout(&mut child, SUBPROCESS_WAIT) {
+    match aoe_core::process::wait_with_timeout(&mut child, SUBPROCESS_WAIT) {
         Ok(Some(status)) if status.success() => Ok(cmd),
         Ok(Some(status)) => Err(format!("{cmd} exit {status}")),
         Ok(None) => Err(format!("{cmd} timed out after {:?}", SUBPROCESS_WAIT)),
@@ -174,7 +174,7 @@ mod tests {
             }
         }
 
-        let _environment = crate::session::test_support::EnvGuard::read_lock();
+        let _environment = aoe_core::session::test_support::EnvGuard::read_lock();
         let fixture = tempfile::tempdir().unwrap();
         let entered = fixture.path().join("entered");
         let path = fixture.path().join("gate");

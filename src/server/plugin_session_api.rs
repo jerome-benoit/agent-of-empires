@@ -2,7 +2,7 @@
 //! `acp.capabilities.get`, `sessions.create`, `sessions.turn.send`.
 //!
 //! These run on the async runtime (unlike the synchronous
-//! [`crate::plugin::host_api::dispatch`]) because they call into the shared
+//! [`aoe_core::plugin::host_api::dispatch`]) because they call into the shared
 //! `SessionService`. Authorization layers, in order: capability grants
 //! (connection context, never payload), host-side approval classification
 //! (`session.unattended` for unattended modes), automation policy limits,
@@ -24,26 +24,26 @@ use aoe_plugin_api::session::{
     TranscriptAppendResponse, TranscriptEntry, TurnSendRequest,
 };
 
-use crate::acp::control_cache::ControlStateCache;
-use crate::acp::option_catalog::{AgentOptionEntry, OptionCatalog};
-use crate::acp::state::{ConfigOptionCategory, Event, ToolCall};
-use crate::plugin::automation_policy::{
-    classify_mode, session_mode, AutomationPolicy, ModeDecision, MAX_ACTIVE_PLUGIN_SESSIONS,
-};
-use crate::plugin::host_api::{DispatchError, PluginRpcContext};
-use crate::plugin::message_keys::delivery_timeout;
-use crate::plugin::protocol::codes;
-use crate::plugin::session_rpc::{
-    SessionRpc, CAP_ACP_CAPABILITIES_PROBE, CAP_ACP_CAPABILITIES_READ, CAP_SESSION_CREATE,
-    CAP_SESSION_MESSAGE, CAP_SESSION_PROMPT, CAP_SESSION_TRANSCRIPT_PROVIDE,
-    CAP_SESSION_TRANSCRIPT_READ,
-};
 use crate::server::api::sessions::{send_terminal_message, SendKeysError, SendPane};
 use crate::server::session_service::{
     CreateIdempotencyProbe, IdempotencyConflict, PromptTouch, SendTurnError, SendTurnRequest,
     SessionCaller, SessionService,
 };
 use crate::server::session_spawn::StructuredSessionSpec;
+use aoe_core::acp::control_cache::ControlStateCache;
+use aoe_core::acp::option_catalog::{AgentOptionEntry, OptionCatalog};
+use aoe_core::acp::state::{ConfigOptionCategory, Event, ToolCall};
+use aoe_core::plugin::automation_policy::{
+    classify_mode, session_mode, AutomationPolicy, ModeDecision, MAX_ACTIVE_PLUGIN_SESSIONS,
+};
+use aoe_core::plugin::host_api::{DispatchError, PluginRpcContext};
+use aoe_core::plugin::message_keys::delivery_timeout;
+use aoe_core::plugin::protocol::codes;
+use aoe_core::plugin::session_rpc::{
+    SessionRpc, CAP_ACP_CAPABILITIES_PROBE, CAP_ACP_CAPABILITIES_READ, CAP_SESSION_CREATE,
+    CAP_SESSION_MESSAGE, CAP_SESSION_PROMPT, CAP_SESSION_TRANSCRIPT_PROVIDE,
+    CAP_SESSION_TRANSCRIPT_READ,
+};
 
 /// Upper bound on `extra_project_paths` per create, so one plugin call cannot
 /// trigger an unbounded chain of blocking `canonicalize` calls.
@@ -65,22 +65,22 @@ const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 const MAX_LAST_TURN_BYTES: usize = 32 * 1024;
 /// Whole-call bound for `sessions.message.send`: the structured worker wait plus a terminal
 /// resume and its pane-ready wait.
-const MESSAGE_DEADLINE: std::time::Duration =
-    crate::acp::supervisor::WORKER_READY_TIMEOUT.saturating_add(std::time::Duration::from_secs(15));
+const MESSAGE_DEADLINE: std::time::Duration = aoe_core::acp::supervisor::WORKER_READY_TIMEOUT
+    .saturating_add(std::time::Duration::from_secs(15));
 
 /// Everything the session RPCs need, injected into the plugin host at
 /// construction (before any worker launches).
 pub struct SessionRpcDeps {
     pub session_service: Arc<SessionService>,
     pub policy: Arc<AutomationPolicy>,
-    pub message_keys: Arc<crate::plugin::message_keys::MessageKeys>,
+    pub message_keys: Arc<aoe_core::plugin::message_keys::MessageKeys>,
     /// The serving profile new sessions are created under.
     pub profile: String,
     /// Terminal keystroke injection is closed in CityHall mode, so plugins may not reach it either.
     pub cityhall_mode: bool,
     /// Live ACP frame channel, so a turn this module commits reaches a Client that is already
     /// streaming the session rather than only one that reconnects.
-    pub acp_events_tx: tokio::sync::broadcast::Sender<crate::acp::protocol::AcpBroadcastFrame>,
+    pub acp_events_tx: tokio::sync::broadcast::Sender<aoe_core::acp::protocol::AcpBroadcastFrame>,
 }
 
 async fn clear_revival_pending(session_service: &SessionService, id: &str) {
@@ -115,7 +115,7 @@ impl SessionRpc for SessionRpcDeps {
         })
     }
 
-    fn ask_user(&self) -> &dyn crate::plugin::ask_user::AskUser {
+    fn ask_user(&self) -> &dyn aoe_core::plugin::ask_user::AskUser {
         self.session_service.as_ref()
     }
 }
@@ -277,7 +277,7 @@ async fn capabilities_probe(profile: &str, params: &Value) -> Result<Value, Disp
         Some(id) if !id.trim().is_empty() => vec![id],
         _ => {
             let catalog = load_catalog().await;
-            crate::acp::AgentRegistry::with_defaults()
+            aoe_core::acp::AgentRegistry::with_defaults()
                 .list()
                 .into_iter()
                 .map(|(name, _)| name.clone())
@@ -287,7 +287,7 @@ async fn capabilities_probe(profile: &str, params: &Value) -> Result<Value, Disp
     };
 
     for agent in &targets {
-        if let Err(e) = crate::acp::capability_probe::probe_agent(agent).await {
+        if let Err(e) = aoe_core::acp::capability_probe::probe_agent(agent).await {
             tracing::warn!(target: "acp.probe", agent = %agent, error = %e, "capability probe errored");
         }
     }
@@ -298,7 +298,7 @@ async fn capabilities_probe(profile: &str, params: &Value) -> Result<Value, Disp
 fn choices(
     entry: &AgentOptionEntry,
     category: ConfigOptionCategory,
-) -> impl Iterator<Item = &crate::acp::state::ConfigOptionChoice> {
+) -> impl Iterator<Item = &aoe_core::acp::state::ConfigOptionChoice> {
     entry
         .options
         .iter()
@@ -312,24 +312,30 @@ fn choices(
 async fn registry_and_config(
     profile: &str,
     project_path: Option<&str>,
-) -> Result<(crate::acp::AgentRegistry, crate::session::config::Config), DispatchError> {
+) -> Result<
+    (
+        aoe_core::acp::AgentRegistry,
+        aoe_core::session::config::Config,
+    ),
+    DispatchError,
+> {
     let profile = profile.to_string();
     let project_path = project_path.map(std::path::PathBuf::from);
     tokio::task::spawn_blocking(move || {
         let config = match &project_path {
-            Some(path) => crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+            Some(path) => aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
                 &profile, path,
             ),
-            None => crate::session::config::profile_config::resolve_config_or_warn(&profile),
+            None => aoe_core::session::config::profile_config::resolve_config_or_warn(&profile),
         };
-        (crate::acp::AgentRegistry::with_defaults(), config)
+        (aoe_core::acp::AgentRegistry::with_defaults(), config)
     })
     .await
     .map_err(|e| DispatchError::internal(format!("resolve profile config: {e}")))
 }
 
 async fn load_catalog() -> OptionCatalog {
-    tokio::task::spawn_blocking(crate::acp::option_catalog::load)
+    tokio::task::spawn_blocking(aoe_core::acp::option_catalog::load)
         .await
         .unwrap_or_default()
 }
@@ -453,7 +459,7 @@ async fn admit_and_create(
         .map(str::trim)
         .filter(|value| !value.is_empty());
     if let Some(model) = requested_model {
-        let pinned = crate::acp::pinned_model_for_tool(&config, &req.agent_id, None);
+        let pinned = aoe_core::acp::pinned_model_for_tool(&config, &req.agent_id, None);
         if let Some(pinned) = pinned.filter(|pinned| pinned != model) {
             return Err(DispatchError {
                 code: codes::INVALID_PARAMS,
@@ -593,7 +599,7 @@ async fn admit_and_create(
         pending_initial_turn: req.initial_turn.as_ref().map(|t| {
             crate::server::session_spawn::InitialTurn::new(
                 t.text.clone(),
-                crate::daemon::PromptOrigin::Plugin,
+                aoe_core::daemon::PromptOrigin::Plugin,
             )
         }),
         parent_session_id: None,
@@ -606,7 +612,7 @@ async fn admit_and_create(
             config.acp.resolved_default_agent(),
         ),
         requested_mode_id: req.mode_id.clone(),
-        view: crate::session::View::Structured,
+        view: aoe_core::session::View::Structured,
         agent_name: None,
         agent_model: req.model_id.clone(),
         agent_effort: None,
@@ -820,8 +826,8 @@ async fn sessions_turn_send(
         // turn gates are, because a second prompt at a busy non-steerable
         // agent is refused asynchronously and the plugin would have been told
         // its turn landed.
-        if let crate::acp::dispatch::PromptDispatch::Queued { reason } = dispatch {
-            if !matches!(reason, crate::acp::dispatch::QueueReason::WorkerDown) {
+        if let aoe_core::acp::dispatch::PromptDispatch::Queued { reason } = dispatch {
+            if !matches!(reason, aoe_core::acp::dispatch::QueueReason::WorkerDown) {
                 if marked_pending {
                     clear_revival_pending(&deps.session_service, &req.session_id).await;
                 }
@@ -840,12 +846,12 @@ async fn sessions_turn_send(
             .send_turn(
                 &caller,
                 &req.session_id,
-                SendTurnRequest { resume_authority: crate::process::worker_registry::ResumeAuthority::Explicit, text: &req.text,
+                SendTurnRequest { resume_authority: aoe_core::process::worker_registry::ResumeAuthority::Explicit, text: &req.text,
                 attachments: &[],
                 woke_idle_dormant,
                 prompt_ids: Vec::new(),
                 synthesized: false,
-                origin: crate::daemon::PromptOrigin::Plugin,
+                origin: aoe_core::daemon::PromptOrigin::Plugin,
                 origin_session: None,
                 no_revive: false, },
             )
@@ -936,7 +942,7 @@ async fn sessions_message_send(
         ));
     }
     if let Some(key) = req.idempotency_key.as_deref() {
-        crate::plugin::message_keys::validate_key(key)?;
+        aoe_core::plugin::message_keys::validate_key(key)?;
     }
     let plugin_id = ctx.plugin_id.clone();
 
@@ -969,7 +975,7 @@ async fn send_message_once(
     plugin_id: &str,
     req: &MessageSendRequest,
 ) -> Result<MessageSendResponse, DispatchError> {
-    use crate::plugin::message_keys::{wait_replay, Claim};
+    use aoe_core::plugin::message_keys::{wait_replay, Claim};
 
     let pending = match req.idempotency_key.as_deref() {
         None => None,
@@ -1077,7 +1083,7 @@ async fn append_transcript(
             .ok_or_else(session_not_found)?;
         (
             !inst.is_structured(),
-            crate::plugin::agent_integration::transcript_provider(inst)
+            aoe_core::plugin::agent_integration::transcript_provider(inst)
                 .map(|agent| agent.plugin_id().to_string()),
         )
     };
@@ -1110,7 +1116,7 @@ async fn append_transcript(
             let appended = store.append_provider_turn(&id, &turn, first_seq, &block);
             let wrote = matches!(
                 appended,
-                Ok(crate::acp::event_store::TurnAppend::Appended { .. })
+                Ok(aoe_core::acp::event_store::TurnAppend::Appended { .. })
             );
             (appended, wrote)
         })
@@ -1118,7 +1124,7 @@ async fn append_transcript(
     .await
     .map_err(|e| DispatchError::internal(format!("transcript append failed: {e}")))?
     .map_err(|e| DispatchError::internal(format!("transcript append failed: {e:#}")))?;
-    let crate::acp::event_store::TurnAppend::Appended {
+    let aoe_core::acp::event_store::TurnAppend::Appended {
         first_seq,
         last_seq,
         recorded_at,
@@ -1137,7 +1143,7 @@ async fn append_transcript(
     for (offset, event) in events.into_iter().enumerate() {
         let _ = deps
             .acp_events_tx
-            .send(crate::acp::protocol::AcpBroadcastFrame {
+            .send(aoe_core::acp::protocol::AcpBroadcastFrame {
                 session_id: req.session_id.clone(),
                 seq: first_seq + u64::try_from(offset).unwrap_or(0),
                 event: std::sync::Arc::new(event),
@@ -1239,7 +1245,7 @@ fn validate_transcript(turn_id: &str, entries: &[TranscriptEntry]) -> Result<(),
 /// The events one pane turn records: its agent text and cards, then the turn end the transcript
 /// and `sessions.last_turn.get` both read.
 fn transcript_events(req: &TranscriptAppendRequest) -> Vec<Event> {
-    let now = crate::time::Timestamp::now();
+    let now = aoe_core::time::Timestamp::now();
     let mut events = Vec::with_capacity(req.entries.len() + 1);
     for (index, entry) in req.entries.iter().enumerate() {
         match entry {
@@ -1252,7 +1258,7 @@ fn transcript_events(req: &TranscriptAppendRequest) -> Vec<Event> {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Plugin,
+                origin: aoe_core::daemon::PromptOrigin::Plugin,
             }),
             // One assistant message per entry, so a reader keeps the boundary the provider drew
             // instead of folding two entries into one run of text.
@@ -1345,7 +1351,7 @@ async fn last_turn(
         }
     };
     let (text, cut) = keep_tail(turn.text, MAX_LAST_TURN_BYTES);
-    let at = crate::time::Timestamp::from_millis(turn.end_at_ms)
+    let at = aoe_core::time::Timestamp::from_millis(turn.end_at_ms)
         .ok_or_else(|| DispatchError::internal("turn timestamp out of range"))?;
     Ok(LastTurnResponse {
         turn_id: turn.end_seq.to_string(),
@@ -1384,7 +1390,7 @@ async fn within_deadline<T: Send + 'static>(
     }
 }
 
-fn blocked_error(blocked: crate::session::StartBlocked) -> DispatchError {
+fn blocked_error(blocked: aoe_core::session::StartBlocked) -> DispatchError {
     DispatchError::with_kind(
         codes::FAILED_PRECONDITION,
         blocked.code(),
@@ -1450,7 +1456,7 @@ async fn deliver_structured(
     req: &MessageSendRequest,
     taken: &mut bool,
 ) -> Result<MessageSendResponse, DispatchError> {
-    use crate::acp::dispatch::{PromptDispatch, QueueReason};
+    use aoe_core::acp::dispatch::{PromptDispatch, QueueReason};
 
     let id = req.session_id.as_str();
     let caller = SessionCaller::PluginMessage {
@@ -1496,7 +1502,7 @@ async fn deliver_structured(
                     crate::server::session_service::QueueSender {
                         plugin: Some(plugin_id.to_string()),
                         session: None,
-                        origin: crate::daemon::PromptOrigin::Plugin,
+                        origin: aoe_core::daemon::PromptOrigin::Plugin,
                     },
                 )
                 .await
@@ -1514,13 +1520,13 @@ async fn deliver_structured(
             &caller,
             id,
             SendTurnRequest {
-                resume_authority: crate::process::worker_registry::ResumeAuthority::Explicit,
+                resume_authority: aoe_core::process::worker_registry::ResumeAuthority::Explicit,
                 text: &req.message,
                 attachments: &[],
                 woke_idle_dormant,
                 prompt_ids: Vec::new(),
                 synthesized: false,
-                origin: crate::daemon::PromptOrigin::Plugin,
+                origin: aoe_core::daemon::PromptOrigin::Plugin,
                 origin_session: None,
                 no_revive: false,
             },
@@ -1608,7 +1614,7 @@ async fn keep_for_login(
             crate::server::session_service::QueueSender {
                 plugin: origin_plugin.map(str::to_string),
                 session: None,
-                origin: crate::daemon::PromptOrigin::Plugin,
+                origin: aoe_core::daemon::PromptOrigin::Plugin,
             },
             false,
         )
@@ -1624,7 +1630,7 @@ fn message_not_saved() -> DispatchError {
 
 /// The refusal for a turn [`keep_for_login`] kept: retrying would queue it twice.
 fn login_required_queued(
-    blocked: &crate::session::SandboxLoginRequired,
+    blocked: &aoe_core::session::SandboxLoginRequired,
     queued_id: &str,
 ) -> DispatchError {
     let mut error = map_send_error(SendTurnError::LoginRequired(blocked.clone()));
@@ -1650,12 +1656,12 @@ fn hook_failed_queued(message: &str, queued_id: &str) -> DispatchError {
 
 /// The refusal for a launch that needs the sandbox login, naming the tool it is for.
 fn login_required_error(
-    blocked: &crate::session::SandboxLoginRequired,
+    blocked: &aoe_core::session::SandboxLoginRequired,
     consequence: &str,
 ) -> DispatchError {
     DispatchError::with_kind(
         codes::FAILED_PRECONDITION,
-        crate::session::SandboxLoginRequired::CODE,
+        aoe_core::session::SandboxLoginRequired::CODE,
         format!("{blocked}; {consequence}"),
     )
 }
@@ -1682,9 +1688,9 @@ fn map_terminal_error(e: SendKeysError) -> DispatchError {
                 .and_then(Value::as_str)
                 .unwrap_or("start_failed");
             let launch_indeterminate =
-                kind == crate::daemon::ApiErrorCode::LaunchIndeterminate.as_str();
+                kind == aoe_core::daemon::ApiErrorCode::LaunchIndeterminate.as_str();
             let message = match detail.get("message").and_then(Value::as_str) {
-                Some(login) if kind == crate::session::SandboxLoginRequired::CODE => {
+                Some(login) if kind == aoe_core::session::SandboxLoginRequired::CODE => {
                     format!("{login}; terminal sessions have no queue, retry after the login")
                 }
                 Some(message) if launch_indeterminate => message.to_owned(),
@@ -1789,13 +1795,13 @@ fn map_send_error(e: SendTurnError) -> DispatchError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugin::automation_policy::AutomationPolicy;
-    use crate::session::{Instance, Status};
+    use aoe_core::plugin::automation_policy::AutomationPolicy;
+    use aoe_core::session::{Instance, Status};
 
     #[tokio::test]
     async fn registry_and_config_reads_the_repo_redirect_a_spawn_follows() {
         let app = tempfile::tempdir().unwrap();
-        let _app = crate::session::test_support::isolate_app_dir_at(app.path());
+        let _app = aoe_core::session::test_support::isolate_app_dir_at(app.path());
         let repo = tempfile::tempdir().unwrap();
         let dir = repo.path().join(".agent-of-empires");
         std::fs::create_dir_all(&dir).unwrap();
@@ -1860,7 +1866,7 @@ mod tests {
             Arc::new(SessionRpcDeps {
                 session_service: state.session_service.clone(),
                 policy,
-                message_keys: crate::plugin::message_keys::MessageKeys::open(&db)
+                message_keys: aoe_core::plugin::message_keys::MessageKeys::open(&db)
                     .expect("message keys"),
                 profile: "test".to_string(),
                 cityhall_mode: false,
@@ -1872,12 +1878,14 @@ mod tests {
     }
 
     async fn seed_native_rows(state: &Arc<crate::server::AppState>) {
-        crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+        aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+            .unwrap();
         let mut profiles = std::collections::BTreeMap::<String, Vec<Instance>>::new();
         {
             let mut rows = state.instances.write().await;
             for row in rows.iter_mut() {
-                row.source_profile = crate::session::config::effective_profile(&row.source_profile);
+                row.source_profile =
+                    aoe_core::session::config::effective_profile(&row.source_profile);
                 profiles
                     .entry(row.source_profile.clone())
                     .or_default()
@@ -1979,9 +1987,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn create_refuses_a_model_off_the_profile_pin() {
-        use crate::session::test_support::isolate_app_dir;
+        use aoe_core::session::test_support::isolate_app_dir;
         let _tmp = isolate_app_dir();
-        let config_path = crate::session::get_app_dir()
+        let config_path = aoe_core::session::get_app_dir()
             .expect("isolated app dir")
             .join("config.toml");
         std::fs::write(
@@ -2042,7 +2050,7 @@ mod tests {
     /// `server::session_service::tests::probe_resolves_replay_conflict_and_new`.
     #[tokio::test]
     async fn create_at_concurrency_limit_denies_a_new_key() {
-        use crate::plugin::automation_policy::MAX_ACTIVE_PLUGIN_SESSIONS;
+        use aoe_core::plugin::automation_policy::MAX_ACTIVE_PLUGIN_SESSIONS;
         let prior: Vec<Instance> = (0..MAX_ACTIVE_PLUGIN_SESSIONS)
             .map(|n| {
                 let mut i = Instance::new("scheduled", "/tmp/aoe-2897-project");
@@ -2072,15 +2080,15 @@ mod tests {
     /// stable error kinds.
     #[tokio::test]
     async fn create_ignores_finished_runs_left_unarchived() {
-        use crate::plugin::automation_policy::MAX_ACTIVE_PLUGIN_SESSIONS;
+        use aoe_core::plugin::automation_policy::MAX_ACTIVE_PLUGIN_SESSIONS;
         // Unlike the denied case above, this path actually persists a session to disk, so it
         // needs its own app dir: HOME is process-global, and running the full suite races this
         // against every other test that installs or restores it.
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         // The daemon resolves the profile through its canonical metadata before
         // it spawns, so the profile this dispatch targets has to exist on disk
         // and in the metadata the state was built with.
-        crate::session::create_profile("test").expect("profile");
+        aoe_core::session::create_profile("test").expect("profile");
         // Past runs default to `Status::Idle` and are kept around, unarchived, for the user
         // to review; they must not count against the concurrency limit like `sess-1` does.
         let mut prior: Vec<Instance> = (0..MAX_ACTIVE_PLUGIN_SESSIONS)
@@ -2101,7 +2109,7 @@ mod tests {
         // The host-agent launch is gated on an explicit hook-path consent,
         // which a real user gives in the TUI; this test drives the cap check
         // that happens after that gate.
-        crate::session::config::update_app_state(|app_state| {
+        aoe_core::session::config::update_app_state(|app_state| {
             app_state.has_acknowledged_agent_hooks = true;
         })
         .expect("acknowledge agent hooks");
@@ -2131,7 +2139,7 @@ mod tests {
     ) {
         let mut foreign = Instance::new("foreign", "/tmp/aoe-msg-project");
         foreign.id = id.to_string();
-        foreign.view = crate::session::View::Structured;
+        foreign.view = aoe_core::session::View::Structured;
         foreign.agent_name = Some("claude".to_string());
         let (deps, state, dir) = test_deps(vec![foreign]);
         seed_native_rows(&state).await;
@@ -2169,7 +2177,7 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_rate_limits_per_plugin_in_its_own_bucket() {
-        use crate::plugin::automation_policy::{
+        use aoe_core::plugin::automation_policy::{
             MAX_PLUGIN_MESSAGES_PER_HOUR, MAX_PLUGIN_TURNS_PER_HOUR,
         };
         let (deps, _state, _dir) = test_deps(Vec::new());
@@ -2194,7 +2202,7 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_reports_missing_and_shelved_sessions_with_stable_kinds() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         type Shelve = (&'static str, fn(&mut Instance));
         let shelves: [Shelve; 3] = [
             ("session_archived", Instance::archive),
@@ -2210,7 +2218,7 @@ mod tests {
                 let mut inst = Instance::new("shelved", "/tmp/aoe-msg-project");
                 inst.id = format!("{want}-{structured}");
                 if structured {
-                    inst.view = crate::session::View::Structured;
+                    inst.view = aoe_core::session::View::Structured;
                     inst.agent_name = Some("aoe-no-such-agent-msg".to_string());
                 }
                 shelve(&mut inst);
@@ -2257,7 +2265,7 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_delivers_to_a_session_the_plugin_did_not_create() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (deps, _state, _dir, cmds) = foreign_live_session("sess-msg-idle").await;
         let out = dispatch(
             &deps,
@@ -2285,8 +2293,8 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_with_a_key_delivers_once_and_replays_uncharged() {
-        use crate::plugin::automation_policy::MAX_PLUGIN_MESSAGES_PER_HOUR;
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::plugin::automation_policy::MAX_PLUGIN_MESSAGES_PER_HOUR;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (deps, _state, _dir, cmds) = foreign_live_session("sess-msg-key").await;
         let ctx = ctx_with(&["session.message"]);
         let keyed = |message: &str, key: &str| serde_json::json!({ "session_id": "sess-msg-key", "message": message, "idempotency_key": key });
@@ -2370,7 +2378,7 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_repeat_waits_on_the_keyed_delivery_in_flight() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (deps, _state, _dir, cmds) = foreign_live_session("sess-msg-inflight").await;
         let ctx = ctx_with(&["session.message"]);
         let limit = std::time::Duration::from_secs(10);
@@ -2406,7 +2414,7 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_keeps_its_key_once_the_prompt_is_published() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let id = "sess-msg-lost";
         let (deps, _state, _dir, _cmds) = foreign_live_session(id).await;
         let limit = std::time::Duration::from_secs(10);
@@ -2449,11 +2457,11 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_queues_behind_a_busy_agent_instead_of_refusing() {
-        use crate::acp::state::Event;
-        use crate::acp::supervisor::BroadcastSink;
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::acp::state::Event;
+        use aoe_core::acp::supervisor::BroadcastSink;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (deps, state, _dir, _cmds) = foreign_live_session("sess-msg-busy").await;
-        let sink = crate::acp::supervisor::ChannelSink::new(
+        let sink = aoe_core::acp::supervisor::ChannelSink::new(
             state.acp_events_tx.clone(),
             Arc::clone(&state.acp_event_store),
             Arc::clone(&state.acp_control_cache),
@@ -2469,7 +2477,7 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
         ));
         let out = dispatch(
@@ -2492,8 +2500,8 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_marks_the_published_prompt_as_plugin_originated() {
-        use crate::acp::state::Event;
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::acp::state::Event;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (deps, state, _dir, _cmds) = foreign_live_session("sess-msg-origin").await;
         dispatch(
             &deps,
@@ -2518,19 +2526,19 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn message_send_refused_before_publish_keeps_the_pending_turn() {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let mut parked = Instance::new("parked", "/tmp/aoe-msg-project");
         parked.id = "sess-msg-pending".to_string();
-        parked.view = crate::session::View::Structured;
+        parked.view = aoe_core::session::View::Structured;
         parked.agent_name = Some("aoe-no-such-agent-msg".to_string());
-        let seeded = crate::session::PendingInitialTurn {
+        let seeded = aoe_core::session::PendingInitialTurn {
             text: "queued before the park".to_string(),
             attachments: Vec::new(),
             synthesized: true,
             error: None,
             error_code: None,
             id: String::new(),
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
             origin_session: None,
         };
         parked.pending_initial_turn = Some(seeded.clone());
@@ -2550,7 +2558,7 @@ mod tests {
                 state.acp_supervisor.publish_startup_error_with_cause(
                     "sess-msg-pending",
                     "the container is gone".into(),
-                    Some(crate::acp::state::StartupCause::ContainerMissing),
+                    Some(aoe_core::acp::state::StartupCause::ContainerMissing),
                 );
             }
             let result = dispatch(
@@ -2572,7 +2580,7 @@ mod tests {
 
     #[tokio::test]
     async fn message_send_refuses_terminal_sessions_in_cityhall_mode() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut terminal = Instance::new("terminal", "/tmp/aoe-msg-project");
         terminal.id = "sess-msg-terminal".to_string();
         let (deps, _state, _dir) = test_deps(vec![terminal]);
@@ -2624,7 +2632,7 @@ mod tests {
         SendKeysError::Preparation {
             response: Box::new(axum::http::StatusCode::CONFLICT.into_response()),
             detail: crate::server::api::sandbox_login_required_body(
-                &crate::session::test_support::login_required("claude"),
+                &aoe_core::session::test_support::login_required("claude"),
             ),
         }
     }
@@ -2636,11 +2644,11 @@ mod tests {
             (SendKeysError::NotFound, "session_not_found"),
             (SendKeysError::Gone, "session_not_found"),
             (
-                SendKeysError::Blocked(crate::session::StartBlocked::Archived),
+                SendKeysError::Blocked(aoe_core::session::StartBlocked::Archived),
                 "session_archived",
             ),
             (
-                SendKeysError::Blocked(crate::session::StartBlocked::Trashed),
+                SendKeysError::Blocked(aoe_core::session::StartBlocked::Trashed),
                 "session_trashed",
             ),
             (SendKeysError::NotRunning, "session_not_running"),
@@ -2679,7 +2687,7 @@ mod tests {
             login.message,
             format!(
                 "{}; terminal sessions have no queue, retry after the login",
-                crate::session::test_support::login_required("claude")
+                aoe_core::session::test_support::login_required("claude")
             )
         );
         let guidance =
@@ -2745,11 +2753,11 @@ mod tests {
     async fn turn_send_refuses_a_turn_another_submission_already_started() {
         use std::time::Duration;
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut inst = Instance::new("plugin-3649", "/tmp/aoe-3649-plugin");
         inst.id = "sess-3649".to_string();
-        inst.view = crate::session::View::Structured;
-        inst.status = crate::session::Status::Idle;
+        inst.view = aoe_core::session::View::Structured;
+        inst.status = aoe_core::session::Status::Idle;
         inst.created_by_plugin = Some("cron".to_string());
         let (deps, state, _dir) = test_deps(vec![inst]);
         seed_native_rows(&state).await;
@@ -2777,7 +2785,7 @@ mod tests {
             .acp_supervisor
             .publish_user_prompt_with_attachments(
                 "sess-3649",
-                crate::acp::supervisor::UserPrompt {
+                aoe_core::acp::supervisor::UserPrompt {
                     text: "the winning turn".into(),
                     ..Default::default()
                 },
@@ -2805,12 +2813,12 @@ mod tests {
     /// permanently unauthorized call.
     #[tokio::test]
     async fn turn_send_refuses_a_foreign_session_in_every_control_state() {
-        use crate::acp::state::Event;
-        use crate::acp::supervisor::BroadcastSink;
+        use aoe_core::acp::state::Event;
+        use aoe_core::acp::supervisor::BroadcastSink;
 
         let mut foreign = Instance::new("other-owned", "/tmp/aoe-3685-plugin");
         foreign.id = "sess-3685".to_string();
-        foreign.view = crate::session::View::Structured;
+        foreign.view = aoe_core::session::View::Structured;
         foreign.agent_name = Some("claude".to_string());
         foreign.created_by_plugin = Some("other-plugin".to_string());
         let (deps, state, _dir) = test_deps(vec![foreign]);
@@ -2821,7 +2829,7 @@ mod tests {
             .acp_supervisor
             .test_insert_worker("sess-3685")
             .await;
-        let sink = crate::acp::supervisor::ChannelSink::new(
+        let sink = aoe_core::acp::supervisor::ChannelSink::new(
             state.acp_events_tx.clone(),
             Arc::clone(&state.acp_event_store),
             Arc::clone(&state.acp_control_cache),
@@ -2844,25 +2852,29 @@ mod tests {
             synthesized: false,
             origin_plugin: None,
             origin_session: None,
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         };
         // Each state named by the disposition it would have leaked.
         for (label, events, expected) in [
-            ("idle", vec![], crate::acp::dispatch::PromptDispatch::Sent),
+            (
+                "idle",
+                vec![],
+                aoe_core::acp::dispatch::PromptDispatch::Sent,
+            ),
             (
                 "busy",
                 vec![prompt()],
-                crate::acp::dispatch::PromptDispatch::Queued {
-                    reason: crate::acp::dispatch::QueueReason::TurnActive,
+                aoe_core::acp::dispatch::PromptDispatch::Queued {
+                    reason: aoe_core::acp::dispatch::QueueReason::TurnActive,
                 },
             ),
             (
                 "cancelling",
                 vec![Event::CancelRequested {
-                    escalates_at: crate::time::Timestamp::now(),
+                    escalates_at: aoe_core::time::Timestamp::now(),
                 }],
-                crate::acp::dispatch::PromptDispatch::Queued {
-                    reason: crate::acp::dispatch::QueueReason::Cancelling,
+                aoe_core::acp::dispatch::PromptDispatch::Queued {
+                    reason: aoe_core::acp::dispatch::QueueReason::Cancelling,
                 },
             ),
             (
@@ -2875,8 +2887,8 @@ mod tests {
                     prompt(),
                     Event::ConversationCompactionStarted,
                 ],
-                crate::acp::dispatch::PromptDispatch::Queued {
-                    reason: crate::acp::dispatch::QueueReason::Compacting,
+                aoe_core::acp::dispatch::PromptDispatch::Queued {
+                    reason: aoe_core::acp::dispatch::QueueReason::Compacting,
                 },
             ),
         ] {
@@ -2884,9 +2896,9 @@ mod tests {
                 record(event);
             }
             assert_eq!(
-                crate::acp::dispatch::decide(
+                aoe_core::acp::dispatch::decide(
                     &deps.session_service.fold_control_state("sess-3685").await,
-                    crate::acp::dispatch::WorkerLiveness {
+                    aoe_core::acp::dispatch::WorkerLiveness {
                         running: true,
                         idle_dormant: false,
                         rate_limit_parked: false,
@@ -2913,20 +2925,20 @@ mod tests {
     /// worker error, never `session_not_found`.
     #[tokio::test]
     async fn turn_send_wakes_a_parked_session() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         type Park = (&'static str, fn(&mut Instance));
         let parks: Vec<Park> = vec![
             ("idle-dormant", |i| i.mark_idle_dormant()),
             ("snoozed", |i| {
                 i.snoozed_until =
-                    Some(crate::time::Timestamp::now() + crate::time::Duration::hours(1))
+                    Some(aoe_core::time::Timestamp::now() + aoe_core::time::Duration::hours(1))
             }),
             ("stopped by the user, nothing to clear", |_| {}),
         ];
         for (label, park) in parks {
             let mut parked = Instance::new("parked-owned", "/tmp/aoe-3686-plugin");
             parked.id = "sess-3686".to_string();
-            parked.view = crate::session::View::Structured;
+            parked.view = aoe_core::session::View::Structured;
             parked.agent_name = Some("aoe-no-such-agent-3686".to_string());
             parked.created_by_plugin = Some("cron".to_string());
             park(&mut parked);
@@ -2960,8 +2972,8 @@ mod tests {
 
     #[tokio::test]
     async fn turn_send_denies_reviving_a_parked_session_at_the_concurrency_cap() {
-        use crate::plugin::automation_policy::MAX_ACTIVE_PLUGIN_SESSIONS;
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::plugin::automation_policy::MAX_ACTIVE_PLUGIN_SESSIONS;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
 
         // A successful wake clears snoozed/idle-dormant, so neither park kind can be treated as
         // exempt: by the time a later resumability check would see the flag, it is gone. Idle
@@ -2970,7 +2982,7 @@ mod tests {
         let parks: Vec<Park> = vec![
             ("snoozed", |i| {
                 i.snoozed_until =
-                    Some(crate::time::Timestamp::now() + crate::time::Duration::hours(1))
+                    Some(aoe_core::time::Timestamp::now() + aoe_core::time::Duration::hours(1))
             }),
             ("idle-dormant", |i| i.mark_idle_dormant()),
             ("idle", |i| i.status = Status::Idle),
@@ -2989,7 +3001,7 @@ mod tests {
 
             let mut resting = Instance::new("parked-owned", "/tmp/aoe-4120-plugin");
             resting.id = "sess-resting".to_string();
-            resting.view = crate::session::View::Structured;
+            resting.view = aoe_core::session::View::Structured;
             resting.agent_name = Some("aoe-no-such-agent-4120".to_string());
             resting.created_by_plugin = Some("cron".to_string());
             park(&mut resting);
@@ -3033,10 +3045,10 @@ mod tests {
     /// only the explicit clear on `send_turn`'s own failure stands between this and a leak.
     #[tokio::test]
     async fn turn_send_clears_the_pending_mark_when_the_revival_itself_fails() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut resting = Instance::new("parked-owned", "/tmp/aoe-4120-plugin");
         resting.id = "sess-resting".to_string();
-        resting.view = crate::session::View::Structured;
+        resting.view = aoe_core::session::View::Structured;
         resting.agent_name = Some("aoe-no-such-agent-4120".to_string());
         resting.created_by_plugin = Some("cron".to_string());
         resting.status = Status::Idle;
@@ -3089,7 +3101,7 @@ mod tests {
     fn login_required_queued_message() -> String {
         format!(
             "{}; the message is queued and is delivered after the login",
-            crate::session::test_support::login_required("claude")
+            aoe_core::session::test_support::login_required("claude")
         )
     }
 
@@ -3100,10 +3112,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_plugin_message_resolves_the_before_start_hook_once() {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
-        let _unset = crate::session::test_support::EnvGuard::unset(&[
+            aoe_core::session::test_support::failing_container_runtime(home.path());
+        let _unset = aoe_core::session::test_support::EnvGuard::unset(&[
             "CLAUDE_CODE_USE_BEDROCK",
             "CLAUDE_CODE_USE_VERTEX",
             "ANTHROPIC_AUTH_TOKEN",
@@ -3127,16 +3139,16 @@ mod tests {
         {
             let hook = format!(
                 "echo run >> {}; {tail}",
-                crate::session::environment::shell_escape(&counter.to_string_lossy())
+                aoe_core::session::environment::shell_escape(&counter.to_string_lossy())
             );
-            crate::session::config::update_config(|c| c.host_hooks.before_start = vec![hook])
+            aoe_core::session::config::update_config(|c| c.host_hooks.before_start = vec![hook])
                 .unwrap();
             let _ = std::fs::remove_file(&counter);
             let id = format!("sess-hook-msg-{n}");
             let mut row = Instance::new("login", project.to_str().unwrap());
             row.id = id.clone();
-            row.view = crate::session::View::Structured;
-            crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+            row.view = aoe_core::session::View::Structured;
+            aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
             let (deps, _state, _dir) = test_deps_native(vec![row]).await;
 
             let result = dispatch(
@@ -3165,14 +3177,15 @@ mod tests {
         // A hook that fails: its own error, the message kept like a login refusal.
         let hook = format!(
             "echo run >> {}; echo sekret-token >&2; exit 3",
-            crate::session::environment::shell_escape(&counter.to_string_lossy())
+            aoe_core::session::environment::shell_escape(&counter.to_string_lossy())
         );
-        crate::session::config::update_config(|c| c.host_hooks.before_start = vec![hook]).unwrap();
+        aoe_core::session::config::update_config(|c| c.host_hooks.before_start = vec![hook])
+            .unwrap();
         let id = "sess-hook-msg-fails".to_string();
         let mut row = Instance::new("login", project.to_str().unwrap());
         row.id = id.clone();
-        row.view = crate::session::View::Structured;
-        crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+        row.view = aoe_core::session::View::Structured;
+        aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
         let (deps, _state, _dir) = test_deps_native(vec![row]).await;
         let err = dispatch(
             &deps,
@@ -3199,16 +3212,16 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_queue_keeps_plugin_message() {
-        use crate::acp::state::Event;
-        let home = crate::session::test_support::isolate_app_dir();
-        let _auth = crate::session::test_support::unset_claude_auth_routes();
+        use aoe_core::acp::state::Event;
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        let _auth = aoe_core::session::test_support::unset_claude_auth_routes();
         let (_runtime, calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
+            aoe_core::session::test_support::failing_container_runtime(home.path());
         let id = "sess-login-msg";
         let mut row = Instance::new("login", "/tmp/aoe-login-msg");
         row.id = id.to_string();
-        row.view = crate::session::View::Structured;
-        let shared = crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+        row.view = aoe_core::session::View::Structured;
+        let shared = aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
         let (deps, state, _dir) = test_deps_native(vec![row]).await;
         let service = &deps.session_service;
 
@@ -3234,7 +3247,7 @@ mod tests {
         assert_eq!(err.data.as_ref().unwrap()["queued_id"], queue[0].id);
         assert!(service.sandbox_login.is_held(id));
 
-        crate::session::test_support::write_fake_shared_credential(&shared);
+        aoe_core::session::test_support::write_fake_shared_credential(&shared);
         reconciler_tick(&state).await;
         assert!(!service.sandbox_login.is_held(id));
         assert!(
@@ -3249,7 +3262,7 @@ mod tests {
             .acp_supervisor
             .test_insert_worker_cmd_recording(id)
             .await;
-        let _live = crate::acp::supervisor::test_support::save_agent_record(id, "claude", true);
+        let _live = aoe_core::acp::supervisor::test_support::save_agent_record(id, "claude", true);
         service.acp_supervisor.test_publish_worker_attached(id);
         state.instances.write().await[0].status = Status::Idle;
         service.drain_queued_prompts_once(id).await;
@@ -3288,10 +3301,10 @@ mod tests {
     /// again and the plugin is told to retry.
     #[tokio::test]
     async fn a_kept_message_that_cannot_be_saved_is_not_queued() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut row = Instance::new("login", "/tmp/aoe-login-unsaved");
         row.id = "sess-unsaved".to_string();
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         let (deps, state, _dir) = test_deps(vec![row]);
         let profile = state.instances.read().await[0].source_profile.clone();
         crate::server::test_support::seed_instances_on_disk_for_test(
@@ -3355,11 +3368,11 @@ mod tests {
     /// way: refused, not kept.
     #[tokio::test]
     async fn message_send_refuses_a_busy_session_whose_queue_is_full() {
-        use crate::acp::state::Event;
-        use crate::acp::supervisor::BroadcastSink;
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::acp::state::Event;
+        use aoe_core::acp::supervisor::BroadcastSink;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (deps, state, _dir, _cmds) = foreign_live_session("sess-msg-full").await;
-        let sink = crate::acp::supervisor::ChannelSink::new(
+        let sink = aoe_core::acp::supervisor::ChannelSink::new(
             state.acp_events_tx.clone(),
             Arc::clone(&state.acp_event_store),
             Arc::clone(&state.acp_control_cache),
@@ -3375,7 +3388,7 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
         ));
         fill_queue(&deps.session_service, "sess-msg-full").await;
@@ -3404,10 +3417,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_queue_keeps_pending_initial_turn() {
-        let home = crate::session::test_support::isolate_app_dir();
-        let _auth = crate::session::test_support::unset_claude_auth_routes();
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        let _auth = aoe_core::session::test_support::unset_claude_auth_routes();
         let (_runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
+            aoe_core::session::test_support::failing_container_runtime(home.path());
         let cases = [
             ("sessions.message.send", "session.message", Some("cron")),
             ("sessions.turn.send", "session.prompt", None),
@@ -3416,26 +3429,26 @@ mod tests {
             let id = format!("sess-login-pending-{n}");
             let mut row = Instance::new("login", "/tmp/aoe-login-pending");
             row.id = id.clone();
-            row.view = crate::session::View::Structured;
+            row.view = aoe_core::session::View::Structured;
             row.created_by_plugin = Some("cron".to_string());
-            row.pending_initial_turn = Some(crate::session::PendingInitialTurn {
+            row.pending_initial_turn = Some(aoe_core::session::PendingInitialTurn {
                 text: "run the nightly task".to_string(),
                 attachments: Vec::new(),
                 synthesized: false,
                 error: None,
                 error_code: None,
                 id: String::new(),
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
                 origin_session: None,
             });
-            crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+            aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
             let (deps, state, _dir) = test_deps_native(vec![row]).await;
             let service = &deps.session_service;
             // The refused auto-spawn after the create.
             service.sandbox_login.hold(
                 &id,
                 crate::server::sandbox_login::LaunchOrigin::Unattended,
-                &crate::session::test_support::login_required("claude"),
+                &aoe_core::session::test_support::login_required("claude"),
             );
 
             let params = match method {
@@ -3481,19 +3494,19 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_queue_keeps_the_revival_reservation() {
-        use crate::plugin::automation_policy::MAX_ACTIVE_PLUGIN_SESSIONS;
-        let home = crate::session::test_support::isolate_app_dir();
-        let _auth = crate::session::test_support::unset_claude_auth_routes();
+        use aoe_core::plugin::automation_policy::MAX_ACTIVE_PLUGIN_SESSIONS;
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        let _auth = aoe_core::session::test_support::unset_claude_auth_routes();
         let (_runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
+            aoe_core::session::test_support::failing_container_runtime(home.path());
         let rows: Vec<Instance> = (0..=MAX_ACTIVE_PLUGIN_SESSIONS)
             .map(|n| {
                 let mut row = Instance::new("login", "/tmp/aoe-login-cap");
                 row.id = format!("sess-login-cap-{n}");
-                row.view = crate::session::View::Structured;
+                row.view = aoe_core::session::View::Structured;
                 row.created_by_plugin = Some("cron".to_string());
                 row.mark_idle_dormant();
-                crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+                aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
                 row
             })
             .collect();
@@ -3530,7 +3543,7 @@ mod tests {
         serde_json::json!({ "session_id": session })
     }
 
-    fn record_events(deps: &SessionRpcDeps, id: &str, events: Vec<crate::acp::state::Event>) {
+    fn record_events(deps: &SessionRpcDeps, id: &str, events: Vec<aoe_core::acp::state::Event>) {
         for (i, event) in events.iter().enumerate() {
             deps.session_service
                 .acp_event_store
@@ -3542,7 +3555,7 @@ mod tests {
     fn structured(id: &str) -> Instance {
         let mut inst = Instance::new("structured", "/tmp/aoe-last-turn-project");
         inst.id = id.to_string();
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         inst.agent_name = Some("claude".to_string());
         inst
     }
@@ -3569,7 +3582,7 @@ mod tests {
 
     #[tokio::test]
     async fn last_turn_get_returns_the_last_clean_turn_and_whether_work_is_open() {
-        use crate::acp::state::Event;
+        use aoe_core::acp::state::Event;
         let (deps, _state, _dir) = test_deps(vec![structured("s-1")]);
         let prompt = |text: &str| Event::UserPromptSent {
             text: text.into(),
@@ -3579,7 +3592,7 @@ mod tests {
             synthesized: false,
             origin_plugin: None,
             origin_session: None,
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         };
         let chunk = |text: &str| Event::AgentMessageChunk {
             text: text.into(),
@@ -3607,7 +3620,7 @@ mod tests {
         assert_eq!(first["text"], "Fixed. Should I push?");
         assert_eq!(first["truncated"], false);
         assert_eq!(first["mid_turn"], false);
-        crate::time::Timestamp::parse_rfc3339(first["at"].as_str().unwrap()).expect("RFC 3339");
+        aoe_core::time::Timestamp::parse_rfc3339(first["at"].as_str().unwrap()).expect("RFC 3339");
 
         // A new prompt opens a turn; the previous completed one is still what is returned.
         deps.session_service
@@ -3637,7 +3650,7 @@ mod tests {
 
     /// The plugin these tests act as, declaring the tool a `declared_pane()` row uses, so it
     /// owns the row's transcript.
-    fn declaring_registry() -> crate::plugin::TestRegistryGuard {
+    fn declaring_registry() -> aoe_core::plugin::TestRegistryGuard {
         let manifest = aoe_plugin_api::PluginManifest::from_toml_str(
             r#"
 id = "cron"
@@ -3650,11 +3663,11 @@ command = "pane-cli"
 "#,
         )
         .unwrap();
-        crate::plugin::install_test_registry(vec![crate::plugin::registry::LoadedPlugin {
+        aoe_core::plugin::install_test_registry(vec![aoe_core::plugin::registry::LoadedPlugin {
             manifest,
             enabled: true,
             trust: aoe_plugin_api::TrustLevel::Community,
-            validation: crate::plugin::registry::ValidationState::Local,
+            validation: aoe_core::plugin::registry::ValidationState::Local,
             source: None,
             dir: None,
             manifest_hash: String::new(),

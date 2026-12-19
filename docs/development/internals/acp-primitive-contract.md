@@ -1,6 +1,6 @@
 # ACP primitive contract (`_meta.aoe`)
 
-Core consumes generic `_meta.aoe` primitives plus standard ACP. Anything specific to one agent's own `_meta` is translated into these primitives outside core, usually by a plugin-shipped proxy sitting between the worker and the adapter. The wire shape is published as [`assets/aoe-meta-v3.schema.json`](../../../assets/aoe-meta-v3.schema.json), generated from `src/acp/aoe_meta/`.
+Core consumes generic `_meta.aoe` primitives plus standard ACP. Anything specific to one agent's own `_meta` is translated into these primitives outside core, usually by a plugin-shipped proxy sitting between the worker and the adapter. The wire shape is published as [`assets/aoe-meta-v3.schema.json`](../../../assets/aoe-meta-v3.schema.json), generated from `aoe-core/src/acp/aoe_meta/`.
 
 ## Three versions
 
@@ -31,7 +31,7 @@ A proxy adds `_meta.aoe.proxy = {plugin_id, protocol_version, primitive_schema_v
 - `lease` is described below.
 - Primitives: `parent_tool_call`, `ephemeral` (drop before the reducer), `memory_recall`, `plan_proposal`, `tool_presentation`, `option_preview`, and the lifecycle primitives below. `parent_tool_call`, `memory_recall` and `plan_proposal` are read on `tool_call` updates only, where they produce the same events as the matching agent-specific path. `tool_presentation` and `option_preview` are validated and carried; no surface renders them yet.
 
-Frames are consumed in arrival order before they are mapped to events (`src/acp/acp_client/aoe_ingress.rs`).
+Frames are consumed in arrival order before they are mapped to events (`aoe-core/src/acp/acp_client/aoe_ingress.rs`).
 
 A `session/update` with no `_meta.aoe` is an unanchored adapter frame: it is counted and delivered in arrival order, never held. A proxied agent may omit the envelope on any frame, which opts that frame out of `after_adapter_sequence` ordering and is not a contract violation.
 

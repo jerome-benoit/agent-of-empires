@@ -17,7 +17,7 @@ Review the companion changes an Agent of Empires change owes elsewhere in the re
 
 ## Method
 
-Start from what the diff changes, then search for the companion it owes. For a changed serde type, find where it is written to disk and look for a matching `src/migrations/vNNN_*.rs` and its registration in `src/migrations/mod.rs`. For a migration, walk it against each shape `src/session/storage.rs` and earlier migrations accept, including a symlinked file, a link whose target or target directory is missing, and a half-migrated file. For a new CLI or TUI action that mutates state, find the call path and check whether it reaches a Daemon endpoint or writes storage itself. For a changed user-facing behavior, flag, endpoint or term, search `docs/`, `CONTEXT.md` and `docs/adr/` for text that now describes the old behavior.
+Start from what the diff changes, then search for the companion it owes. For a changed serde type, find where it is written to disk and look for a matching `aoe-core/src/migrations/vNNN_*.rs` and its registration in `aoe-core/src/migrations/mod.rs`. For a migration, walk it against each shape `aoe-core/src/session/storage.rs` and earlier migrations accept, including a symlinked file, a link whose target or target directory is missing, and a half-migrated file. For a new CLI or TUI action that mutates state, find the call path and check whether it reaches a Daemon endpoint or writes storage itself. For a changed user-facing behavior, flag, endpoint or term, search `docs/`, `CONTEXT.md` and `docs/adr/` for text that now describes the old behavior.
 
 ## Threshold
 

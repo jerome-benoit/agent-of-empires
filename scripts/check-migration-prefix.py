@@ -28,7 +28,7 @@ import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-TABLE_FILE = "src/migrations/mod.rs"
+TABLE_FILE = "aoe-core/src/migrations/mod.rs"
 
 DECLARATION = "const MIGRATIONS: &[Migration] = &["
 ENTRY = re.compile(r'\(\s*(\d+)\s*,\s*"([^"\\]*)"\s*,\s*[A-Za-z_][A-Za-z0-9_:]*\s*,?\s*\)\s*,')
@@ -126,11 +126,12 @@ def list_tags(fetch):
 
 
 def tag_table(tag):
-    try:
-        text = git("show", f"{tag}:{TABLE_FILE}")
-    except subprocess.CalledProcessError as e:
-        raise CheckError(f"cannot read {TABLE_FILE} at {tag}: {e.stderr.strip()}")
-    return parse_table(text, tag)
+    for path in (TABLE_FILE, "src/migrations/mod.rs"):
+        try:
+            return parse_table(git("show", f"{tag}:{path}"), tag)
+        except subprocess.CalledProcessError:
+            pass
+    raise CheckError(f"cannot read the migration table at {tag}")
 
 
 def run(allow_missing, fetch):

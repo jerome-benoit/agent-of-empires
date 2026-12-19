@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use clap::ValueEnum;
 
-use crate::acp::transcript::{RetainedTranscript, TranscriptRow, TranscriptRowKind};
+use aoe_core::acp::transcript::{RetainedTranscript, TranscriptRow, TranscriptRowKind};
 
 /// Who produced a transcript entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -206,10 +206,10 @@ pub fn render(entries: &[Entry]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::state::test_support::prompt;
-    use crate::acp::state::ToolCall;
-    use crate::acp::transcript::TranscriptModel;
-    use crate::acp::Event;
+    use aoe_core::acp::state::test_support::prompt;
+    use aoe_core::acp::state::ToolCall;
+    use aoe_core::acp::transcript::TranscriptModel;
+    use aoe_core::acp::Event;
 
     fn chunk(text: &str, id: Option<&str>) -> Event {
         Event::AgentMessageChunk {
@@ -226,7 +226,7 @@ mod tests {
                 kind: "execute".into(),
                 args_preview: args.into(),
                 prompt: None,
-                started_at: crate::time::Timestamp::now(),
+                started_at: aoe_core::time::Timestamp::now(),
                 parent_tool_call_id: None,
                 memory_recall: None,
                 diffs: Vec::new(),
@@ -240,7 +240,7 @@ mod tests {
             is_error,
             content: "x".repeat(5000),
             output: Vec::new(),
-            completed_at: crate::time::Timestamp::now(),
+            completed_at: aoe_core::time::Timestamp::now(),
             async_subagent: false,
         }
     }
@@ -329,8 +329,8 @@ mod tests {
 
     #[test]
     fn a_message_stays_whole_across_every_row_kind_that_does_not_end_the_turn() {
-        use crate::acp::approvals::Nonce;
-        use crate::acp::elicitations::{ElicitationAnswer, ElicitationOutcome};
+        use aoe_core::acp::approvals::Nonce;
+        use aoe_core::acp::elicitations::{ElicitationAnswer, ElicitationOutcome};
         let cases: Vec<(&str, Vec<Event>)> = vec![
             (
                 "thought",

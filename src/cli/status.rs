@@ -3,7 +3,7 @@
 use clap::Args;
 use serde::Serialize;
 
-use crate::session::Status;
+use aoe_core::session::Status;
 
 #[derive(Args)]
 pub struct StatusArgs {

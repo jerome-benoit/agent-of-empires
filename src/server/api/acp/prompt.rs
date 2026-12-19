@@ -4,16 +4,16 @@
 //! before its first side effect, so a concurrent `/acp/cancel` (which claims the
 //! same guard) can never overtake the prompt it is meant to stop.
 
-use crate::acp::acp_client::CancelOutcome;
-use crate::acp::approvals::Nonce;
-use crate::acp::dispatch::{PromptDispatch, QueueReason};
-use crate::acp::elicitations::ElicitationResolution;
-use crate::acp::protocol::{
-    ApprovalDecisionWire, DiffCommentsPromptRequest, PromptRequest, ResolveApprovalRequest,
-};
 use crate::server::session_service::{
     PromptAdmission, PromptTouch, QueueSender, SendTurnError, SendTurnRequest, SessionCaller,
     SubmissionHold,
+};
+use aoe_core::acp::acp_client::CancelOutcome;
+use aoe_core::acp::approvals::Nonce;
+use aoe_core::acp::dispatch::{PromptDispatch, QueueReason};
+use aoe_core::acp::elicitations::ElicitationResolution;
+use aoe_core::acp::protocol::{
+    ApprovalDecisionWire, DiffCommentsPromptRequest, PromptRequest, ResolveApprovalRequest,
 };
 
 use super::*;
@@ -56,7 +56,7 @@ fn resume_failed_response(err: &SupervisorError) -> Response {
 fn stop_fenced_refused() -> Response {
     (
         StatusCode::CONFLICT,
-        crate::daemon::ApiErrorCode::ResumeFailed.header(),
+        aoe_core::daemon::ApiErrorCode::ResumeFailed.header(),
         "stop_fenced: the session was stopped again; start it to send this message",
     )
         .into_response()
@@ -74,7 +74,7 @@ fn worker_not_ready() -> Response {
 fn no_revive_refused() -> Response {
     (
         StatusCode::CONFLICT,
-        crate::daemon::ApiErrorCode::NoRevive.header(),
+        aoe_core::daemon::ApiErrorCode::NoRevive.header(),
         "no_revive: reviving the session is required to accept this prompt",
     )
         .into_response()
@@ -106,7 +106,7 @@ fn ignored_refused() -> Response {
 
 /// 409 for a prompt kept in the queue until the sandbox login exists.
 fn sandbox_login_required_queued(
-    blocked: &crate::session::SandboxLoginRequired,
+    blocked: &aoe_core::session::SandboxLoginRequired,
     queued_id: &str,
 ) -> Response {
     let mut body = crate::server::api::sandbox_login_required_body(blocked);
@@ -261,7 +261,7 @@ pub async fn acp_prompt(
 /// behalf.
 pub(crate) struct PromptSubmission<'a> {
     pub text: &'a str,
-    pub uploads: &'a [crate::acp::protocol::PromptAttachmentUpload],
+    pub uploads: &'a [aoe_core::acp::protocol::PromptAttachmentUpload],
     pub prompt_id: Option<String>,
     /// "Send now" for a row already in the session's queue.
     pub queued_prompt_id: Option<String>,
@@ -269,7 +269,7 @@ pub(crate) struct PromptSubmission<'a> {
     /// Refuse an ignored row under the instance lock instead of clearing the
     /// marker. MCP sends set this; a person's send clears Ignore.
     pub refuse_if_ignored: bool,
-    pub origin: crate::daemon::PromptOrigin,
+    pub origin: aoe_core::daemon::PromptOrigin,
 }
 
 /// What [`submit_prompt`] did with a prompt.
@@ -293,7 +293,7 @@ pub(crate) enum PromptSubmitError {
     SessionNotFound,
     RevivalRefused,
     WorkerNotReady,
-    Blocked(crate::session::StartBlocked),
+    Blocked(aoe_core::session::StartBlocked),
     Ignored,
     Attachments(StatusCode, String),
     InvalidPromptId(String),
@@ -310,7 +310,7 @@ pub(crate) enum PromptSubmitError {
     /// The send needs the sandbox login; the prompt is kept in the queue under `queued_id`
     /// (409).
     LoginRequired {
-        blocked: crate::session::SandboxLoginRequired,
+        blocked: aoe_core::session::SandboxLoginRequired,
         queued_id: String,
     },
     /// The admission's `host_hooks.before_start` hook failed; the prompt is kept in the
@@ -431,9 +431,9 @@ async fn submit_prompt_locked(
         && req.queued_prompt_id.is_none()
         && matches!(
             req.origin,
-            crate::daemon::PromptOrigin::Dashboard
-                | crate::daemon::PromptOrigin::Tui
-                | crate::daemon::PromptOrigin::Cli
+            aoe_core::daemon::PromptOrigin::Dashboard
+                | aoe_core::daemon::PromptOrigin::Tui
+                | aoe_core::daemon::PromptOrigin::Cli
         );
     let mut observed_stop = None;
     let dispatch = if foreground_start
@@ -443,7 +443,7 @@ async fn submit_prompt_locked(
                 reason: QueueReason::WorkerDown
             }
         ) {
-        match crate::process::worker_registry::stop_intent(id) {
+        match aoe_core::process::worker_registry::stop_intent(id) {
             Ok(Some(intent)) => {
                 observed_stop = Some(Some(intent));
                 PromptDispatch::Sent
@@ -570,7 +570,7 @@ async fn submit_prompt_locked(
     let stop_baseline = match &observed_stop {
         Some(observed) => Some(observed.clone()),
         None if foreground_start => {
-            Some(crate::process::worker_registry::stop_intent(id).unwrap_or(None))
+            Some(aoe_core::process::worker_registry::stop_intent(id).unwrap_or(None))
         }
         None => None,
     };
@@ -581,7 +581,7 @@ async fn submit_prompt_locked(
             caller,
             id,
             SendTurnRequest {
-                resume_authority: crate::process::worker_registry::ResumeAuthority::Explicit,
+                resume_authority: aoe_core::process::worker_registry::ResumeAuthority::Explicit,
                 text: req.text,
                 attachments: &attachments,
                 woke_idle_dormant,
@@ -714,12 +714,12 @@ async fn submit_prompt_locked(
 /// condition under which admission refuses its start. An unreadable intent counts.
 fn stop_moved_past(
     id: &str,
-    observed: Option<&Option<crate::process::worker_registry::StopIntent>>,
+    observed: Option<&Option<aoe_core::process::worker_registry::StopIntent>>,
 ) -> bool {
     let Some(observed) = observed else {
         return false;
     };
-    match crate::process::worker_registry::stop_intent(id) {
+    match aoe_core::process::worker_registry::stop_intent(id) {
         Ok(current) => current.is_some() && &current != observed,
         Err(_) => true,
     }
@@ -732,8 +732,8 @@ async fn keep_held_prompt(
     state: &Arc<AppState>,
     id: &str,
     req: &PromptSubmission<'_>,
-    queued_row: Option<crate::daemon::QueuedPromptEntry>,
-    attachments: &[crate::acp::event_store::AttachmentBlob],
+    queued_row: Option<aoe_core::daemon::QueuedPromptEntry>,
+    attachments: &[aoe_core::acp::event_store::AttachmentBlob],
     sender: QueueSender,
 ) -> Result<String, PromptSubmitError> {
     if let Some(row) = queued_row {
@@ -850,7 +850,7 @@ pub async fn acp_prompt_diff_comments(
         match crate::server::acp_reconciler::trigger_resume_background(
             &state.session_service,
             &id,
-            crate::process::worker_registry::ResumeAuthority::Explicit,
+            aoe_core::process::worker_registry::ResumeAuthority::Explicit,
             crate::server::sandbox_login::LaunchOrigin::Interactive,
         )
         .await
@@ -879,7 +879,7 @@ pub async fn acp_prompt_diff_comments(
         let eligible = crate::server::session_service::takes_default_instructions(
             &req.assembled_markdown,
             false,
-            crate::daemon::PromptOrigin::Dashboard,
+            aoe_core::daemon::PromptOrigin::Dashboard,
         );
         // Spawned before any await and holding the submission, so a dropped
         // request can neither skip the claim nor be overtaken by a later one.
@@ -1122,7 +1122,7 @@ pub async fn resolve_approval(
         // The nonce echo lets clients match the 404 to the card (#1821).
         Err(SupervisorError::Acp(AcpError::UnknownNonce)) => (
             StatusCode::NOT_FOUND,
-            crate::daemon::ApiErrorCode::PendingTargetGone.header(),
+            aoe_core::daemon::ApiErrorCode::PendingTargetGone.header(),
             format!("no pending approval with nonce {nonce_str}"),
         )
             .into_response(),
@@ -1155,7 +1155,7 @@ pub async fn resolve_elicitation(
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(SupervisorError::Acp(AcpError::UnknownNonce)) => (
             StatusCode::NOT_FOUND,
-            crate::daemon::ApiErrorCode::PendingTargetGone.header(),
+            aoe_core::daemon::ApiErrorCode::PendingTargetGone.header(),
             format!("no pending elicitation with nonce {nonce_str}"),
         )
             .into_response(),

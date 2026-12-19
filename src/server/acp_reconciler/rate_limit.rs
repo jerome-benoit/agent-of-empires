@@ -4,10 +4,10 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::time::Timestamp;
+use aoe_core::time::Timestamp;
 
 use super::{is_resumable, query_store, resolve_per_profile, AppState};
-use crate::acp::state::RATE_LIMIT_EXHAUSTED_RETRIES_REASON;
+use aoe_core::acp::state::RATE_LIMIT_EXHAUSTED_RETRIES_REASON;
 
 mod failover;
 #[cfg(test)]
@@ -39,10 +39,10 @@ const RATE_LIMIT_AUTO_RESUME_MAX_REDELIVERIES: i64 = 5;
 /// The later of the reported reset plus grace and the minimum park floor.
 fn rate_limit_resume_at(resets_at: Timestamp, recorded_at_ms: i64, grace_secs: u32) -> Timestamp {
     let resets_plus_grace = resets_at
-        .checked_add(crate::time::Duration::seconds(i64::from(grace_secs)))
+        .checked_add(aoe_core::time::Duration::seconds(i64::from(grace_secs)))
         .unwrap_or(Timestamp::MAX);
     match Timestamp::from_millis(recorded_at_ms)
-        .map(|t| t + crate::time::Duration::seconds(RATE_LIMIT_MIN_PARK_SECS))
+        .map(|t| t + aoe_core::time::Duration::seconds(RATE_LIMIT_MIN_PARK_SECS))
     {
         Some(floor) if floor > resets_plus_grace => floor,
         _ => resets_plus_grace,
@@ -52,7 +52,7 @@ fn rate_limit_resume_at(resets_at: Timestamp, recorded_at_ms: i64, grace_secs: u
 /// When a park's window is expected to end: the reported reset plus grace, else the
 /// unknown-reset schedule for the redeliveries spent.
 fn scheduled_resume_at(
-    info: &crate::acp::state::RateLimitInfo,
+    info: &aoe_core::acp::state::RateLimitInfo,
     recorded_at_ms: i64,
     streak: i64,
 ) -> Timestamp {
@@ -66,13 +66,13 @@ fn scheduled_resume_at(
 
 fn rate_limit_unknown_reset_retry_at(recorded_at_ms: i64, redeliveries: i64) -> Timestamp {
     let shift = redeliveries.clamp(0, i64::from(RATE_LIMIT_UNKNOWN_RESET_MAX_SHIFT)) as u32;
-    let retry_after = crate::time::Duration::seconds(
+    let retry_after = aoe_core::time::Duration::seconds(
         RATE_LIMIT_UNKNOWN_RESET_RETRY_SECS.saturating_mul(1 << shift),
     );
     Timestamp::from_millis(recorded_at_ms).unwrap_or_else(Timestamp::now) + retry_after
 }
 
-fn row_minted_at_ms(entry: &crate::daemon::QueuedPromptEntry) -> Option<i64> {
+fn row_minted_at_ms(entry: &aoe_core::daemon::QueuedPromptEntry) -> Option<i64> {
     Timestamp::parse_rfc3339(&entry.created_at)
         .ok()
         .map(|queued_at| queued_at.as_millis())
@@ -129,7 +129,7 @@ pub(crate) enum ContinuationOutcome {
 /// between them and the install (#4092).
 ///
 /// Park liveness is not a supersession oracle here
-/// ([`crate::acp::event_store::EventStore::rate_limit_park`]): a fresh worker
+/// ([`aoe_core::acp::event_store::EventStore::rate_limit_park`]): a fresh worker
 /// publishes `AcpSessionAssigned`, which retires its own park.
 pub(crate) async fn install_rate_limit_continuation(
     state: &Arc<AppState>,
@@ -219,7 +219,7 @@ pub(crate) async fn install_rate_limit_continuation(
     }
     state
         .session_service
-        .set_pending_initial_turn(id, text, attachments, crate::daemon::PromptOrigin::Aoe)
+        .set_pending_initial_turn(id, text, attachments, aoe_core::daemon::PromptOrigin::Aoe)
         .await;
     ContinuationOutcome::Installed
 }
@@ -235,7 +235,7 @@ pub(crate) async fn reap_rate_limit_resumes(
     parked: &HashSet<String>,
 ) -> HashSet<String> {
     let mut released = HashSet::new();
-    let candidates: Vec<crate::session::Instance> = {
+    let candidates: Vec<aoe_core::session::Instance> = {
         let instances = state.instances.read().await;
         instances
             .iter()
@@ -310,12 +310,12 @@ pub(crate) async fn reap_rate_limit_resumes(
         let info = park
             .info
             .clone()
-            .unwrap_or_else(crate::acp::state::RateLimitInfo::undated);
+            .unwrap_or_else(aoe_core::acp::state::RateLimitInfo::undated);
         let info = match Timestamp::from_millis(park.recorded_at_ms) {
-            Some(recorded_at) => crate::acp::acp_client::refine_from_status(
+            Some(recorded_at) => aoe_core::acp::acp_client::refine_from_status(
                 info,
                 recorded_at,
-                crate::acp::acp_client::Observation::Recorded,
+                aoe_core::acp::acp_client::Observation::Recorded,
             ),
             None => info,
         };
@@ -353,7 +353,7 @@ pub(crate) async fn reap_rate_limit_resumes(
                 } else {
                     park.observed_at_ms
                 },
-                generic: generic.map(|at| crate::acp::event_store::WindowLimit {
+                generic: generic.map(|at| aoe_core::acp::event_store::WindowLimit {
                     kind: "rate_limit".into(),
                     until_ms: at.as_millis(),
                     estimated: false,
@@ -389,7 +389,7 @@ pub(crate) async fn reap_rate_limit_resumes(
         let evidence = match (own, generic, &reported) {
             (Some(own), _, _) => Some((info.clone(), own)),
             (None, Some(generic), _) => Some((
-                crate::acp::state::RateLimitInfo {
+                aoe_core::acp::state::RateLimitInfo {
                     kind: "rate_limit".into(),
                     ..info.clone()
                 },
@@ -439,7 +439,7 @@ pub(crate) async fn reap_rate_limit_resumes(
         // A resume that fired but got no worker retries on the minimum park window.
         if let Some(last_attempt) = park.last_resume_attempt_ms.and_then(Timestamp::from_millis) {
             resume_at = resume_at
-                .max(last_attempt + crate::time::Duration::seconds(RATE_LIMIT_MIN_PARK_SECS));
+                .max(last_attempt + aoe_core::time::Duration::seconds(RATE_LIMIT_MIN_PARK_SECS));
         }
         if now < resume_at {
             skip("park window has not elapsed");
@@ -517,7 +517,7 @@ mod tests {
         enable_auto_resume, queued_prompt, startup_errors, test_state, Tick,
     };
     use super::*;
-    use crate::acp::Event;
+    use aoe_core::acp::Event;
 
     /// A session parked on an elapsed limit with `redeliveries` resume cycles
     /// behind it; events are backdated an hour. Its pending-turn slot is empty.
@@ -525,16 +525,16 @@ mod tests {
         id: &str,
         redeliveries: usize,
     ) -> (
-        crate::session::test_support::AppDirGuard,
+        aoe_core::session::test_support::AppDirGuard,
         Arc<AppState>,
         tempfile::TempDir,
     ) {
         let (home, state, project) = test_state(id);
         enable_auto_resume(true);
         let store = &state.acp_event_store;
-        let long_ago = Timestamp::now() - crate::time::Duration::hours(1);
+        let long_ago = Timestamp::now() - aoe_core::time::Duration::hours(1);
         let rate_limit = || Event::RateLimit {
-            info: crate::acp::state::RateLimitInfo {
+            info: aoe_core::acp::state::RateLimitInfo {
                 status: "limited".into(),
                 resets_at: Some(long_ago),
                 kind: "usage".into(),
@@ -548,7 +548,7 @@ mod tests {
             synthesized: false,
             origin_plugin: None,
             origin_session: None,
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         };
         let stopped = || Event::Stopped {
             reason: "rate_limited".into(),
@@ -579,7 +579,7 @@ mod tests {
         id: &str,
         redeliveries: usize,
     ) -> (
-        crate::session::test_support::AppDirGuard,
+        aoe_core::session::test_support::AppDirGuard,
         Arc<AppState>,
         tempfile::TempDir,
     ) {
@@ -590,7 +590,7 @@ mod tests {
                 id,
                 "run the nightly task".into(),
                 Vec::new(),
-                crate::daemon::PromptOrigin::Unknown,
+                aoe_core::daemon::PromptOrigin::Unknown,
             )
             .await;
         (home, state, project)
@@ -753,14 +753,14 @@ mod tests {
         let id = "sess-4373-continue";
         let (_home, state, _project) = test_state(id);
         enable_auto_resume(true);
-        let long_ago = Timestamp::now() - crate::time::Duration::hours(1);
+        let long_ago = Timestamp::now() - aoe_core::time::Duration::hours(1);
         let events = [
             Event::AgentMessageChunk {
                 text: "x".into(),
                 message_id: None,
             },
             Event::RateLimit {
-                info: crate::acp::state::RateLimitInfo {
+                info: aoe_core::acp::state::RateLimitInfo {
                     status: "limited".into(),
                     resets_at: Some(long_ago),
                     kind: "usage".into(),
@@ -811,7 +811,7 @@ mod tests {
         let (_home, state, _project) = test_state(id);
         enable_auto_resume(true);
         let store = &state.acp_event_store;
-        let long_ago = Timestamp::now() - crate::time::Duration::hours(1);
+        let long_ago = Timestamp::now() - aoe_core::time::Duration::hours(1);
         let events = [
             Event::UserPromptSent {
                 merged_prompt_ids: Vec::new(),
@@ -821,10 +821,10 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
             Event::RateLimit {
-                info: crate::acp::state::RateLimitInfo {
+                info: aoe_core::acp::state::RateLimitInfo {
                     status: "limited".into(),
                     resets_at: Some(long_ago),
                     kind: "usage".into(),
@@ -894,7 +894,7 @@ mod tests {
     async fn only_a_prompt_queued_after_the_park_supersedes_the_continuation() {
         // The `parked` fixture backdates the limit an hour, so these straddle it.
         let after = Timestamp::now();
-        let before = Timestamp::now() - crate::time::Duration::hours(2);
+        let before = Timestamp::now() - aoe_core::time::Duration::hours(2);
         // (label, continuation installed, queued at, turn kept, breadcrumbs)
         let cases = [
             ("queued-after", false, after.to_rfc3339(), None, 0),
@@ -918,12 +918,12 @@ mod tests {
                         &id,
                         "run the nightly task".into(),
                         Vec::new(),
-                        crate::daemon::PromptOrigin::Unknown,
+                        aoe_core::daemon::PromptOrigin::Unknown,
                     )
                     .await;
             }
             state.instances.write().await[0].queued_prompts.push(
-                crate::daemon::QueuedPromptEntry {
+                aoe_core::daemon::QueuedPromptEntry {
                     id: "q-1".into(),
                     seq: 0,
                     text: "manual prompt B".into(),
@@ -932,7 +932,7 @@ mod tests {
                     origin_device: None,
                     origin_plugin: None,
                     origin_session: None,
-                    origin: crate::daemon::PromptOrigin::Unknown,
+                    origin: aoe_core::daemon::PromptOrigin::Unknown,
                 },
             );
             assert!(
@@ -1009,13 +1009,13 @@ mod tests {
         id: &str,
         redeliveries: usize,
     ) -> (
-        crate::session::test_support::AppDirGuard,
+        aoe_core::session::test_support::AppDirGuard,
         Arc<AppState>,
         tempfile::TempDir,
-        crate::tmux::status_rules::ProfileRegistryGuard,
+        aoe_core::tmux::status_rules::ProfileRegistryGuard,
     ) {
         let (home, state, project) = parked(id, redeliveries).await;
-        let app = crate::session::get_app_dir().unwrap();
+        let app = aoe_core::session::get_app_dir().unwrap();
         std::fs::write(
             app.join("config.toml"),
             "[acp]\nrate_limit_auto_resume = true\nrate_limit_failover = true\n\
@@ -1024,9 +1024,9 @@ mod tests {
              [session.agent_config_dir]\nclaude-a = \"~/.claude-a\"\nclaude-b = \"~/.claude-b\"\n",
         )
         .unwrap();
-        let profile = crate::session::config::effective_profile("default");
-        let registry = crate::tmux::status_rules::ProfileRegistryGuard::take(&profile);
-        crate::session::config::profile_config::resolve_config_or_warn(&profile);
+        let profile = aoe_core::session::config::effective_profile("default");
+        let registry = aoe_core::tmux::status_rules::ProfileRegistryGuard::take(&profile);
+        aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
         {
             let mut rows = state.instances.write().await;
             rows[0].tool = "claude-a".into();
@@ -1067,12 +1067,12 @@ mod tests {
         state.instances.write().await[0].tool = "claude-b".into();
         let target_snapshot = state.instances.read().await[0].clone();
         let key_b = account_key_of("claude-b");
-        let weekly = crate::acp::state::RateLimitInfo {
+        let weekly = aoe_core::acp::state::RateLimitInfo {
             status: "limited".into(),
-            resets_at: Some(Timestamp::now() + crate::time::Duration::days(7)),
+            resets_at: Some(Timestamp::now() + aoe_core::time::Duration::days(7)),
             kind: "seven_day".into(),
         };
-        let until = Timestamp::now() + crate::time::Duration::days(7);
+        let until = Timestamp::now() + aoe_core::time::Duration::days(7);
 
         // The reaper pass runs while the claim is held and the row still names the target.
         let running = failover::hold_in_flight(id, "claude-b");
@@ -1117,9 +1117,9 @@ mod tests {
         let (_home, state, _project, _registry) = failover_session(id, 0).await;
         let store = &state.acp_event_store;
         let key_a = account_key_of("claude-a");
-        let week = Timestamp::now() + crate::time::Duration::days(7);
+        let week = Timestamp::now() + aoe_core::time::Duration::days(7);
         let limit = Event::RateLimit {
-            info: crate::acp::state::RateLimitInfo {
+            info: aoe_core::acp::state::RateLimitInfo {
                 status: "limited".into(),
                 resets_at: Some(week),
                 kind: "seven_day".into(),
@@ -1178,14 +1178,14 @@ mod tests {
             now_ms - 60_000,
             false,
         );
-        let in_force = |store: &crate::acp::event_store::EventStore, kind: &str| {
+        let in_force = |store: &aoe_core::acp::event_store::EventStore, kind: &str| {
             store
                 .account_state(&key)
                 .unwrap()
                 .window(kind)
                 .is_some_and(|window| window.until_ms > Timestamp::now().as_millis())
         };
-        let limited = |store: &crate::acp::event_store::EventStore| in_force(store, "seven_day");
+        let limited = |store: &aoe_core::acp::event_store::EventStore| in_force(store, "seven_day");
         let turn = |model: bool| {
             let mut events = vec![Event::UserPromptSent {
                 merged_prompt_ids: Vec::new(),
@@ -1195,7 +1195,7 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             }];
             if model {
                 events.push(Event::AgentThoughtChunk {
@@ -1357,14 +1357,14 @@ mod tests {
     async fn an_undated_weekly_park_waits_for_the_reset_its_status_names() {
         let id = "sess-failover-weekly-text";
         let (_home, state, _project, _registry) = failover_session(id, 0).await;
-        let two_hours_ago = (Timestamp::now() - crate::time::Duration::hours(2)).as_millis();
-        let (reset, day) = utc_midnight(Timestamp::now() + crate::time::Duration::days(2));
+        let two_hours_ago = (Timestamp::now() - aoe_core::time::Duration::hours(2)).as_millis();
+        let (reset, day) = utc_midnight(Timestamp::now() + aoe_core::time::Duration::days(2));
         let status =
             format!("Internal error: You've hit your weekly limit · resets {day}, 12am (UTC)");
         let next = state.acp_event_store.highest_seq(id);
         for (offset, event) in [
             Event::RateLimit {
-                info: crate::acp::state::RateLimitInfo {
+                info: aoe_core::acp::state::RateLimitInfo {
                     status,
                     resets_at: None,
                     kind: "rate_limit".into(),
@@ -1411,7 +1411,9 @@ mod tests {
             (window.until_ms, window.estimated),
             (
                 (reset
-                    + crate::time::Duration::seconds(i64::from(RATE_LIMIT_AUTO_RESUME_GRACE_SECS)))
+                    + aoe_core::time::Duration::seconds(i64::from(
+                        RATE_LIMIT_AUTO_RESUME_GRACE_SECS
+                    )))
                 .as_millis(),
                 false
             )
@@ -1433,14 +1435,14 @@ mod tests {
             ("sess-obs-park-corrects-up", 10, 1, -3, false),
         ] {
             let (_home, state, _project, _registry) = failover_session(id, 0).await;
-            let recorded = Timestamp::now() - crate::time::Duration::hours(2);
+            let recorded = Timestamp::now() - aoe_core::time::Duration::hours(2);
             let next = state.acp_event_store.highest_seq(id);
             for (offset, event) in [
                 Event::RateLimit {
-                    info: crate::acp::state::RateLimitInfo {
+                    info: aoe_core::acp::state::RateLimitInfo {
                         status: "You've hit your weekly limit".into(),
                         resets_at: Some(
-                            Timestamp::now() + crate::time::Duration::hours(park_reset),
+                            Timestamp::now() + aoe_core::time::Duration::hours(park_reset),
                         ),
                         kind: "seven_day".into(),
                     },
@@ -1491,7 +1493,7 @@ mod tests {
         state: &AppState,
         id: &str,
         at_ms: i64,
-        info: crate::acp::state::RateLimitInfo,
+        info: aoe_core::acp::state::RateLimitInfo,
         inherited: Option<(i64, &str)>,
     ) {
         let store = &state.acp_event_store;
@@ -1504,7 +1506,7 @@ mod tests {
             synthesized: false,
             origin_plugin: None,
             origin_session: None,
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         };
         store.record_at(id, next + 1, &prompt, at_ms).unwrap();
         let limit = Event::RateLimit { info };
@@ -1545,7 +1547,7 @@ mod tests {
             &state,
             id,
             now_ms - 3 * HOUR_MS,
-            crate::acp::state::RateLimitInfo {
+            aoe_core::acp::state::RateLimitInfo {
                 status: "You've hit your weekly limit".into(),
                 resets_at: Some(reset),
                 kind: "seven_day".into(),

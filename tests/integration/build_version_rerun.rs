@@ -1,7 +1,7 @@
 //! Release build-version watches must ignore index churn; debug builds must not
 //! watch git at all.
 
-#[path = "../../build_git_watch.rs"]
+#[path = "../../aoe-core/build_git_watch.rs"]
 mod build_git_watch;
 
 use std::path::{Path, PathBuf};

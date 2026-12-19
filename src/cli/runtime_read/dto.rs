@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
-use crate::time::Timestamp;
+use aoe_core::time::Timestamp;
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::server::runtime_ws::PROTOCOL_VERSION;
-use crate::session::projection::SessionProjection;
-use crate::session::Instance;
+use aoe_core::session::projection::SessionProjection;
+use aoe_core::session::Instance;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -279,7 +279,7 @@ impl SessionRead {
 }
 
 pub(crate) fn wire_timestamp(value: Timestamp) -> String {
-    value.to_rfc3339_opts(crate::time::SecondsFormat::AutoSi, true)
+    value.to_rfc3339_opts(aoe_core::time::SecondsFormat::AutoSi, true)
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -296,9 +296,9 @@ pub(crate) enum WireStatus {
     Creating,
 }
 
-impl From<crate::session::Status> for WireStatus {
-    fn from(status: crate::session::Status) -> Self {
-        use crate::session::Status;
+impl From<aoe_core::session::Status> for WireStatus {
+    fn from(status: aoe_core::session::Status) -> Self {
+        use aoe_core::session::Status;
         match status {
             Status::Running => Self::Running,
             Status::Waiting => Self::Waiting,
@@ -323,8 +323,8 @@ impl WireStatus {
     }
 
     /// Domain status used by the shared CLI predicates and tallies.
-    pub(crate) fn session_status(self) -> crate::session::Status {
-        use crate::session::Status;
+    pub(crate) fn session_status(self) -> aoe_core::session::Status {
+        use aoe_core::session::Status;
         match self {
             Self::Running => Status::Running,
             Self::Waiting => Status::Waiting,
@@ -347,9 +347,9 @@ pub(crate) enum WireState {
     Trashed,
 }
 
-impl From<crate::session::SessionBucket> for WireState {
-    fn from(bucket: crate::session::SessionBucket) -> Self {
-        use crate::session::SessionBucket;
+impl From<aoe_core::session::SessionBucket> for WireState {
+    fn from(bucket: aoe_core::session::SessionBucket) -> Self {
+        use aoe_core::session::SessionBucket;
         match bucket {
             SessionBucket::Active => Self::Live,
             SessionBucket::Archived => Self::Archived,
@@ -772,7 +772,7 @@ fn validate_profiles(profiles: &[ProfileRead]) -> Result<(), &'static str> {
             return Err("schema_invalid");
         }
         if profile.name.is_empty()
-            || (!profile.listed && !crate::session::valid_profile_name(&profile.name))
+            || (!profile.listed && !aoe_core::session::valid_profile_name(&profile.name))
         {
             return Err("schema_invalid");
         }
@@ -796,7 +796,7 @@ fn validate_profile_hellos(profiles: &[ProfileHello]) -> Result<(), &'static str
             return Err("schema_invalid");
         }
         if profile.name.is_empty()
-            || (!profile.listed && !crate::session::valid_profile_name(&profile.name))
+            || (!profile.listed && !aoe_core::session::valid_profile_name(&profile.name))
         {
             return Err("schema_invalid");
         }
@@ -811,7 +811,7 @@ fn validate_aliases<'a>(
     names: &mut HashSet<&'a str>,
 ) -> Result<(), &'static str> {
     for alias in aliases {
-        if !crate::session::valid_profile_name(alias) || !names.insert(alias.as_str()) {
+        if !aoe_core::session::valid_profile_name(alias) || !names.insert(alias.as_str()) {
             return Err("schema_invalid");
         }
     }
@@ -1088,7 +1088,7 @@ fn valid_timestamp(value: &str) -> bool {
     if !matches!(fraction.len(), 0 | 3 | 6 | 9) || !fraction.iter().all(u8::is_ascii_digit) {
         return false;
     }
-    value.ends_with('Z') && crate::time::Timestamp::parse_rfc3339(value).is_ok()
+    value.ends_with('Z') && aoe_core::time::Timestamp::parse_rfc3339(value).is_ok()
 }
 
 /// Canonical absolute POSIX spelling; native components may contain controls, but not NUL.
@@ -1385,7 +1385,7 @@ mod tests {
 
     #[test]
     fn rows_carry_the_shown_status_instead_of_the_stored_one() {
-        use crate::session::Status;
+        use aoe_core::session::Status;
         let mut inst = Instance::new("s", "/tmp");
         inst.source_profile = "live-without-detection-test".into();
         inst.tool = "my-shell".into();

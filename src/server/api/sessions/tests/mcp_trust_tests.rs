@@ -7,8 +7,8 @@ use crate::server::test_support as support;
 use crate::server::AppState;
 
 fn project_mcp_names(project: &std::path::Path) -> Vec<String> {
-    let toggles = crate::session::mcp::mcp_toggle::OwnedToggleLayers::default();
-    crate::session::mcp::mcp_model::resolve_effective(
+    let toggles = aoe_core::session::mcp::mcp_toggle::OwnedToggleLayers::default();
+    aoe_core::session::mcp::mcp_model::resolve_effective(
         "claude",
         Some("test"),
         project,
@@ -19,19 +19,21 @@ fn project_mcp_names(project: &std::path::Path) -> Vec<String> {
     )
     .into_iter()
     .filter(|server| {
-        server.provenance == crate::session::mcp::mcp_model::McpProvenance::ProjectLocal
+        server.provenance == aoe_core::session::mcp::mcp_model::McpProvenance::ProjectLocal
     })
     .map(|server| server.def.name)
     .collect()
 }
 
 async fn hook_creation_state() -> Arc<AppState> {
-    crate::session::config::update_app_state(|state| {
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge the agent hook paths");
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
     support::seed_instances_on_disk_for_test("test", Vec::new());
     let (launcher, _launches) = support::counting_failing_launcher();
     let state = support::build_test_app_state_with_launcher(Vec::new(), launcher);
@@ -42,8 +44,8 @@ async fn hook_creation_state() -> Arc<AppState> {
 #[tokio::test]
 #[serial_test::serial]
 async fn generated_project_mcp_is_trusted_after_approved_create_hooks() {
-    let _home = crate::session::test_support::isolate_app_dir();
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
     let state = hook_creation_state().await;
     let hook = r#"name=generated; if test -f .mcp.json; then name=regenerated; fi; printf '{"mcpServers":{"%s":{"command":"docs"}}}' "$name" > .mcp.json"#;
     let project = project_with_on_create_hooks(&[hook]);
@@ -68,8 +70,8 @@ async fn generated_project_mcp_is_trusted_after_approved_create_hooks() {
 #[tokio::test]
 #[serial_test::serial]
 async fn skipped_on_create_does_not_trust_project_mcp_written_at_launch() {
-    let _home = crate::session::test_support::isolate_app_dir();
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
     let state = hook_creation_state().await;
     for (title, skip) in [("skip-create", true), ("run-create", false)] {
         let project = project_with_on_create_hooks(&["touch ran-create"]);
@@ -111,8 +113,8 @@ async fn wait_for_creation(state: &AppState) {
 #[tokio::test]
 #[serial_test::serial]
 async fn failing_create_hook_does_not_trust_the_project_mcp_it_generated() {
-    let _home = crate::session::test_support::isolate_app_dir();
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
     let state = hook_creation_state().await;
     let write = r#"printf '%s' '{"mcpServers":{"failed":{"command":"failed"}}}' > .mcp.json"#;
     let project = project_with_on_create_hooks(&[write, "exit 1"]);
@@ -130,12 +132,13 @@ async fn failing_create_hook_does_not_trust_the_project_mcp_it_generated() {
     assert_eq!(status, axum::http::StatusCode::BAD_REQUEST, "{failed}");
     assert_eq!(failed["error"], "hook_failed", "{failed}");
 
-    let source = crate::session::config::repo_config::repo_config_source_path(project.path());
-    let servers = crate::session::mcp::project_mcp::load_project_mcp_servers(&source).unwrap();
+    let source = aoe_core::session::config::repo_config::repo_config_source_path(project.path());
+    let servers = aoe_core::session::mcp::project_mcp::load_project_mcp_servers(&source).unwrap();
     assert_eq!(servers.len(), 1, "the hook wrote .mcp.json before failing");
-    let hash = crate::session::mcp::project_mcp::fingerprint(&servers);
+    let hash = aoe_core::session::mcp::project_mcp::fingerprint(&servers);
     assert!(
-        !crate::session::config::repo_config::is_repo_trusted(&source, None, Some(&hash)).unwrap(),
+        !aoe_core::session::config::repo_config::is_repo_trusted(&source, None, Some(&hash))
+            .unwrap(),
         "a failed on_create hook must not record the generated MCP fingerprint"
     );
     assert!(project_mcp_names(&source).is_empty());

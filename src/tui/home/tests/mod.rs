@@ -2,13 +2,13 @@
 
 use super::watchers::ConfigWatchKey;
 use super::{HomeView, PreviewSelection, ViewMode};
-use crate::session::test_support::{isolate_app_dir_at, AppDirGuard};
-use crate::session::{
-    Group, GroupTree, Instance, Item, LifecycleOperation, LifecycleReservation, Status, Storage,
-};
-use crate::tmux::AvailableTools;
 use crate::tui::app::Action;
 use crate::tui::dialogs::{InfoDialog, NewSessionData};
+use aoe_core::session::test_support::{isolate_app_dir_at, AppDirGuard};
+use aoe_core::session::{
+    Group, GroupTree, Instance, Item, LifecycleOperation, LifecycleReservation, Status, Storage,
+};
+use aoe_core::tmux::AvailableTools;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serial_test::serial;
 use tempfile::TempDir;
@@ -23,8 +23,10 @@ use std::sync::Arc;
 use tower::ServiceExt;
 
 pub(super) async fn native_state(profiles: &[&str]) -> Arc<AppState> {
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
     let mut rows = Vec::new();
     for profile in profiles {
         let mut loaded = Storage::new_unwatched(profile).unwrap().load().unwrap();
@@ -67,7 +69,7 @@ pub(super) async fn request_at_epoch_with_headers(
                 .uri(path)
                 .header("host", "localhost")
                 .header("content-type", "application/json")
-                .header(crate::daemon::RUNTIME_EPOCH_HEADER, epoch)
+                .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, epoch)
                 .extension(axum::extract::ConnectInfo(
                     crate::server::peer::ConnectionPeer::UnixOwner {
                         uid: nix::unistd::geteuid().as_raw(),
@@ -98,10 +100,10 @@ pub(super) async fn request(
     body: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
     let (status, headers, mut body) = request_with_headers(state, method, path, body).await;
-    if let Some(epoch) = headers.get(crate::daemon::RUNTIME_EPOCH_HEADER) {
-        let cursor = crate::daemon::RuntimeCursor {
+    if let Some(epoch) = headers.get(aoe_core::daemon::RUNTIME_EPOCH_HEADER) {
+        let cursor = aoe_core::daemon::RuntimeCursor {
             epoch: epoch.to_str().unwrap().into(),
-            revision: headers[crate::daemon::RUNTIME_REVISION_HEADER]
+            revision: headers[aoe_core::daemon::RUNTIME_REVISION_HEADER]
                 .to_str()
                 .unwrap()
                 .parse()
@@ -112,7 +114,7 @@ pub(super) async fn request(
     (status, body)
 }
 
-pub(super) async fn published_snapshot(state: &Arc<AppState>) -> crate::daemon::RuntimeSnapshot {
+pub(super) async fn published_snapshot(state: &Arc<AppState>) -> aoe_core::daemon::RuntimeSnapshot {
     state.runtime.publish(state).await.unwrap().value.clone()
 }
 
@@ -128,8 +130,8 @@ pub(super) async fn apply_published(view: &mut HomeView, state: &Arc<AppState>) 
 
 /// Pins Enter to tmux attach, for tests of that path now that live mode is the default.
 pub(super) fn pin_tmux_attach() {
-    crate::session::config::update_config(|config| {
-        config.session.default_attach_mode = crate::session::AttachMode::Tmux;
+    aoe_core::session::config::update_config(|config| {
+        config.session.default_attach_mode = aoe_core::session::AttachMode::Tmux;
     })
     .unwrap();
 }
@@ -142,7 +144,7 @@ pub(super) fn payload_bytes(profile: &str) -> (Option<Vec<u8>>, Option<Vec<u8>>)
             Err(error) => panic!("fixture payload read: {error}"),
         }
     }
-    let path = crate::session::get_app_dir()
+    let path = aoe_core::session::get_app_dir()
         .unwrap()
         .join("profiles")
         .join(profile);
@@ -159,9 +161,9 @@ fn observed_fork_parent(agent: &str) -> Instance {
     let sid = "parent-1111-2222-3333-444444444444";
     instance.set_agent_conversation(
         Some(sid.into()),
-        Some(crate::session::ConversationBinding {
+        Some(aoe_core::session::ConversationBinding {
             session_id: sid.into(),
-            execution: Some(crate::session::ExecutionBinding {
+            execution: Some(aoe_core::session::ExecutionBinding {
                 agent: agent.into(),
                 stores: vec!["/native-store".into()],
                 configuration: Vec::new(),
@@ -170,7 +172,7 @@ fn observed_fork_parent(agent: &str) -> Instance {
                 filesystem: "host".into(),
                 exported_default_store: None,
             }),
-            provenance: crate::session::ConversationProvenance::Observed,
+            provenance: aoe_core::session::ConversationProvenance::Observed,
             transcript_path: None,
         }),
         None,
@@ -189,10 +191,10 @@ fn with_authenticated_local_project_registry(
     let mut snapshot = (*view.session_feed.applied_snapshot().unwrap()).clone();
     snapshot.cursor.revision = view.session_feed.next_revision_for_test();
     snapshot.contents.profiles = fixture_profiles();
-    snapshot.contents.global_projects = crate::session::projects::load_global()
+    snapshot.contents.global_projects = aoe_core::session::projects::load_global()
         .unwrap()
         .into_iter()
-        .map(crate::daemon::ProjectResponse::from)
+        .map(aoe_core::daemon::ProjectResponse::from)
         .collect();
     let cursor = snapshot.cursor.clone();
     view.session_feed
@@ -250,12 +252,12 @@ fn setup_test_home(temp: &TempDir) -> AppDirGuard {
     isolate_app_dir_at(temp.path())
 }
 
-pub(super) fn fixture_profiles() -> Vec<crate::daemon::ProfileSnapshot> {
-    crate::session::list_profiles()
+pub(super) fn fixture_profiles() -> Vec<aoe_core::daemon::ProfileSnapshot> {
+    aoe_core::session::list_profiles()
         .unwrap()
         .into_iter()
         .map(|name| {
-            let path = crate::session::get_app_dir()
+            let path = aoe_core::session::get_app_dir()
                 .unwrap()
                 .join("profiles")
                 .join(&name)
@@ -265,14 +267,14 @@ pub(super) fn fixture_profiles() -> Vec<crate::daemon::ProfileSnapshot> {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
                 Err(error) => panic!("fixture group metadata: {error}"),
             };
-            crate::daemon::ProfileSnapshot {
-                description: crate::session::load_profile_config(&name)
+            aoe_core::daemon::ProfileSnapshot {
+                description: aoe_core::session::load_profile_config(&name)
                     .unwrap()
                     .description,
-                projects: crate::session::projects::load_profile(&name)
+                projects: aoe_core::session::projects::load_profile(&name)
                     .unwrap()
                     .into_iter()
-                    .map(crate::daemon::ProjectResponse::from)
+                    .map(aoe_core::daemon::ProjectResponse::from)
                     .collect(),
                 name,
                 groups,
@@ -282,36 +284,36 @@ pub(super) fn fixture_profiles() -> Vec<crate::daemon::ProfileSnapshot> {
 }
 
 pub(in crate::tui) fn fixture_snapshot(
-    sessions: Vec<crate::daemon::SessionResponse>,
+    sessions: Vec<aoe_core::daemon::SessionResponse>,
     default_profile: &str,
     epoch: &str,
     revision: u64,
-) -> crate::daemon::RuntimeSnapshot {
-    crate::daemon::RuntimeSnapshot {
-        cursor: crate::daemon::RuntimeCursor {
+) -> aoe_core::daemon::RuntimeSnapshot {
+    aoe_core::daemon::RuntimeSnapshot {
+        cursor: aoe_core::daemon::RuntimeCursor {
             epoch: epoch.into(),
             revision,
         },
-        contents: crate::daemon::RuntimeContents {
-            health: crate::daemon::RuntimeHealth::Healthy,
-            capabilities: crate::daemon::RuntimeCapabilities {
+        contents: aoe_core::daemon::RuntimeContents {
+            health: aoe_core::daemon::RuntimeHealth::Healthy,
+            capabilities: aoe_core::daemon::RuntimeCapabilities {
                 mutations: true,
                 native_interaction: true,
             },
             default_profile: default_profile.into(),
             sessions,
             profiles: fixture_profiles(),
-            workspace_ordering: crate::session::load_workspace_ordering().unwrap().order,
-            placed_workspaces: crate::session::load_workspace_ordering().unwrap().order,
-            repository_order: crate::session::load_workspace_ordering()
+            workspace_ordering: aoe_core::session::load_workspace_ordering().unwrap().order,
+            placed_workspaces: aoe_core::session::load_workspace_ordering().unwrap().order,
+            repository_order: aoe_core::session::load_workspace_ordering()
                 .unwrap()
                 .repositories,
-            global_projects: crate::session::projects::load_global()
+            global_projects: aoe_core::session::projects::load_global()
                 .unwrap()
                 .into_iter()
-                .map(crate::daemon::ProjectResponse::from)
+                .map(aoe_core::daemon::ProjectResponse::from)
                 .collect(),
-            sidebar_view: crate::session::Config::load()
+            sidebar_view: aoe_core::session::Config::load()
                 .map(|config| config.app_state.sidebar_view())
                 .unwrap_or_default(),
         },
@@ -338,7 +340,7 @@ fn test_view(profile: Option<&str>) -> HomeView {
     HomeView::new_for_test(
         profile.map(str::to_string),
         AvailableTools::with_tools(&["claude"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap()
 }
@@ -363,7 +365,7 @@ fn seeded_env(
     instances: &[Instance],
     manual: bool,
 ) -> TestEnv {
-    use crate::session::config::GroupByMode;
+    use aoe_core::session::config::GroupByMode;
     seed_profile("test", instances);
     let mut view = test_view(Some("test"));
     if manual {
@@ -386,7 +388,7 @@ fn instance_in(title: &str, path: &str, group: &str) -> Instance {
 }
 
 fn create_test_env_empty() -> TestEnv {
-    use crate::session::config::GroupByMode;
+    use aoe_core::session::config::GroupByMode;
     let temp = TempDir::new_in("/tmp").unwrap();
     let _guard = setup_test_home(&temp);
     let _storage = Storage::new_unwatched("test").unwrap(); // ensure profile dir exists
@@ -394,7 +396,7 @@ fn create_test_env_empty() -> TestEnv {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     view.group_by = GroupByMode::Group;
@@ -414,7 +416,7 @@ async fn config_watch_keys_distinguish_global_from_profile_named_global() {
     let _guard = setup_test_home(&temp);
     let profile_name = "<global>";
     // Outside the create grammar, so lay the legacy directory down directly.
-    let profile_dir = crate::session::get_app_dir()
+    let profile_dir = aoe_core::session::get_app_dir()
         .unwrap()
         .join("profiles")
         .join(profile_name);
@@ -424,7 +426,7 @@ async fn config_watch_keys_distinguish_global_from_profile_named_global() {
     let view = HomeView::new_for_test(
         Some(profile_name.to_string()),
         tools,
-        crate::file_watch::FileWatchService::new().unwrap(),
+        aoe_core::file_watch::FileWatchService::new().unwrap(),
     )
     .unwrap();
 
@@ -469,7 +471,7 @@ fn shelf_row_for_idx(view: &HomeView, idx: usize) -> u16 {
 }
 
 fn create_test_env_with_sessions(count: usize) -> TestEnv {
-    use crate::session::config::GroupByMode;
+    use aoe_core::session::config::GroupByMode;
     let temp = TempDir::new_in("/tmp").unwrap();
     let _guard = setup_test_home(&temp);
     let storage = Storage::new_unwatched("test").unwrap();
@@ -492,7 +494,7 @@ fn create_test_env_with_sessions(count: usize) -> TestEnv {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     view.group_by = GroupByMode::Group;
@@ -512,7 +514,7 @@ fn create_test_env_with_sessions(count: usize) -> TestEnv {
 /// (`trash_then_restore_round_trip`). Must run after `setup_test_home` so it
 /// writes into the test HOME. See #2489.
 fn disable_delete_to_trash() {
-    crate::session::config::update_config(|config| {
+    aoe_core::session::config::update_config(|config| {
         config.session.delete_to_trash = false;
     })
     .unwrap();
@@ -522,14 +524,14 @@ fn disable_delete_to_trash() {
 /// of opening the confirmation dialog. Must run after `setup_test_home` so it
 /// writes into the test HOME. See #2583, #3364.
 fn disable_confirm_delete() {
-    crate::session::config::update_config(|config| {
+    aoe_core::session::config::update_config(|config| {
         config.session.confirm_delete = false;
     })
     .unwrap();
 }
 
 fn create_test_env_with_groups() -> TestEnv {
-    use crate::session::config::GroupByMode;
+    use aoe_core::session::config::GroupByMode;
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
     let storage = Storage::new_unwatched("test").unwrap();
@@ -558,7 +560,7 @@ fn create_test_env_with_groups() -> TestEnv {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     view.group_by = GroupByMode::Group;
@@ -572,7 +574,7 @@ fn create_test_env_with_groups() -> TestEnv {
 }
 
 fn create_test_env_with_mixed_sessions() -> TestEnv {
-    use crate::session::GroupTree;
+    use aoe_core::session::GroupTree;
 
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
@@ -607,10 +609,10 @@ fn create_test_env_with_mixed_sessions() -> TestEnv {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
-    view.group_by = crate::session::config::GroupByMode::Group;
+    view.group_by = aoe_core::session::config::GroupByMode::Group;
     view.flat_items = view.build_flat_items();
     view.update_selected();
     TestEnv {
@@ -623,7 +625,7 @@ fn create_test_env_with_mixed_sessions() -> TestEnv {
 // Group deletion tests
 
 fn create_test_env_with_group_sessions() -> TestEnv {
-    use crate::session::{GroupTree, SandboxInfo};
+    use aoe_core::session::{GroupTree, SandboxInfo};
 
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
@@ -675,10 +677,10 @@ fn create_test_env_with_group_sessions() -> TestEnv {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
-    view.group_by = crate::session::config::GroupByMode::Group;
+    view.group_by = aoe_core::session::config::GroupByMode::Group;
     view.flat_items = view.build_flat_items();
     view.update_selected();
     TestEnv {
@@ -736,10 +738,10 @@ fn setup_creation_test_env() -> CreationTestEnv {
     let mut view = HomeView::new_for_test(
         Some("default".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
-    view.group_by = crate::session::config::GroupByMode::Group;
+    view.group_by = aoe_core::session::config::GroupByMode::Group;
     view.flat_items = view.build_flat_items();
     view.update_selected();
 
@@ -813,7 +815,7 @@ fn render_home_to_string(view: &mut HomeView, width: u16, height: u16) -> String
 /// Build a HomeView seeded with two distinct projects, each containing
 /// sessions with different statuses. Helper for the Project grouping tests.
 fn create_test_env_two_projects_mixed_attention() -> TestEnv {
-    use crate::session::Status;
+    use aoe_core::session::Status;
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
     let storage = Storage::new_unwatched("test").unwrap();
@@ -841,7 +843,7 @@ fn create_test_env_two_projects_mixed_attention() -> TestEnv {
     let view = HomeView::new_for_test(
         Some("test".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     TestEnv {
@@ -856,7 +858,7 @@ fn create_test_env_two_projects_mixed_attention() -> TestEnv {
 /// publish. Interactions that submit nothing (no selection, or a trashed row
 /// that restores instead) are left to their own path.
 fn with_canonical_archive(env: &mut TestEnv, action: impl FnOnce(&mut TestEnv)) {
-    use crate::daemon::{RuntimeCursor, SessionMutation};
+    use aoe_core::daemon::{RuntimeCursor, SessionMutation};
     let mut respond = env.view.session_feed.command_driver_for_test();
     action(env);
     let revision = env.view.session_feed.next_revision_for_test();
@@ -870,7 +872,7 @@ fn with_canonical_archive(env: &mut TestEnv, action: impl FnOnce(&mut TestEnv)) 
 }
 
 fn with_canonical_group_archive(env: &mut TestEnv, action: impl FnOnce(&mut TestEnv)) {
-    use crate::daemon::{RuntimeCursor, SessionMutation};
+    use aoe_core::daemon::{RuntimeCursor, SessionMutation};
     let expected: std::collections::HashSet<_> = env
         .view
         .active_sessions_in_selected_group()
@@ -904,7 +906,7 @@ fn with_canonical_group_archive(env: &mut TestEnv, action: impl FnOnce(&mut Test
 /// Publish the view's rows with the daemon's archive stamps for this commit.
 fn publish_canonical_rows(env: &mut TestEnv, stamps: &[(String, bool)], revision: u64) {
     use crate::tui::session_feed::SessionFeedResult;
-    let now = crate::time::Timestamp::now().to_rfc3339();
+    let now = aoe_core::time::Timestamp::now().to_rfc3339();
     let sessions = env
         .view
         .instances()

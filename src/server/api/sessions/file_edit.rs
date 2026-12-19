@@ -14,12 +14,12 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::diff::{SessionFileResponse, SessionFileScope, MAX_CONTENTS_BYTES};
-use crate::containers::container_interface::InspectedContainer;
 use crate::server::api::file_provenance::{self, Confined};
 use crate::server::api::{api_error, cityhall_block, find_instance, read_only_block};
 use crate::server::AppState;
-use crate::session::anchored_fs::{FileExchange, FileExchangeResult, FileExchangeUncertain};
-use crate::session::{AnchoredDir, Instance};
+use aoe_core::containers::container_interface::InspectedContainer;
+use aoe_core::session::anchored_fs::{FileExchange, FileExchangeResult, FileExchangeUncertain};
+use aoe_core::session::{AnchoredDir, Instance};
 
 // Serialize dashboard file writes even when two Sessions share a Working directory.
 pub(super) static SAVES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
@@ -99,7 +99,7 @@ fn inspect_fresh(id: &str) -> Option<InspectedContainer> {
     if let Some(inspected) = INSPECT_HOOK.with_borrow(|hook| hook.as_ref().map(|hook| hook(id))) {
         return inspected;
     }
-    crate::containers::DockerContainer::from_session_id(id)
+    aoe_core::containers::DockerContainer::from_session_id(id)
         .inspect()
         .ok()
         .flatten()
@@ -168,7 +168,7 @@ fn sandbox_mount_reason(
         return Some("This file is mounted separately in the Sandbox");
     }
     let container_path = FsPath::new(&bind.container_path).join(relative);
-    let mapped = crate::containers::container_interface::host_path_for_mounts(
+    let mapped = aoe_core::containers::container_interface::host_path_for_mounts(
         &container.bind_mounts,
         container
             .ordinary_mounts
@@ -259,7 +259,7 @@ fn publication_error(error: anyhow::Error) -> SaveError {
     tracing::warn!(target: "http.api.sessions", %error, "file save failed");
     if error.downcast_ref::<FileExchangeUncertain>().is_none() {
         if let Some(error) = error.downcast_ref::<std::io::Error>() {
-            if crate::process::exchange_unsupported(error) {
+            if aoe_core::process::exchange_unsupported(error) {
                 return (StatusCode::FORBIDDEN, EXCHANGE_UNSUPPORTED).into();
             }
             if matches!(
@@ -653,7 +653,7 @@ pub async fn save_session_file(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::anchored_fs::ResetExchangeHooks;
+    use aoe_core::session::anchored_fs::ResetExchangeHooks;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
 
@@ -878,7 +878,7 @@ mod tests {
 
     #[test]
     fn exchange_preserves_writers_across_validation_verification_and_undo() {
-        use crate::session::anchored_fs::{FileExchangePhase as Phase, FILE_EXCHANGE_HOOK};
+        use aoe_core::session::anchored_fs::{FileExchangePhase as Phase, FILE_EXCHANGE_HOOK};
         use std::os::unix::fs::FileExt;
         for (case, expected, recovery) in [
             ("in-place before exchange", "external", None),
@@ -988,7 +988,7 @@ mod tests {
 
     #[test]
     fn exchange_restores_special_entries_without_following_or_unlinking_them() {
-        use crate::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
+        use aoe_core::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
         for kind in ["symlink", "directory", "fifo"] {
             let _hooks = ResetExchangeHooks;
             let (_dir, roots, instance) = fixture();
@@ -1034,7 +1034,7 @@ mod tests {
 
     #[test]
     fn failed_undo_preserves_the_displaced_version_and_reports_its_path() {
-        use crate::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
+        use aoe_core::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
         let _hooks = ResetExchangeHooks;
         let (_dir, roots, instance) = fixture();
         fs::write(roots[0].join("a.txt"), "original").unwrap();
@@ -1044,7 +1044,7 @@ mod tests {
                 fs::write(target, "external").unwrap();
             }
             if phase == FileExchangePhase::BeforeUndo {
-                crate::process::EXCHANGE_ERROR.set(Some(libc::EIO));
+                aoe_core::process::EXCHANGE_ERROR.set(Some(libc::EIO));
             }
         })));
         let error = save_file(&roots, &instance, request("a.txt", &opened, "browser")).unwrap_err();
@@ -1067,7 +1067,7 @@ mod tests {
 
     #[test]
     fn exhausted_recovery_names_never_remove_the_unverified_displaced_file() {
-        use crate::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
+        use aoe_core::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
         let _hooks = ResetExchangeHooks;
         let (_dir, roots, instance) = fixture();
         fs::write(roots[0].join("a.txt"), "original").unwrap();
@@ -1122,7 +1122,7 @@ mod tests {
             let (_dir, roots, instance) = fixture();
             fs::write(roots[0].join("a.txt"), "original").unwrap();
             let opened = snapshot(&roots, &instance, "a.txt").version.unwrap();
-            crate::process::EXCHANGE_ERROR.set(Some(errno));
+            aoe_core::process::EXCHANGE_ERROR.set(Some(errno));
             let cached = snapshot(&roots, &instance, "a.txt");
             assert!(cached.edit_disabled_reason.is_none());
             assert_eq!(cached.version.as_deref(), Some(opened.as_str()));
@@ -1152,14 +1152,14 @@ mod tests {
 
     #[test]
     fn an_exchange_that_becomes_unsupported_after_the_probe_never_falls_back() {
-        use crate::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
+        use aoe_core::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
         let _hooks = ResetExchangeHooks;
         let (_dir, roots, instance) = fixture();
         fs::write(roots[0].join("a.txt"), "original").unwrap();
         let opened = snapshot(&roots, &instance, "a.txt").version.unwrap();
         FILE_EXCHANGE_HOOK.set(Some(Box::new(|phase, _, _| {
             if phase == FileExchangePhase::BeforeExchange {
-                crate::process::EXCHANGE_ERROR.set(Some(libc::EOPNOTSUPP));
+                aoe_core::process::EXCHANGE_ERROR.set(Some(libc::EOPNOTSUPP));
             }
         })));
         let error = save_file(&roots, &instance, request("a.txt", &opened, "browser")).unwrap_err();
@@ -1174,7 +1174,7 @@ mod tests {
 
     #[test]
     fn a_rejected_draft_stage_never_receives_public_permissions() {
-        use crate::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
+        use aoe_core::session::anchored_fs::{FileExchangePhase, FILE_EXCHANGE_HOOK};
         let _hooks = ResetExchangeHooks;
         let (_dir, roots, instance) = fixture();
         fs::write(roots[0].join("a.txt"), "original").unwrap();
@@ -1205,7 +1205,9 @@ mod tests {
 
     #[test]
     fn sync_failure_after_publication_reports_uncertainty_without_a_false_conflict() {
-        use crate::session::anchored_fs::{FileExchangePhase, FAIL_SYNC_ONCE, FILE_EXCHANGE_HOOK};
+        use aoe_core::session::anchored_fs::{
+            FileExchangePhase, FAIL_SYNC_ONCE, FILE_EXCHANGE_HOOK,
+        };
         let _hooks = ResetExchangeHooks;
         let (_dir, roots, instance) = fixture();
         fs::write(roots[0].join("a.txt"), "original").unwrap();
@@ -1233,8 +1235,8 @@ mod tests {
 
     #[test]
     fn inspected_sandbox_mounts_distinguish_shared_and_separate_copies() {
-        use crate::containers::container_interface::{InspectedContainer, InspectedMount};
-        use crate::containers::VolumeMount;
+        use aoe_core::containers::container_interface::{InspectedContainer, InspectedMount};
+        use aoe_core::containers::VolumeMount;
         let (_dir, roots, _instance) = fixture();
         let path = roots[0].join("a.txt");
         fs::write(&path, "a").unwrap();

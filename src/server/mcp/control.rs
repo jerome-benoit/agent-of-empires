@@ -10,22 +10,22 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{caller_session_id, read_only_refusal, scoped_caller_id, tool_error, McpServer};
-use crate::acp::dispatch::PromptDispatch;
-use crate::daemon::{CreateSessionBody, SessionResponse};
 use crate::server::api::sessions::{
     capture_terminal_output, create_session_with, send_terminal_message, CaptureError,
     CheckedSendPane, CreateOrigin, SendKeysError, SendPane,
 };
 use crate::server::api::{submit_prompt, PromptSubmission, PromptSubmitError, PromptSubmitted};
 use crate::server::session_service::{SendTurnError, SessionCaller, TerminalPromptBlocker};
-use crate::session::{Instance, Status, View, CAPTURE_FAILED_RULE};
+use aoe_core::acp::dispatch::PromptDispatch;
+use aoe_core::daemon::{CreateSessionBody, SessionResponse};
+use aoe_core::session::{Instance, Status, View, CAPTURE_FAILED_RULE};
 
 /// Transcript events read per `read_output` call; the caller pages on with `next_since`.
 const READ_PAGE: usize = 2000;
 
 /// Most rendered text one `read_output` page returns, the transcript renderer's own cap. A page
 /// stops at the last event that fits whole, so following `next_since` skips nothing.
-const TEXT_PAGE_BYTES: usize = crate::session::conversation_summary::MAX_INPUT_BYTES;
+const TEXT_PAGE_BYTES: usize = aoe_core::session::conversation_summary::MAX_INPUT_BYTES;
 
 /// How long a terminal `create_session` waits for its agent's input prompt before typing the
 /// first prompt. A dialog (such as Claude's folder-trust question) stops it at once instead.
@@ -300,7 +300,7 @@ impl McpServer {
                 origin_session: caller_session_id(&context),
                 ..crate::server::session_spawn::InitialTurn::new(
                     text,
-                    crate::daemon::PromptOrigin::Mcp,
+                    aoe_core::daemon::PromptOrigin::Mcp,
                 )
             }
         });
@@ -319,7 +319,7 @@ impl McpServer {
                 level_elevated,
                 level_check,
                 sandbox_omitted: params.sandbox.is_none(),
-                ..CreateOrigin::wizard(crate::daemon::PromptOrigin::Mcp)
+                ..CreateOrigin::wizard(aoe_core::daemon::PromptOrigin::Mcp)
             },
         )
         .await;
@@ -335,7 +335,8 @@ impl McpServer {
                         "`idempotency_key` belongs to a session outside this tree.",
                     ));
                 }
-                if reach.level != crate::session::config::McpAccess::Full && session.id != caller {
+                if reach.level != aoe_core::session::config::McpAccess::Full && session.id != caller
+                {
                     session.suggestion = None;
                 }
             }
@@ -478,7 +479,7 @@ impl McpServer {
             None => None,
         }
         .unwrap_or_else(|| "Agent".to_string());
-        let input = crate::plugin::suggestions::AgentPush {
+        let input = aoe_core::plugin::suggestions::AgentPush {
             id: params.id,
             title: params.title,
             reason: params.reason,
@@ -665,7 +666,7 @@ impl McpServer {
         crate::server::api::sessions::commit_session_mcp_access_locked(&self.state, &id, level)
             .await
             .map_err(|response| {
-                if response.headers().get(crate::daemon::ERROR_CODE_HEADER)
+                if response.headers().get(aoe_core::daemon::ERROR_CODE_HEADER)
                     == Some(&axum::http::HeaderValue::from_static("outcome_unconfirmed"))
                 {
                     Box::new(tool_error(
@@ -701,7 +702,7 @@ impl McpServer {
                 queued_prompt_id: None,
                 no_revive: false,
                 refuse_if_ignored: true,
-                origin: crate::daemon::PromptOrigin::Mcp,
+                origin: aoe_core::daemon::PromptOrigin::Mcp,
             };
             let submitted = submit_prompt(&self.state, caller, &id, submission)
                 .await
@@ -825,7 +826,7 @@ impl McpServer {
             queued_prompt_id: None,
             no_revive: false,
             refuse_if_ignored: true,
-            origin: crate::daemon::PromptOrigin::Mcp,
+            origin: aoe_core::daemon::PromptOrigin::Mcp,
         };
         match submit_prompt(&self.state, &sender_of(context), id, submission).await {
             Ok(PromptSubmitted::Accepted { dispatch, .. }) => match dispatch {
@@ -892,7 +893,7 @@ impl McpServer {
             PaneReadiness::Drafted => (
                 false,
                 PromptDelivery::NotReady,
-                Some(crate::tmux::InputLine::BUSY_MESSAGE.to_string()),
+                Some(aoe_core::tmux::InputLine::BUSY_MESSAGE.to_string()),
                 Some(INPUT_LINE_BUSY),
             ),
             PaneReadiness::NoPromptRule => (
@@ -983,7 +984,7 @@ impl McpServer {
         match readiness {
             PaneReadiness::Drafted => Err(Box::new(tool_error(
                 INPUT_LINE_BUSY,
-                crate::tmux::InputLine::BUSY_MESSAGE,
+                aoe_core::tmux::InputLine::BUSY_MESSAGE,
             ))),
             PaneReadiness::DeclaredBlock => Err(Box::new(tool_error(
                 AGENT_BLOCKED,
@@ -1124,7 +1125,7 @@ fn pane_readiness(instance: &Instance) -> (PaneReadiness, Option<CheckedSendPane
         return (PaneReadiness::Gone, None);
     }
     let pane = session
-        .live_pane_target_with_deadline(&crate::tmux::TmuxCommandDeadline::new())
+        .live_pane_target_with_deadline(&aoe_core::tmux::TmuxCommandDeadline::new())
         .ok();
     readiness_in(instance, &session, pane)
 }
@@ -1133,7 +1134,7 @@ fn pane_readiness(instance: &Instance) -> (PaneReadiness, Option<CheckedSendPane
 /// session's default target may be another pane than the one a send would type into.
 fn readiness_in(
     instance: &Instance,
-    session: &crate::tmux::Session,
+    session: &aoe_core::tmux::Session,
     pane: Option<String>,
 ) -> (PaneReadiness, Option<CheckedSendPane>) {
     let Some(pane) = pane else {
@@ -1149,7 +1150,7 @@ fn readiness_in(
     });
     let readiness = readiness_of(detected, input_line, declared);
     #[cfg(test)]
-    crate::tmux::test_helpers::after_input_check(&pane);
+    aoe_core::tmux::test_helpers::after_input_check(&pane);
     (readiness, Some(receipt))
 }
 
@@ -1172,7 +1173,7 @@ fn refuses_send(readiness: PaneReadiness) -> bool {
 /// prompt box.
 fn readiness_of(
     detected: Option<(Option<Status>, &str)>,
-    input_line: crate::tmux::InputLine,
+    input_line: aoe_core::tmux::InputLine,
     declared_block: bool,
 ) -> PaneReadiness {
     if declared_block {
@@ -1182,7 +1183,7 @@ fn readiness_of(
         None => PaneReadiness::NoPromptRule,
         Some((_, CAPTURE_FAILED_RULE)) => PaneReadiness::Unreadable,
         Some((Some(Status::Waiting), _)) => PaneReadiness::Waiting,
-        _ if input_line == crate::tmux::InputLine::Draft => PaneReadiness::Drafted,
+        _ if input_line == aoe_core::tmux::InputLine::Draft => PaneReadiness::Drafted,
         Some((Some(Status::Idle), "ready_prompt" | "live_prompt_box")) => PaneReadiness::AtPrompt,
         Some(_) => PaneReadiness::NotYet,
     }
@@ -1208,7 +1209,7 @@ pub(super) fn transcript_page(
     )
 }
 
-fn rendered_page(page: crate::acp::event_store::ReplayPage, since: u64) -> (String, u64, bool) {
+fn rendered_page(page: aoe_core::acp::event_store::ReplayPage, since: u64) -> (String, u64, bool) {
     let text_page = text_page(&page.events, since);
     // A page cut short leaves events for the next call, whatever the store says.
     let next_since = match text_page.last_seq {
@@ -1228,8 +1229,8 @@ struct TextPage {
     cut: bool,
 }
 
-fn text_page(events: &[(u64, crate::acp::state::Event)], since: u64) -> TextPage {
-    use crate::session::conversation_summary::render_transcript_delta;
+fn text_page(events: &[(u64, aoe_core::acp::state::Event)], since: u64) -> TextPage {
+    use aoe_core::session::conversation_summary::render_transcript_delta;
     let render = |n: usize| render_transcript_delta(&events[..n], since).0;
     let whole = render(events.len());
     if whole.len() <= TEXT_PAGE_BYTES {
@@ -1441,7 +1442,7 @@ async fn terminal_refusal(id: &str, error: SendKeysError) -> CallToolResult {
         ),
         SendKeysError::Blocked(blocked) => tool_error("invalid_request", blocked.to_string()),
         SendKeysError::InputLineBusy => {
-            tool_error(INPUT_LINE_BUSY, crate::tmux::InputLine::BUSY_MESSAGE)
+            tool_error(INPUT_LINE_BUSY, aoe_core::tmux::InputLine::BUSY_MESSAGE)
         }
         SendKeysError::AgentBlocked => tool_error(
             AGENT_BLOCKED,
@@ -1468,14 +1469,14 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[serial_test::serial]
     async fn a_create_prompt_refused_for_a_draft_names_its_code() {
-        use crate::tmux::test_helpers::{only_pane_id, TmuxTestSession, INPUT_BOX_SCRIPT};
-        if !crate::tmux::test_helpers::tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        use aoe_core::tmux::test_helpers::{only_pane_id, TmuxTestSession, INPUT_BOX_SCRIPT};
+        if !aoe_core::tmux::test_helpers::tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let shows = |pane: &str, text: &str| {
-            crate::tmux::tmux_command()
+            aoe_core::tmux::tmux_command()
                 .args(["capture-pane", "-p", "-t", pane])
                 .output()
                 .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(text))
@@ -1498,8 +1499,8 @@ mod tests {
                 .map(str::to_string)
                 .to_vec();
             args.push(INPUT_BOX_SCRIPT.to_string());
-            crate::tmux::utils::append_pane_base_index_args(&mut args, session.name());
-            assert!(crate::tmux::tmux_command()
+            aoe_core::tmux::utils::append_pane_base_index_args(&mut args, session.name());
+            assert!(aoe_core::tmux::tmux_command()
                 .args(&args)
                 .status()
                 .unwrap()
@@ -1514,7 +1515,7 @@ mod tests {
                 );
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
-            assert!(crate::tmux::tmux_command()
+            assert!(aoe_core::tmux::tmux_command()
                 .args(["send-keys", "-t", &pane, "-l", "half typed"])
                 .status()
                 .unwrap()
@@ -1539,7 +1540,7 @@ mod tests {
                 .await;
             assert!(!sent, "{case}");
             assert_eq!(code, Some(INPUT_LINE_BUSY), "{case}");
-            let screen = crate::tmux::tmux_command()
+            let screen = aoe_core::tmux::tmux_command()
                 .args(["capture-pane", "-p", "-t", &pane])
                 .output()
                 .unwrap();
@@ -1557,12 +1558,12 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[serial_test::serial]
     async fn a_create_prompt_refused_by_a_declared_dialog_names_agent_blocked() {
-        use crate::tmux::test_helpers::{only_pane_id, TmuxTestSession};
-        if !crate::tmux::test_helpers::tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        use aoe_core::tmux::test_helpers::{only_pane_id, TmuxTestSession};
+        if !aoe_core::tmux::test_helpers::tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let manifest: aoe_plugin_api::PluginManifest = toml::from_str(
             r#"
 id = "acme.blocked-mcp"
@@ -1579,17 +1580,18 @@ blocked_markers = ["reached the concurrent session limit"]
 "#,
         )
         .unwrap();
-        let _registry =
-            crate::plugin::install_test_registry(vec![crate::plugin::registry::LoadedPlugin {
+        let _registry = aoe_core::plugin::install_test_registry(vec![
+            aoe_core::plugin::registry::LoadedPlugin {
                 manifest,
                 enabled: true,
                 trust: aoe_plugin_api::TrustLevel::Community,
-                validation: crate::plugin::registry::ValidationState::Local,
+                validation: aoe_core::plugin::registry::ValidationState::Local,
                 source: None,
                 dir: None,
                 manifest_hash: String::new(),
                 granted: true,
-            }]);
+            },
+        ]);
         let mut instance = Instance::new("mcp-blocked", "/tmp/aoe-mcp-blocked");
         instance.source_profile = "default".into();
         instance.view = View::Terminal;
@@ -1605,8 +1607,8 @@ blocked_markers = ["reached the concurrent session limit"]
             .map(str::to_string)
             .to_vec();
         args.push("echo 'You have reached the concurrent session limit.'; exec cat".to_string());
-        crate::tmux::utils::append_pane_base_index_args(&mut args, session.name());
-        assert!(crate::tmux::tmux_command()
+        aoe_core::tmux::utils::append_pane_base_index_args(&mut args, session.name());
+        assert!(aoe_core::tmux::tmux_command()
             .args(&args)
             .status()
             .unwrap()
@@ -1637,7 +1639,7 @@ blocked_markers = ["reached the concurrent session limit"]
         assert_eq!(code, Some(AGENT_BLOCKED));
         let error = error.expect("the refusal is explained");
         assert!(error.contains("dialog of its own"), "{error}");
-        let screen = crate::tmux::tmux_command()
+        let screen = aoe_core::tmux::tmux_command()
             .args(["capture-pane", "-p", "-t", &pane])
             .output()
             .unwrap();
@@ -1671,12 +1673,12 @@ blocked_markers = ["reached the concurrent session limit"]
     #[test]
     #[serial_test::serial]
     fn readiness_without_a_looked_up_pane_is_unreadable() {
-        use crate::tmux::test_helpers::{only_pane_id, TmuxTestSession, INPUT_BOX_SCRIPT};
-        if !crate::tmux::test_helpers::tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        use aoe_core::tmux::test_helpers::{only_pane_id, TmuxTestSession, INPUT_BOX_SCRIPT};
+        if !aoe_core::tmux::test_helpers::tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let mut instance = Instance::new("mcp-readiness", "/tmp/aoe-mcp-readiness");
         instance.source_profile = "default".into();
         let session = instance.tmux_session().unwrap();
@@ -1684,8 +1686,8 @@ blocked_markers = ["reached the concurrent session limit"]
             .map(str::to_string)
             .to_vec();
         args.push(INPUT_BOX_SCRIPT.to_string());
-        crate::tmux::utils::append_pane_base_index_args(&mut args, session.name());
-        assert!(crate::tmux::tmux_command()
+        aoe_core::tmux::utils::append_pane_base_index_args(&mut args, session.name());
+        assert!(aoe_core::tmux::tmux_command()
             .args(&args)
             .status()
             .unwrap()
@@ -1722,12 +1724,12 @@ blocked_markers = ["reached the concurrent session limit"]
     #[test]
     #[serial_test::serial]
     fn readiness_reads_status_and_draft_from_one_capture() {
-        use crate::tmux::test_helpers::{only_pane_id, TmuxTestSession, INPUT_BOX_SCRIPT};
-        if !crate::tmux::test_helpers::tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        use aoe_core::tmux::test_helpers::{only_pane_id, TmuxTestSession, INPUT_BOX_SCRIPT};
+        if !aoe_core::tmux::test_helpers::tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         // (case, tool, readiness captures that fail, replaced after its capture, want)
         for (case, tool, failures, replaced, want) in [
             (
@@ -1770,8 +1772,8 @@ blocked_markers = ["reached the concurrent session limit"]
                 .map(str::to_string)
                 .to_vec();
             args.push(INPUT_BOX_SCRIPT.to_string());
-            crate::tmux::utils::append_pane_base_index_args(&mut args, session.name());
-            assert!(crate::tmux::tmux_command()
+            aoe_core::tmux::utils::append_pane_base_index_args(&mut args, session.name());
+            assert!(aoe_core::tmux::tmux_command()
                 .args(&args)
                 .status()
                 .unwrap()
@@ -1791,19 +1793,19 @@ blocked_markers = ["reached the concurrent session limit"]
                 }
             };
             wait_until_shown("for shortcuts");
-            assert!(crate::tmux::tmux_command()
+            assert!(aoe_core::tmux::tmux_command()
                 .args(["send-keys", "-t", &pane, "-l", "half typed"])
                 .status()
                 .unwrap()
                 .success());
             wait_until_shown("❯ half typed");
 
-            crate::tmux::test_helpers::fail_screen_captures(&pane, failures);
+            aoe_core::tmux::test_helpers::fail_screen_captures(&pane, failures);
             if replaced {
                 // After the capture, the pane is replaced by a screen with no input box.
                 let replaced = pane.clone();
-                crate::tmux::test_helpers::on_screen_captured(&pane, move || {
-                    assert!(crate::tmux::tmux_command()
+                aoe_core::tmux::test_helpers::on_screen_captured(&pane, move || {
+                    assert!(aoe_core::tmux::tmux_command()
                         .args([
                             "respawn-pane",
                             "-k",
@@ -1815,7 +1817,7 @@ blocked_markers = ["reached the concurrent session limit"]
                         .unwrap()
                         .success());
                     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-                    while !crate::tmux::tmux_command()
+                    while !aoe_core::tmux::tmux_command()
                         .args(["capture-pane", "-p", "-t", &replaced])
                         .output()
                         .is_ok_and(|out| {
@@ -1839,7 +1841,7 @@ blocked_markers = ["reached the concurrent session limit"]
 
     #[test]
     fn only_a_prompt_box_rule_reads_as_at_the_prompt() {
-        use crate::tmux::InputLine::{Draft, Empty, Unknown};
+        use aoe_core::tmux::InputLine::{Draft, Empty, Unknown};
         use PaneReadiness::*;
         // (detected, input line, readiness, whether MCP `send` refuses it before its own wait)
         let cases = [

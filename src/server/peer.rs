@@ -35,7 +35,7 @@ impl axum::serve::Listener for OwnerUnixListener {
         loop {
             match self.0.accept().await {
                 Ok((stream, _)) => {
-                    let Ok(uid) = crate::process::unix_peer_uid(&stream) else {
+                    let Ok(uid) = aoe_core::process::unix_peer_uid(&stream) else {
                         continue;
                     };
                     if uid == nix::unistd::geteuid().as_raw() {
@@ -92,11 +92,11 @@ pub(super) async fn bind_private(
     path: &std::path::Path,
 ) -> anyhow::Result<(OwnerUnixListener, SocketLease)> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
-    crate::daemon::host_transport::ensure_socket_path_fits(path)?;
+    aoe_core::daemon::host_transport::ensure_socket_path_fits(path)?;
     let parent = path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Daemon socket has no directory"))?;
-    crate::daemon::host_transport::prepare_runtime_directory(parent)?;
+    aoe_core::daemon::host_transport::prepare_runtime_directory(parent)?;
     let owner = nix::unistd::geteuid().as_raw();
     match std::fs::symlink_metadata(path) {
         Ok(meta) => {

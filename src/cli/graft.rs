@@ -38,7 +38,7 @@ pub struct PluginCommandGroup {
 /// Commands declared by the active plugin set.
 pub fn plugin_commands() -> Vec<PluginCommand> {
     let mut out = Vec::new();
-    for p in crate::plugin::registry().active() {
+    for p in aoe_core::plugin::registry().active() {
         for c in &p.manifest.commands {
             let group = c.group.as_ref().map(|id| {
                 let about = p
@@ -70,12 +70,12 @@ pub fn augmented_command() -> Command {
 }
 
 /// Whether global configuration disables the registered Web plugin.
-pub fn web_disabled(config: &crate::session::Config) -> bool {
+pub fn web_disabled(config: &aoe_core::session::Config) -> bool {
     config
         .plugins
         .get("aoe.web")
         .is_some_and(|plugin| !plugin.enabled)
-        && crate::plugin::registry().get("aoe.web").is_some()
+        && aoe_core::plugin::registry().get("aoe.web").is_some()
 }
 
 /// Reject fresh web starts when `aoe.web` is disabled, not core recovery.

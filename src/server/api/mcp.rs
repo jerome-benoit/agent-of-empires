@@ -18,19 +18,19 @@ use serde::Deserialize;
 
 use super::mutation_guard::ElevatedMutationGuard;
 use super::{api_error, api_error_with_code_header, AppState};
-use crate::daemon::{
+use aoe_core::daemon::{
     ApiErrorCode, McpPluginListStatus, McpPluginListing, McpToggleInherited, McpToggleLayer,
     McpToggleList, McpToggleQuery, McpToggleRow, McpToggleTarget, McpToggleWrite,
 };
-use crate::plugin::mcp_serve::PluginListStatus;
-use crate::session::config::profile_config;
-use crate::session::mcp::mcp_model::{
+use aoe_core::plugin::mcp_serve::PluginListStatus;
+use aoe_core::session::config::profile_config;
+use aoe_core::session::mcp::mcp_model::{
     self, McpProvenance, ResolvedMcpServer, ToggleRow, ToggleRowKind, ToggleScope,
 };
-use crate::session::mcp::mcp_overrides::{self, McpServerInput, McpWriteError};
-use crate::session::mcp::mcp_state::{self, ConflictWinner};
-use crate::session::mcp::mcp_toggle::{self, McpToggles, ToggleLayer};
-use crate::session::mcp::project_mcp::ProjectMcpServer;
+use aoe_core::session::mcp::mcp_overrides::{self, McpServerInput, McpWriteError};
+use aoe_core::session::mcp::mcp_state::{self, ConflictWinner};
+use aoe_core::session::mcp::mcp_toggle::{self, McpToggles, ToggleLayer};
+use aoe_core::session::mcp::project_mcp::ProjectMcpServer;
 
 #[derive(Debug, Deserialize)]
 pub struct AgentQuery {
@@ -76,8 +76,8 @@ pub async fn get_mcp_servers(
         let cwd = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
         let profile_opt = (!profile.is_empty()).then_some(profile);
         let view = mcp_model::resolve_surface(&agent, profile_opt, &cwd, None);
-        let served = crate::session::config::effective_profile(profile);
-        let known = crate::session::list_profiles()
+        let served = aoe_core::session::config::effective_profile(profile);
+        let known = aoe_core::session::list_profiles()
             .map(|listed| listed.contains(&served))
             .unwrap_or(false);
         let targets = [("effective", &view.effective), ("disabled", &view.disabled)]
@@ -467,7 +467,7 @@ fn profile_not_found(name: &str) -> axum::response::Response {
 }
 
 pub(super) fn require_listed_profile(name: &str) -> Result<(), axum::response::Response> {
-    match crate::session::list_profiles() {
+    match aoe_core::session::list_profiles() {
         Ok(known) if known.iter().any(|p| p == name) => Ok(()),
         Ok(_) => Err(profile_not_found(name)),
         Err(e) => {
@@ -480,9 +480,9 @@ pub(super) fn require_listed_profile(name: &str) -> Result<(), axum::response::R
 pub(super) fn registered_project(
     profile: Option<&str>,
     path: &str,
-) -> Result<crate::session::Project, axum::response::Response> {
-    let profile = crate::session::config::effective_profile(profile.unwrap_or_default());
-    match crate::session::projects::find_by_canonical_path_strict(
+) -> Result<aoe_core::session::Project, axum::response::Response> {
+    let profile = aoe_core::session::config::effective_profile(profile.unwrap_or_default());
+    match aoe_core::session::projects::find_by_canonical_path_strict(
         &profile,
         std::path::Path::new(path),
     ) {
@@ -540,12 +540,12 @@ async fn toggle_scope(
                 project_path.as_deref(),
             ),
             sandbox: sandbox_info.map(|info| {
-                crate::acp::mcp_rewrite::McpSandbox::resolve(
+                aoe_core::acp::mcp_rewrite::McpSandbox::resolve(
                     &info,
                     &launch_dir,
                     workspace_info.as_ref(),
                     &id,
-                    crate::acp::mcp_rewrite::RuntimeUse::Skip,
+                    aoe_core::acp::mcp_rewrite::RuntimeUse::Skip,
                 )
             }),
             agent,
@@ -716,7 +716,7 @@ async fn write_profile_toggle(
     let result = tokio::task::spawn_blocking(move || {
         let _namespace = namespace;
         require_listed_profile(&profile)?;
-        crate::session::update_profile_config(&profile, |config| {
+        aoe_core::session::update_profile_config(&profile, |config| {
             set_profile_toggle(&mut config.overrides, key, enabled)
         })
         .map_err(|e| {
@@ -734,7 +734,7 @@ async fn write_profile_toggle(
 
 async fn write_global_toggle(key: String, enabled: Option<bool>) -> axum::response::Response {
     let result = tokio::task::spawn_blocking(move || {
-        crate::session::update_config(|config| set_toggle(&mut config.mcp.toggles, key, enabled))
+        aoe_core::session::update_config(|config| set_toggle(&mut config.mcp.toggles, key, enabled))
     })
     .await;
     match result {
@@ -761,8 +761,8 @@ fn no_content(response: axum::response::Response) -> axum::response::Response {
     }
     let mut out = StatusCode::NO_CONTENT.into_response();
     for name in [
-        crate::daemon::RUNTIME_EPOCH_HEADER,
-        crate::daemon::RUNTIME_REVISION_HEADER,
+        aoe_core::daemon::RUNTIME_EPOCH_HEADER,
+        aoe_core::daemon::RUNTIME_REVISION_HEADER,
     ] {
         if let Some(value) = response.headers().get(name) {
             out.headers_mut().insert(name, value.clone());
@@ -838,8 +838,8 @@ mod tests {
     use serde_json::{json, Value};
     use tower::ServiceExt;
 
-    use crate::session::projects::{self, Project, ProjectScope};
-    use crate::session::{Instance, ProjectOverrides};
+    use aoe_core::session::projects::{self, Project, ProjectScope};
+    use aoe_core::session::{Instance, ProjectOverrides};
 
     struct Reply {
         status: StatusCode,
@@ -864,7 +864,7 @@ mod tests {
         let status = response.status();
         let code = response
             .headers()
-            .get(crate::daemon::ERROR_CODE_HEADER)
+            .get(aoe_core::daemon::ERROR_CODE_HEADER)
             .map(|code| code.to_str().unwrap().to_string());
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
@@ -910,13 +910,13 @@ mod tests {
         state: std::sync::Arc<super::AppState>,
         session: String,
         repo: std::path::PathBuf,
-        _guard: crate::session::test_support::AppDirGuard,
+        _guard: aoe_core::session::test_support::AppDirGuard,
     }
 
     async fn fixture() -> Fixture {
-        let guard = crate::session::test_support::isolate_app_dir();
-        let app_dir = crate::session::get_app_dir().unwrap();
-        crate::tmux::tool_retirement::initialize(&app_dir).unwrap();
+        let guard = aoe_core::session::test_support::isolate_app_dir();
+        let app_dir = aoe_core::session::get_app_dir().unwrap();
+        aoe_core::tmux::tool_retirement::initialize(&app_dir).unwrap();
         std::fs::write(
             app_dir.join("mcp.json"),
             r#"{ "mcpServers": {
@@ -925,7 +925,7 @@ mod tests {
             } }"#,
         )
         .unwrap();
-        crate::session::create_profile("work").unwrap();
+        aoe_core::session::create_profile("work").unwrap();
         let repo = guard.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
         projects::add(
@@ -1000,7 +1000,7 @@ mod tests {
             StatusCode::NO_CONTENT
         );
         assert_eq!(decision(&row(&f.app, "", "docs").await), (true, "default"));
-        assert!(crate::session::Config::load()
+        assert!(aoe_core::session::Config::load()
             .unwrap()
             .mcp
             .toggles
@@ -1048,7 +1048,7 @@ mod tests {
             put(&f.app, "profile", body).await.status,
             StatusCode::NO_CONTENT
         );
-        let profile = crate::session::load_profile_config("work").unwrap();
+        let profile = aoe_core::session::load_profile_config("work").unwrap();
         assert!(!profile.overrides.contains_key("mcp"));
     }
 
@@ -1082,7 +1082,7 @@ mod tests {
     async fn a_browser_session_without_elevation_cannot_write_a_toggle() {
         use base64::Engine;
 
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let binding = [0xAB; 32];
         let login = std::sync::Arc::new(crate::server::login::LoginManager::new(Some("pw")));
         let session = login
@@ -1122,11 +1122,11 @@ mod tests {
         assert_eq!(
             response
                 .headers()
-                .get(crate::daemon::ERROR_CODE_HEADER)
+                .get(aoe_core::daemon::ERROR_CODE_HEADER)
                 .map(|code| code.to_str().unwrap()),
             Some("elevation_required")
         );
-        assert!(crate::session::Config::load()
+        assert!(aoe_core::session::Config::load()
             .unwrap()
             .mcp
             .toggles
@@ -1214,7 +1214,7 @@ mod tests {
                 "{query}"
             );
         }
-        assert!(crate::session::Config::load()
+        assert!(aoe_core::session::Config::load()
             .unwrap()
             .mcp
             .toggles
@@ -1224,7 +1224,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_read_only_daemon_refuses_toggle_writes() {
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let state =
             crate::server::test_support::build_test_app_state_configured(Vec::new(), |state| {
                 state.read_only = true
@@ -1237,7 +1237,7 @@ mod tests {
             (reply.status, reply.code.as_deref()),
             (StatusCode::FORBIDDEN, Some("read_only"))
         );
-        assert!(crate::session::Config::load()
+        assert!(aoe_core::session::Config::load()
             .unwrap()
             .mcp
             .toggles

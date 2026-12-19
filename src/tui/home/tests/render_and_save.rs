@@ -36,11 +36,12 @@ async fn test_group_delete_scoped_to_owning_profile() {
         .unwrap();
     let tools = AvailableTools::with_tools(&["claude"]);
     let mut view =
-        HomeView::new_for_test(None, tools, crate::file_watch::FileWatchService::noop()).unwrap();
-    let profiles = crate::session::list_profiles().unwrap();
+        HomeView::new_for_test(None, tools, aoe_core::file_watch::FileWatchService::noop())
+            .unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut view, &state).await;
-    view.group_by = crate::session::config::GroupByMode::Group;
+    view.group_by = aoe_core::session::config::GroupByMode::Group;
     view.flat_items = view.build_flat_items();
     view.update_selected();
 

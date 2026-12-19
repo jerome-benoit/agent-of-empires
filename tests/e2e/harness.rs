@@ -30,7 +30,7 @@ pub const PROFILE: &str = "default";
 pub const SYSTEMD_OFF: &str = "[systemd]\nenabled = false\n";
 
 // ---------------------------------------------------------------------------
-// App dir name (mirrors `agent_of_empires::session::APP_DIR_NAME_*`).
+// App dir name (mirrors `aoe_core::session::APP_DIR_NAME_*`).
 // Debug builds use the `-dev` suffix; tests run in debug, so this resolves
 // to `agent-of-empires-dev` for the binary under test.
 // ---------------------------------------------------------------------------
@@ -39,9 +39,9 @@ pub const SYSTEMD_OFF: &str = "[systemd]\nenabled = false\n";
 pub fn app_dir_in(home: &Path) -> PathBuf {
     if cfg!(any(target_os = "linux", target_os = "macos")) {
         home.join(".config")
-            .join(agent_of_empires::session::APP_DIR_NAME_XDG)
+            .join(aoe_core::session::APP_DIR_NAME_XDG)
     } else {
-        home.join(agent_of_empires::session::APP_DIR_NAME_OTHER)
+        home.join(aoe_core::session::APP_DIR_NAME_OTHER)
     }
 }
 
@@ -121,7 +121,7 @@ pub fn tmux_available() -> bool {
 macro_rules! require_tmux {
     () => {
         if !$crate::harness::tmux_available() {
-            agent_of_empires::test_require::skip_or_fail("tmux not available");
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
     };
@@ -152,7 +152,7 @@ pub fn node_available() -> bool {
 macro_rules! require_node {
     () => {
         if !$crate::harness::node_available() {
-            agent_of_empires::test_require::skip_or_fail("node not available");
+            aoe_core::test_require::skip_or_fail("node not available");
             return;
         }
     };
@@ -168,7 +168,7 @@ pub fn python_available() -> bool {
 macro_rules! require_python3 {
     () => {
         if !$crate::harness::python_available() {
-            agent_of_empires::test_require::skip_or_fail("python3 not available");
+            aoe_core::test_require::skip_or_fail("python3 not available");
             return;
         }
     };
@@ -750,7 +750,7 @@ last_seen_version = "{}"
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
                 .expect("chmod path command");
         }
-        if agent_of_empires::acp::adapters::is_bundled(name) {
+        if aoe_core::acp::adapters::is_bundled(name) {
             self.set_env("AOE_ACP_ADAPTERS_DIR", bin.as_os_str());
         }
         self.extra_path_dirs.push(bin.clone());

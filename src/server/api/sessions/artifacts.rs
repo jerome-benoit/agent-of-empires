@@ -26,7 +26,7 @@ pub async fn serve_session_artifact(
     }
 
     let result = tokio::task::spawn_blocking(move || {
-        let (root, file) = crate::session::artifacts::resolve_artifact_confined(&id, &path)
+        let (root, file) = aoe_core::session::artifacts::resolve_artifact_confined(&id, &path)
             .ok_or((StatusCode::NOT_FOUND, "artifact not found"))?;
         let confined = crate::server::api::file_provenance::Confined {
             canonical: file.clone(),

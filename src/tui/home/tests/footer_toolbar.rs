@@ -113,7 +113,7 @@ fn a_pending_creation_hides_a_version_skew_and_the_r_restart() {
     let mut env = create_test_env_with_sessions(1);
     let _runtime = env.view.session_feed.terminal_driver_for_test();
     env.view.set_sidebar_source(SidebarSource::Daemon, None);
-    let daemon = crate::daemon::DaemonIncarnation::sample("old");
+    let daemon = aoe_core::daemon::DaemonIncarnation::sample("old");
     env.view
         .session_feed
         .set_version_mismatch_for_test(Some(VersionMismatch {

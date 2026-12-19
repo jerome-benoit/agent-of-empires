@@ -2,8 +2,8 @@
 
 use anyhow::{bail, Context, Result};
 
-use crate::daemon::CreateSessionBody;
-use crate::session::Instance;
+use aoe_core::daemon::CreateSessionBody;
+use aoe_core::session::Instance;
 
 pub(crate) fn resolve_cli_session<'a>(
     rows: &'a [Instance],
@@ -66,7 +66,7 @@ pub(crate) fn unknown_agent_message<'a>(
     description: &str,
     custom_agents: impl Iterator<Item = &'a str>,
 ) -> String {
-    let mut names = crate::agents::agent_names();
+    let mut names = aoe_core::agents::agent_names();
     names.extend(custom_agents);
     names.sort_unstable();
     names.dedup();
@@ -103,7 +103,7 @@ pub(super) async fn resolve_cli_creation(
     let mut inherited_sandbox: Option<Option<InheritedSandbox>> = None;
     if let Some(selector) = options.fork_source.as_deref() {
         anyhow::ensure!(
-            body.view != Some(crate::session::View::Structured) && body.agent_name.is_none(),
+            body.view != Some(aoe_core::session::View::Structured) && body.agent_name.is_none(),
             "--fork-from cannot be combined with --structured-view or --agent"
         );
         anyhow::ensure!(
@@ -175,17 +175,17 @@ pub(super) async fn resolve_cli_creation(
 pub(crate) fn resolve_offer_tool(
     explicit_tool: &str,
     inherited_tool: Option<&str>,
-    config: &crate::session::Config,
+    config: &aoe_core::session::Config,
 ) -> String {
-    let bundled_tool = |name: &str| name.trim() == crate::acp::quickstart::BUNDLED_AGENT;
+    let bundled_tool = |name: &str| name.trim() == aoe_core::acp::quickstart::BUNDLED_AGENT;
     let normalize_tool = |name: &str| {
         if bundled_tool(name) {
-            Some(crate::acp::quickstart::BUNDLED_AGENT.to_string())
+            Some(aoe_core::acp::quickstart::BUNDLED_AGENT.to_string())
         } else {
-            crate::agents::resolve_tool_name(name).map(str::to_owned)
+            aoe_core::agents::resolve_tool_name(name).map(str::to_owned)
         }
     };
-    let plugin_registry = crate::plugin::registry();
+    let plugin_registry = aoe_core::plugin::registry();
     let configured_custom_agents: Vec<&str> = config
         .session
         .custom_agents
@@ -194,7 +194,7 @@ pub(crate) fn resolve_offer_tool(
         .map(|(name, _)| name.as_str())
         .collect();
     let plugin_tool = |command: &str| {
-        crate::plugin::agent_integration::resolve_declared_tool(
+        aoe_core::plugin::agent_integration::resolve_declared_tool(
             &plugin_registry,
             command,
             configured_custom_agents.iter().copied(),
@@ -218,7 +218,7 @@ pub(crate) fn resolve_offer_tool(
         };
         return resolved;
     }
-    let available = crate::tmux::AvailableTools::detect_with_custom_agents(&config.session);
+    let available = aoe_core::tmux::AvailableTools::detect_with_custom_agents(&config.session);
     let mut resolved = inherited_tool
         .map(str::to_owned)
         .or_else(|| {
@@ -249,16 +249,16 @@ pub(crate) fn resolve_offer_tool(
 /// Whether a session in `path` is sandboxed when its caller did not say: the project's own
 /// setting, then the configured default, given an available runtime.
 pub(crate) fn default_sandbox(profile: &str, path: &std::path::Path) -> Result<bool> {
-    let config = crate::session::config::repo_config::resolve_config_with_repo(profile, path)?;
-    let enabled = crate::session::projects::find_by_canonical_path_strict(profile, path)?
+    let config = aoe_core::session::config::repo_config::resolve_config_with_repo(profile, path)?;
+    let enabled = aoe_core::session::projects::find_by_canonical_path_strict(profile, path)?
         .and_then(|project| project.overrides.sandbox_enabled)
         .unwrap_or(config.sandbox.enabled_by_default);
-    Ok(enabled && crate::containers::get_container_runtime().is_available())
+    Ok(enabled && aoe_core::containers::get_container_runtime().is_available())
 }
 
 fn resolve_host_creation(
     mut body: CreateSessionBody,
-    options: crate::daemon::CliCreationOptions,
+    options: aoe_core::daemon::CliCreationOptions,
     inherited_tool: Option<String>,
     inherited_sandbox: Option<Option<InheritedSandbox>>,
     default_profile: &str,
@@ -275,13 +275,13 @@ fn resolve_host_creation(
             .canonicalize()
             .with_context(|| format!("Failed to resolve Daemon host path: {}", body.path))?;
         anyhow::ensure!(path.is_dir(), "Path is not a directory: {}", path.display());
-        crate::session::builder::ensure_not_purging(&path)?;
+        aoe_core::session::builder::ensure_not_purging(&path)?;
         body.path = path.to_string_lossy().into_owned();
     }
     let mut config = if body.scratch {
-        crate::session::config::profile_config::resolve_config(profile)?
+        aoe_core::session::config::profile_config::resolve_config(profile)?
     } else {
-        crate::session::config::repo_config::resolve_config_with_repo(
+        aoe_core::session::config::repo_config::resolve_config_with_repo(
             profile,
             std::path::Path::new(&body.path),
         )?
@@ -291,7 +291,7 @@ fn resolve_host_creation(
     let needs_project_agent = body.tool.trim().is_empty() && options.command.is_none();
     let needs_project_sandbox = !(body.sandbox || options.no_sandbox);
     if !body.scratch && inherited_tool.is_none() && (needs_project_agent || needs_project_sandbox) {
-        if let Some(project) = crate::session::projects::find_by_canonical_path_strict(
+        if let Some(project) = aoe_core::session::projects::find_by_canonical_path_strict(
             profile,
             std::path::Path::new(&body.path),
         )? {
@@ -305,7 +305,7 @@ fn resolve_host_creation(
     }
     if !options.projects.is_empty() {
         body.extra_repo_paths.extend(
-            crate::session::projects::resolve_names(profile, &options.projects)?
+            aoe_core::session::projects::resolve_names(profile, &options.projects)?
                 .into_iter()
                 .map(|project| project.path),
         );
@@ -327,9 +327,10 @@ fn resolve_host_creation(
             .collect();
         let mono_repo = body.extra_repo_paths.is_empty();
         if mono_repo {
-            let main = crate::git::GitWorktree::find_main_repo(std::path::Path::new(&body.path))?
-                .canonicalize()
-                .context("Failed to resolve the principal repository on the Daemon host")?;
+            let main =
+                aoe_core::git::GitWorktree::find_main_repo(std::path::Path::new(&body.path))?
+                    .canonicalize()
+                    .context("Failed to resolve the principal repository on the Daemon host")?;
             let alias = &original_repos[0];
             for (selector, _) in &mut pairs {
                 let selected = selector.trim();
@@ -344,7 +345,7 @@ fn resolve_host_creation(
             original_repos[0] = main;
         }
         body.repo_bases =
-            crate::session::builder::resolve_repo_base_selectors(&original_repos, &pairs)?
+            aoe_core::session::builder::resolve_repo_base_selectors(&original_repos, &pairs)?
                 .into_iter()
                 .map(|(path, base_branch)| {
                     // A workspace plans from the launch path, which may be a linked worktree.
@@ -357,7 +358,7 @@ fn resolve_host_creation(
                             "Failed to resolve a repository base selector on the Daemon host",
                         )?
                     };
-                    Ok(crate::daemon::RepoBaseInput {
+                    Ok(aoe_core::daemon::RepoBaseInput {
                         repo: path.to_string_lossy().into_owned(),
                         base_branch,
                     })
@@ -367,7 +368,7 @@ fn resolve_host_creation(
     for path in &mut body.extra_repo_paths {
         if !std::path::Path::new(path).is_dir() {
             return Err(anyhow::Error::new(
-                crate::session::builder::BuildRefusal::WorkingDirMissing(path.clone()),
+                aoe_core::session::builder::BuildRefusal::WorkingDirMissing(path.clone()),
             )
             .context(format!(
                 "Repository path does not exist or is not a directory: {path}"
@@ -402,7 +403,7 @@ fn resolve_host_creation(
         .filter(|(_, command)| !command.trim().is_empty())
         .map(|(name, _)| name.as_str())
         .collect();
-    let plugin_registry = crate::plugin::registry();
+    let plugin_registry = aoe_core::plugin::registry();
     let unknown_tool = |description: &str| {
         unknown_agent_message(
             description,
@@ -410,7 +411,7 @@ fn resolve_host_creation(
         )
     };
     let plugin_tool = |command: &str| {
-        crate::plugin::agent_integration::resolve_declared_tool(
+        aoe_core::plugin::agent_integration::resolve_declared_tool(
             &plugin_registry,
             command,
             configured_custom_agents.iter().copied(),
@@ -425,7 +426,7 @@ fn resolve_host_creation(
         {
             return false;
         }
-        crate::plugin::agent_integration::declared_agent(
+        aoe_core::plugin::agent_integration::declared_agent(
             plugin_registry.clone(),
             name,
             configured_custom_agents.iter().copied(),
@@ -434,12 +435,12 @@ fn resolve_host_creation(
     };
     // The bundled agent is not a registered tool, so the substring match below would
     // turn its name into the agent that owns its alias. Name it exactly first.
-    let bundled_tool = |name: &str| name.trim() == crate::acp::quickstart::BUNDLED_AGENT;
+    let bundled_tool = |name: &str| name.trim() == aoe_core::acp::quickstart::BUNDLED_AGENT;
     let normalize_tool = |name: &str| {
         if bundled_tool(name) {
-            Some(crate::acp::quickstart::BUNDLED_AGENT.to_string())
+            Some(aoe_core::acp::quickstart::BUNDLED_AGENT.to_string())
         } else {
-            crate::agents::resolve_tool_name(name).map(str::to_owned)
+            aoe_core::agents::resolve_tool_name(name).map(str::to_owned)
         }
     };
     let explicit_tool = !body.tool.trim().is_empty() || options.command.is_some();
@@ -477,7 +478,7 @@ fn resolve_host_creation(
                 .filter(|name| !name.trim().is_empty())
             {
                 anyhow::ensure!(
-                    crate::agents::native_definition(detect_as).is_some(),
+                    aoe_core::agents::native_definition(detect_as).is_some(),
                     "Unknown agent_detect_as for custom agent '{name}'"
                 );
             }
@@ -498,7 +499,7 @@ fn resolve_host_creation(
             };
         }
     } else {
-        let available = crate::tmux::AvailableTools::detect_with_custom_agents(&config.session);
+        let available = aoe_core::tmux::AvailableTools::detect_with_custom_agents(&config.session);
         body.tool = inherited_tool
             .or_else(|| {
                 config.session.default_tool.as_deref().and_then(|name| {
@@ -536,10 +537,10 @@ fn resolve_host_creation(
                 .or_else(|| shell_words::split(&configured).ok()?.into_iter().next())
                 .context("Configured agent command is empty")?;
             anyhow::ensure!(
-                crate::tmux::is_binary_on_path(&binary),
+                aoe_core::tmux::is_binary_on_path(&binary),
                 "Configured agent binary is unavailable on the Daemon host: {binary}"
             );
-        } else if let Some(agent) = crate::agents::get_agent(&body.tool).filter(|_| {
+        } else if let Some(agent) = aoe_core::agents::get_agent(&body.tool).filter(|_| {
             !config
                 .session
                 .custom_agents
@@ -547,7 +548,7 @@ fn resolve_host_creation(
                 .is_some_and(|command| !command.trim().is_empty())
         }) {
             anyhow::ensure!(
-                crate::tmux::is_agent_available(agent),
+                aoe_core::tmux::is_agent_available(agent),
                 "Agent '{}' is not installed on the Daemon host. Install with: {}",
                 agent.binary,
                 agent.install_hint
@@ -559,10 +560,10 @@ fn resolve_host_creation(
             == Some(super::ToolIdentity::Bundled);
     if bundled_identity {
         if body.view.is_none() {
-            body.view = Some(crate::session::View::Structured);
+            body.view = Some(aoe_core::session::View::Structured);
         } else {
             anyhow::ensure!(
-                body.view == Some(crate::session::View::Structured),
+                body.view == Some(aoe_core::session::View::Structured),
                 "{} runs only in Structured view",
                 body.tool
             );
@@ -587,7 +588,7 @@ fn resolve_host_creation(
     } else {
         body.sandbox |= !options.no_sandbox
             && config.sandbox.enabled_by_default
-            && crate::containers::get_container_runtime().is_available();
+            && aoe_core::containers::get_container_runtime().is_available();
         if body.sandbox {
             body.sandbox_image = Some(
                 config
@@ -596,11 +597,12 @@ fn resolve_host_creation(
             );
         }
     }
-    if body.view == Some(crate::session::View::Structured) {
-        use crate::session::builder::structured::{
+    if body.view == Some(aoe_core::session::View::Structured) {
+        use aoe_core::session::builder::structured::{
             preparation_hooks_apply, validate_structured_choice, StructuredChoice,
         };
-        let profile_hooks = crate::session::config::profile_config::resolve_config(profile)?.hooks;
+        let profile_hooks =
+            aoe_core::session::config::profile_config::resolve_config(profile)?.hooks;
         let choice = StructuredChoice {
             tool: &body.tool,
             agent_name: body.agent_name.as_deref(),
@@ -623,7 +625,7 @@ fn resolve_host_creation(
         if let Err(error) = validate_structured_choice(&choice, &config) {
             if matches!(
                 error,
-                crate::session::builder::structured::StructuredChoiceError::NotCapable(_)
+                aoe_core::session::builder::structured::StructuredChoiceError::NotCapable(_)
             ) || body.agent_name.is_some()
                 || body.agent_effort.is_some()
             {
@@ -631,7 +633,7 @@ fn resolve_host_creation(
             }
             warnings.push(format!("{error}; using terminal view"));
             if !bundled_identity {
-                body.view = Some(crate::session::View::Terminal);
+                body.view = Some(aoe_core::session::View::Terminal);
             }
         }
     }
@@ -645,7 +647,7 @@ fn resolve_host_creation(
     // An omitted view takes the Agent's configured default, so `--effort` is judged against
     // the view the Session will open in rather than the one the caller left unset.
     let starts_structured = match body.view {
-        Some(view) => view == crate::session::View::Structured,
+        Some(view) => view == aoe_core::session::View::Structured,
         // A fork keeps the terminal view an omitted view has always meant.
         None => {
             let agent = body
@@ -656,8 +658,8 @@ fn resolve_host_creation(
             !super::names_a_fork_source(&body)
                 && config
                     .acp
-                    .starts_structured_for(agent, crate::session::config::AutoView::Terminal)
-                && crate::session::builder::structured::tool_acp_capable(agent, &config)
+                    .starts_structured_for(agent, aoe_core::session::config::AutoView::Terminal)
+                && aoe_core::session::builder::structured::tool_acp_capable(agent, &config)
         }
     };
     if body.agent_effort.is_some() && !starts_structured {
@@ -669,7 +671,7 @@ fn resolve_host_creation(
             .as_deref()
             .filter(|name| !name.is_empty())
             .unwrap_or(&body.tool);
-        let choices = crate::acp::option_catalog::thought_level_choices(agent);
+        let choices = aoe_core::acp::option_catalog::thought_level_choices(agent);
         if choices.is_empty() {
             warnings.push(format!("no known effort choices for ACP agent `{agent}`; passing `{effort}` through unchecked"));
         } else {
@@ -692,13 +694,14 @@ mod tests {
     #[serial_test::serial]
     fn plugin_owned_override_follows_the_configured_command() {
         let home = tempfile::tempdir().unwrap();
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
-        let _env = crate::session::test_support::EnvGuard::set(&[
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+        let _env = aoe_core::session::test_support::EnvGuard::set(&[
             ("HOME", home.path()),
             ("XDG_CONFIG_HOME", home.path()),
             ("USERPROFILE", home.path()),
         ]);
-        let _featured = crate::session::test_support::EnvGuard::unset(&["AOE_FEATURED_INDEX_PATH"]);
+        let _featured =
+            aoe_core::session::test_support::EnvGuard::unset(&["AOE_FEATURED_INDEX_PATH"]);
         let manifest = r#"id = "acme.cli-override"
 name = "CLI override"
 version = "1.0.0"
@@ -709,22 +712,22 @@ tool = "plugin-helper"
 command = "true"
 provider_versions = ["^18"]
 "#;
-        let dir = crate::plugin::plugins_dir()
+        let dir = aoe_core::plugin::plugins_dir()
             .unwrap()
             .join("acme.cli-override");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("aoe-plugin.toml"), manifest).unwrap();
-        crate::session::update_config(|config| {
+        aoe_core::session::update_config(|config| {
             config.plugins.insert(
                 "acme.cli-override".into(),
-                crate::session::PluginConfig {
-                    grant: Some(crate::session::CapabilityGrant {
+                aoe_core::session::PluginConfig {
+                    grant: Some(aoe_core::session::CapabilityGrant {
                         manifest_hash: aoe_plugin_api::PluginManifest::hash_bytes(
                             manifest.as_bytes(),
                         ),
                         capabilities: vec!["session.integration".into()],
                         env_policy: None,
-                        granted_at: crate::time::Timestamp::now(),
+                        granted_at: aoe_core::time::Timestamp::now(),
                     }),
                     ..Default::default()
                 },
@@ -732,10 +735,10 @@ provider_versions = ["^18"]
             config.session.default_tool = Some("plugin-helper".into());
         })
         .unwrap();
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
 
         for configured in ["", "   ", "true"] {
-            crate::session::update_config(|config| {
+            aoe_core::session::update_config(|config| {
                 config
                     .session
                     .agent_command_override
@@ -769,10 +772,10 @@ provider_versions = ["^18"]
     #[serial_test::serial]
     fn a_project_agent_outranks_the_profile_default_for_cli_creation() {
         let home = tempfile::tempdir().unwrap();
-        let _app = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _app = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let repo = home.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
-        crate::session::update_config(|config| {
+        aoe_core::session::update_config(|config| {
             for name in ["profile-agent", "project-agent"] {
                 config
                     .session
@@ -782,10 +785,10 @@ provider_versions = ["^18"]
             config.session.default_tool = Some("profile-agent".into());
         })
         .unwrap();
-        let scope = crate::session::ProjectScope::Global;
-        let mut project = crate::session::Project::new("repo", repo.to_string_lossy(), scope);
+        let scope = aoe_core::session::ProjectScope::Global;
+        let mut project = aoe_core::session::Project::new("repo", repo.to_string_lossy(), scope);
         project.overrides.default_tool = Some("project-agent".into());
-        crate::session::projects::add("default", scope, project, false).unwrap();
+        aoe_core::session::projects::add("default", scope, project, false).unwrap();
 
         let created = |path: &std::path::Path| {
             let body: CreateSessionBody =
@@ -805,34 +808,34 @@ provider_versions = ["^18"]
     #[serial_test::serial]
     fn a_project_default_of_the_bundled_agent_creates_structured_not_cursor() {
         let home = tempfile::tempdir().unwrap();
-        let _app = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _app = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let repo = home.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
-        crate::session::update_config(|config| {
+        aoe_core::session::update_config(|config| {
             config.session.default_tool = Some("claude".into());
-            config.acp.structured_view = crate::session::config::StructuredView::Terminal;
+            config.acp.structured_view = aoe_core::session::config::StructuredView::Terminal;
         })
         .unwrap();
-        let scope = crate::session::ProjectScope::Global;
-        let mut project = crate::session::Project::new("repo", repo.to_string_lossy(), scope);
-        project.overrides.default_tool = Some(crate::acp::quickstart::BUNDLED_AGENT.into());
-        crate::session::projects::add("default", scope, project, false).unwrap();
+        let scope = aoe_core::session::ProjectScope::Global;
+        let mut project = aoe_core::session::Project::new("repo", repo.to_string_lossy(), scope);
+        project.overrides.default_tool = Some(aoe_core::acp::quickstart::BUNDLED_AGENT.into());
+        aoe_core::session::projects::add("default", scope, project, false).unwrap();
 
         let body: CreateSessionBody =
             serde_json::from_value(serde_json::json!({ "path": repo, "tool": "" })).unwrap();
         let (body, _) = resolve_host_creation(body, Default::default(), None, None, "default")
             .expect("a project default of the bundled agent resolves");
-        assert_eq!(body.tool, crate::acp::quickstart::BUNDLED_AGENT);
-        assert_eq!(body.view, Some(crate::session::View::Structured));
+        assert_eq!(body.tool, aoe_core::acp::quickstart::BUNDLED_AGENT);
+        assert_eq!(body.view, Some(aoe_core::session::View::Structured));
 
         let body: CreateSessionBody = serde_json::from_value(
-            serde_json::json!({ "path": repo, "tool": crate::acp::quickstart::BUNDLED_AGENT }),
+            serde_json::json!({ "path": repo, "tool": aoe_core::acp::quickstart::BUNDLED_AGENT }),
         )
         .unwrap();
         let (body, _) = resolve_host_creation(body, Default::default(), None, None, "default")
             .expect("an explicit bundled agent resolves");
-        assert_eq!(body.tool, crate::acp::quickstart::BUNDLED_AGENT);
-        assert_eq!(body.view, Some(crate::session::View::Structured));
+        assert_eq!(body.tool, aoe_core::acp::quickstart::BUNDLED_AGENT);
+        assert_eq!(body.view, Some(aoe_core::session::View::Structured));
 
         let body: CreateSessionBody = serde_json::from_value(
             serde_json::json!({ "path": repo, "tool": "definitely-unknown-tool" }),
@@ -861,12 +864,12 @@ provider_versions = ["^18"]
     ) -> std::path::PathBuf {
         let repo = home.join("repo");
         std::fs::create_dir(&repo).unwrap();
-        crate::session::update_config(|config| config.sandbox.enabled_by_default = default)
+        aoe_core::session::update_config(|config| config.sandbox.enabled_by_default = default)
             .unwrap();
-        let scope = crate::session::ProjectScope::Global;
-        let mut project = crate::session::Project::new("repo", repo.to_string_lossy(), scope);
+        let scope = aoe_core::session::ProjectScope::Global;
+        let mut project = aoe_core::session::Project::new("repo", repo.to_string_lossy(), scope);
         project.overrides.sandbox_enabled = setting;
-        crate::session::projects::add("default", scope, project, false).unwrap();
+        aoe_core::session::projects::add("default", scope, project, false).unwrap();
         repo
     }
 
@@ -879,7 +882,7 @@ provider_versions = ["^18"]
         if request["tool"].is_null() {
             request["tool"] = "".into();
         }
-        let options = crate::daemon::CliCreationOptions {
+        let options = aoe_core::daemon::CliCreationOptions {
             no_sandbox,
             ..Default::default()
         };
@@ -899,8 +902,8 @@ provider_versions = ["^18"]
     fn assert_the_project_setting_replaces_the_default(default: bool) {
         use serde_json::json;
         let home = tempfile::tempdir().unwrap();
-        let _app = crate::session::test_support::isolate_app_dir_at(home.path());
-        let _runtime = crate::session::test_support::probing_container_runtime(home.path());
+        let _app = aoe_core::session::test_support::isolate_app_dir_at(home.path());
+        let _runtime = aoe_core::session::test_support::probing_container_runtime(home.path());
         let repo = project_with_sandbox(home.path(), default, Some(!default));
         for (case, request, inherited_tool, expected) in [
             ("no project", json!({ "path": home.path() }), None, default),
@@ -916,9 +919,9 @@ provider_versions = ["^18"]
             let sandboxed = resolve_sandbox(request, false, inherited_tool).unwrap();
             assert_eq!(sandboxed, expected, "{case}");
         }
-        crate::session::projects::update_overrides(
+        aoe_core::session::projects::update_overrides(
             "default",
-            crate::session::ProjectScope::Global,
+            aoe_core::session::ProjectScope::Global,
             "repo",
             |overrides| overrides.sandbox_enabled = None,
         )
@@ -957,8 +960,8 @@ provider_versions = ["^18"]
             ("--no-sandbox", json!({}), true, false),
         ] {
             let home = tempfile::tempdir().unwrap();
-            let _app = crate::session::test_support::isolate_app_dir_at(home.path());
-            let _runtime = crate::session::test_support::probing_container_runtime(home.path());
+            let _app = aoe_core::session::test_support::isolate_app_dir_at(home.path());
+            let _runtime = aoe_core::session::test_support::probing_container_runtime(home.path());
             let mut request = request;
             request["path"] = json!(project_with_sandbox(
                 home.path(),
@@ -979,11 +982,11 @@ provider_versions = ["^18"]
     fn an_unreadable_project_registry_refuses_a_request_without_a_sandbox_flag() {
         use serde_json::json;
         let home = tempfile::tempdir().unwrap();
-        let _app = crate::session::test_support::isolate_app_dir_at(home.path());
-        let _runtime = crate::session::test_support::failing_container_runtime(home.path());
+        let _app = aoe_core::session::test_support::isolate_app_dir_at(home.path());
+        let _runtime = aoe_core::session::test_support::failing_container_runtime(home.path());
         let repo = home.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
-        crate::session::update_config(|config| {
+        aoe_core::session::update_config(|config| {
             config
                 .session
                 .custom_agents
@@ -991,7 +994,9 @@ provider_versions = ["^18"]
         })
         .unwrap();
         std::fs::write(
-            crate::session::get_app_dir().unwrap().join("projects.json"),
+            aoe_core::session::get_app_dir()
+                .unwrap()
+                .join("projects.json"),
             "{ not json",
         )
         .unwrap();
@@ -1056,9 +1061,9 @@ mod parent_sandbox_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn cli_fork_inherits_sandbox_image_extra_env_and_hook_env() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
-        crate::session::update_config(|config| {
+        aoe_core::session::update_config(|config| {
             config
                 .session
                 .custom_agents

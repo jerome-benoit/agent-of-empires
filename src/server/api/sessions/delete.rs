@@ -22,9 +22,9 @@ pub(crate) async fn purge_session_artifacts(
     id: &str,
     instance: Instance,
     body: &DeleteSessionBody,
-    recent_entry: Option<crate::session::RecentProjectEntry>,
-    additional_protection: Option<crate::session::path_identity::CleanupProtection>,
-    selection: Option<crate::session::deletion::PurgeSelection>,
+    recent_entry: Option<aoe_core::session::RecentProjectEntry>,
+    additional_protection: Option<aoe_core::session::path_identity::CleanupProtection>,
+    selection: Option<aoe_core::session::deletion::PurgeSelection>,
 ) -> anyhow::Result<PurgeOutcome> {
     let outcome = purge_session_artifacts_inner(
         state,
@@ -50,12 +50,12 @@ async fn purge_session_artifacts_inner(
     id: &str,
     instance: Instance,
     body: &DeleteSessionBody,
-    recent_entry: Option<crate::session::RecentProjectEntry>,
-    additional_protection: Option<crate::session::path_identity::CleanupProtection>,
-    selection: Option<crate::session::deletion::PurgeSelection>,
+    recent_entry: Option<aoe_core::session::RecentProjectEntry>,
+    additional_protection: Option<aoe_core::session::path_identity::CleanupProtection>,
+    selection: Option<aoe_core::session::deletion::PurgeSelection>,
     #[cfg(test)] observe: PurgeObserver<'_>,
 ) -> anyhow::Result<PurgeOutcome> {
-    use crate::session::deletion::{DeletionDisposition, PurgeTransaction};
+    use aoe_core::session::deletion::{DeletionDisposition, PurgeTransaction};
     if state.cityhall_mode && !instance.is_structured() {
         anyhow::bail!(super::lifecycle::LifecycleTargetError::CityHall);
     }
@@ -72,7 +72,7 @@ async fn purge_session_artifacts_inner(
         .zip(body.expected_generation)
         .zip(body.expected_trash_lifecycle_id.as_ref())
         .map(|((trashed_at, lifecycle_generation), trash_lifecycle_id)| {
-            crate::session::deletion::TrashPurgeConsent {
+            aoe_core::session::deletion::TrashPurgeConsent {
                 trashed_at,
                 trash_lifecycle_id: trash_lifecycle_id.clone(),
                 lifecycle_generation,
@@ -81,10 +81,10 @@ async fn purge_session_artifacts_inner(
         });
     anyhow::ensure!(
         !body.expected_trash || consent.is_some(),
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     if body.drop_failed {
-        let consent = consent.ok_or(crate::session::LifecycleReservationError::Superseded)?;
+        let consent = consent.ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
         let retirement = state.acp_supervisor.capture_retirement(id)?;
         let worker_state = state.clone();
         let status_id = id.to_owned();
@@ -95,8 +95,8 @@ async fn purge_session_artifacts_inner(
                 &worker_profile,
                 None,
             )?;
-            crate::session::deletion::drop_failed_purge(&store, &status_id, &consent)?
-                .ok_or_else(|| crate::session::LifecycleReservationError::Superseded.into())
+            aoe_core::session::deletion::drop_failed_purge(&store, &status_id, &consent)?
+                .ok_or_else(|| aoe_core::session::LifecycleReservationError::Superseded.into())
         })
         .await??;
         let mut cleanup_errors = Vec::new();
@@ -139,7 +139,7 @@ async fn purge_session_artifacts_inner(
     } else {
         (None, None)
     };
-    let request = crate::session::deletion::DeletionRequest {
+    let request = aoe_core::session::deletion::DeletionRequest {
         session_id: id.to_owned(),
         instance,
         delete_worktree: body.delete_worktree,
@@ -268,7 +268,7 @@ async fn purge_session_artifacts_inner(
             });
         }
         DeletionDisposition::Busy | DeletionDisposition::Superseded => {
-            anyhow::bail!(crate::session::LifecycleReservationError::Superseded)
+            anyhow::bail!(aoe_core::session::LifecycleReservationError::Superseded)
         }
         DeletionDisposition::Failed => {
             if result
@@ -292,7 +292,7 @@ async fn purge_session_artifacts_inner(
     };
     release_removed_session_locks(state, id, &profile).await?;
     if let Some(entry) = recent_entry {
-        if let Err(error) = crate::session::record_recent_project(entry) {
+        if let Err(error) = aoe_core::session::record_recent_project(entry) {
             tracing::warn!(target: "http.api.sessions", %error, "recording recent project after delete failed");
         }
     }
@@ -324,10 +324,10 @@ pub(crate) fn release_removed_session_locks_blocking(
     id: &str,
     profile: &str,
 ) -> anyhow::Result<bool> {
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
     let store =
         crate::server::session_store::NativeSessionStore::open(state.clone(), profile, None)?;
-    let _identity = crate::session::acquire_session_identity_lock()?;
+    let _identity = aoe_core::session::acquire_session_identity_lock()?;
     let _lifecycle = store.storage().acquire_instance_lifecycle_lock(id)?;
     store.check_available()?;
     if store.load()?.iter().any(|row| row.id == id) {
@@ -352,7 +352,7 @@ fn prune_unused_session_locks(state: &AppState, id: &str) {
 pub(super) async fn finish_structured_purge(
     state: &AppState,
     id: &str,
-    retirement: &crate::acp::supervisor::RetirementTarget,
+    retirement: &aoe_core::acp::supervisor::RetirementTarget,
 ) -> anyhow::Result<()> {
     state
         .acp_supervisor
@@ -362,14 +362,14 @@ pub(super) async fn finish_structured_purge(
 }
 
 /// Native bookkeeping is irreversible cleanup and shares the committed authority fence.
-pub(super) async fn finish_committed_purge<S: crate::session::SessionStore + 'static>(
+pub(super) async fn finish_committed_purge<S: aoe_core::session::SessionStore + 'static>(
     state: Arc<AppState>,
-    committed: crate::session::deletion::CommittedPurge<S>,
-) -> anyhow::Result<crate::session::deletion::DeletionResult> {
+    committed: aoe_core::session::deletion::CommittedPurge<S>,
+) -> anyhow::Result<aoe_core::session::deletion::DeletionResult> {
     let structured = committed.is_structured();
     Ok(tokio::task::spawn_blocking(move || {
         committed.finish(|id, original_store| {
-            use crate::session::SessionStore;
+            use aoe_core::session::SessionStore;
             let store = crate::server::session_store::NativeSessionStore::open(
                 state.clone(),
                 original_store.storage().profile(),
@@ -413,9 +413,9 @@ pub(super) async fn pane_session_row_removed(
     state: &Arc<AppState>,
     id: &str,
     profile: &str,
-    disposition: crate::session::deletion::DeletionDisposition,
+    disposition: aoe_core::session::deletion::DeletionDisposition,
 ) -> bool {
-    use crate::session::deletion::DeletionDisposition;
+    use aoe_core::session::deletion::DeletionDisposition;
     match disposition {
         DeletionDisposition::Removed => true,
         DeletionDisposition::Failed => {
@@ -448,20 +448,20 @@ fn session_row_present(state: &Arc<AppState>, id: &str, profile: &str) -> anyhow
     // Read the rows without the canonical health gate: a failed directory sync marks the
     // profile `Degraded` only after it replaced the row, and that is the state this question
     // exists to resolve.
-    let storage = crate::session::Storage::open(profile, state.file_watch.clone())?;
-    let _identity = crate::session::acquire_session_identity_lock()?;
+    let storage = aoe_core::session::Storage::open(profile, state.file_watch.clone())?;
+    let _identity = aoe_core::session::acquire_session_identity_lock()?;
     let _lifecycle = storage.acquire_instance_lifecycle_lock(id)?;
     Ok(storage.load()?.iter().any(|row| row.id == id))
 }
 
 fn cleanup_abandoned_native(state: Arc<AppState>, instance: Instance) -> anyhow::Result<()> {
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
     let store = crate::server::session_store::NativeSessionStore::open(
         state.clone(),
         &instance.source_profile,
         None,
     )?;
-    let _identity = crate::session::acquire_session_identity_lock()?;
+    let _identity = aoe_core::session::acquire_session_identity_lock()?;
     let _lifecycle = store
         .storage()
         .acquire_instance_lifecycle_lock(&instance.id)?;
@@ -475,7 +475,7 @@ fn cleanup_abandoned_native(state: Arc<AppState>, instance: Instance) -> anyhow:
     }
     let id = instance.id.clone();
     prune_unused_session_locks(&state, &id);
-    crate::session::deletion::cleanup_abandoned_session(instance);
+    aoe_core::session::deletion::cleanup_abandoned_session(instance);
     // Report a transcript that stayed stored, but only after the rest of the cleanup ran:
     // nothing retries this path once its caller has dropped the row.
     state.acp_event_store.delete_session_checked(&id)?;
@@ -496,7 +496,7 @@ pub(crate) async fn recover_pending_purges(state: &Arc<AppState>) {
     loop {
         let selection = match tokio::task::spawn_blocking(move || {
             let mut attempted = attempted;
-            let committed = crate::session::deletion::recover_committed_purge(&mut attempted);
+            let committed = aoe_core::session::deletion::recover_committed_purge(&mut attempted);
             (committed, attempted)
         })
         .await
@@ -580,13 +580,13 @@ pub(crate) async fn reconcile_worktree_paths(
     state: &Arc<AppState>,
 ) -> std::collections::HashSet<String> {
     let mut failed = std::collections::HashSet::new();
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
 
     if state.read_only {
         return failed;
     }
     let _namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return failed;
     }
     let candidates: Vec<String> = state
@@ -615,7 +615,7 @@ pub(crate) async fn reconcile_worktree_paths(
         let worker_id = id.clone();
         let cityhall = state.cityhall_mode;
         let result = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            let _identity = crate::session::acquire_session_identity_lock()?;
+            let _identity = aoe_core::session::acquire_session_identity_lock()?;
             anyhow::ensure!(!profile.is_empty(), "session has no source profile");
             let store = crate::server::session_store::NativeSessionStore::open(
                 worker_state,
@@ -628,7 +628,7 @@ pub(crate) async fn reconcile_worktree_paths(
             if cityhall && !row.is_structured() {
                 anyhow::bail!(super::lifecycle::LifecycleTargetError::CityHall);
             }
-            crate::session::worktree_reconcile::reconcile_and_persist_locked(
+            aoe_core::session::worktree_reconcile::reconcile_and_persist_locked(
                 &store,
                 &mut row,
                 &mut Default::default(),
@@ -660,13 +660,13 @@ pub(crate) async fn reconcile_worktree_paths(
 pub(crate) async fn reconcile_trashed_worktrees(
     state: &Arc<AppState>,
 ) -> std::collections::HashSet<String> {
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
     let mut failed = std::collections::HashSet::new();
     if state.read_only {
         return failed;
     }
     let _namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return failed;
     }
     let candidates: Vec<String> = state
@@ -705,7 +705,7 @@ pub(crate) async fn reconcile_trashed_worktrees(
             else {
                 return Ok(());
             };
-            crate::session::trash::reconcile_trashed_transition(&store, &mut instance)?;
+            aoe_core::session::trash::reconcile_trashed_transition(&store, &mut instance)?;
             Ok(())
         })
         .await;
@@ -739,7 +739,7 @@ pub(crate) async fn purge_expired_trash(state: &Arc<AppState>) {
         .runtime
         .purge_namespace_lease(&state.profile_namespace)
         .await;
-    let now = crate::time::Timestamp::now();
+    let now = aoe_core::time::Timestamp::now();
     let candidates: Vec<String> = state
         .instances
         .read()
@@ -771,7 +771,7 @@ pub(crate) async fn purge_expired_trash(state: &Arc<AppState>) {
         let profile = instance.source_profile.clone();
         let worker_state = state.clone();
         let config = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            use crate::session::SessionStore;
+            use aoe_core::session::SessionStore;
             crate::server::session_store::NativeSessionStore::open(worker_state, &profile, None)?
                 .configuration(Some(&profile))
         })
@@ -783,14 +783,14 @@ pub(crate) async fn purge_expired_trash(state: &Arc<AppState>) {
                 continue;
             }
         };
-        if !crate::session::trash::is_expired(
+        if !aoe_core::session::trash::is_expired(
             &instance,
             config.session.trash_retention_minutes,
             now,
         ) {
             continue;
         }
-        let recent_entry = crate::session::recent_project_entry_for(&instance);
+        let recent_entry = aoe_core::session::recent_project_entry_for(&instance);
         let body = DeleteSessionBody {
             delete_worktree: config.worktree.auto_cleanup
                 && instance.has_managed_worktree_or_workspace(),
@@ -818,14 +818,14 @@ pub(crate) async fn purge_expired_trash(state: &Arc<AppState>) {
 
 /// Next retention sweep delay, from the global window and every profile's, so
 /// a session trashed into any profile is honored within its slack. Merges
-/// without [`resolve_config`](crate::session::config::profile_config::resolve_config),
+/// without [`resolve_config`](aoe_core::session::config::profile_config::resolve_config),
 /// which reinstalls and re-warns about status rules on every call.
 pub(crate) fn trash_sweep_interval() -> std::time::Duration {
-    use crate::session::config::profile_config::{load_profile_config, merge_configs};
-    let Ok(global) = crate::session::config::Config::load() else {
-        return crate::session::trash::sweep_interval([]);
+    use aoe_core::session::config::profile_config::{load_profile_config, merge_configs};
+    let Ok(global) = aoe_core::session::config::Config::load() else {
+        return aoe_core::session::trash::sweep_interval([]);
     };
-    let profiles = crate::session::list_profiles().unwrap_or_default();
+    let profiles = aoe_core::session::list_profiles().unwrap_or_default();
     let windows = profiles.iter().filter_map(|profile| {
         load_profile_config(profile).ok().map(|pc| {
             merge_configs(global.clone(), &pc)
@@ -833,7 +833,7 @@ pub(crate) fn trash_sweep_interval() -> std::time::Duration {
                 .trash_retention_minutes
         })
     });
-    crate::session::trash::sweep_interval(
+    aoe_core::session::trash::sweep_interval(
         std::iter::once(global.session.trash_retention_minutes).chain(windows),
     )
 }
@@ -846,7 +846,7 @@ pub(super) fn release_orphaned_launch(state: &AppState, row: &mut Instance) {
     if row.status == Status::Creating && !state.session_service.has_active_creation(&row.id) {
         let generation = row.lifecycle_generation;
         row.release_lifecycle_reservation_if_owned(
-            crate::session::LifecycleOperation::Launch,
+            aoe_core::session::LifecycleOperation::Launch,
             generation,
         );
     }
@@ -913,7 +913,7 @@ pub async fn delete_session(
         let worker_state = state.clone();
         let worker_id = id.clone();
         let instance = match tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            use crate::session::SessionStore;
+            use aoe_core::session::SessionStore;
             let store = crate::server::session_store::NativeSessionStore::open(
                 worker_state.clone(),
                 &profile,
@@ -951,7 +951,7 @@ pub async fn delete_session(
         let Some(instance) = instance else {
             return crate::server::api::session_not_found();
         };
-        let recent_entry = crate::session::recent_project_entry_for(&instance);
+        let recent_entry = aoe_core::session::recent_project_entry_for(&instance);
         let result =
             purge_session_artifacts(&state, &id, instance, &body, recent_entry, None, None).await;
         drop(guard);
@@ -963,7 +963,8 @@ pub async fn delete_session(
                 if let Some(response) = super::lifecycle::lifecycle_rejection(&state, &error) {
                     return response;
                 }
-                if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+                if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy
+                {
                     return StatusCode::SERVICE_UNAVAILABLE.into_response();
                 }
                 if error.is::<PurgeCleanupFailed>() {
@@ -977,7 +978,7 @@ pub async fn delete_session(
                     return crate::server::runtime::mutation_response(
                         &snapshot.value.cursor,
                         crate::server::api::api_error_with_code_header(
-                            crate::daemon::ApiErrorCode::PurgeFailed,
+                            aoe_core::daemon::ApiErrorCode::PurgeFailed,
                             error.to_string(),
                         ),
                     );
@@ -1016,7 +1017,7 @@ pub async fn delete_session(
 /// consent to each row's own trash lifecycle, so a client snapshot is never trusted.
 pub async fn empty_trash(
     State(state): State<Arc<AppState>>,
-    body: Result<Json<crate::daemon::EmptyTrashBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<Json<aoe_core::daemon::EmptyTrashBody>, axum::extract::rejection::JsonRejection>,
 ) -> axum::response::Response {
     if state.read_only {
         return crate::server::api::read_only_response();
@@ -1039,7 +1040,7 @@ pub async fn empty_trash(
 }
 
 async fn empty_trash_owned(state: Arc<AppState>, profile: String) -> axum::response::Response {
-    use crate::daemon::{
+    use aoe_core::daemon::{
         EmptyTrashOutcome, GroupSessionFailure, GroupSessionFailureCode, GroupSessionOutcome,
         RuntimeHealth,
     };
@@ -1115,29 +1116,29 @@ async fn empty_trash_owned(state: Arc<AppState>, profile: String) -> axum::respo
             use_cleanup_defaults: true,
             ..Default::default()
         };
-        let recent_entry = crate::session::recent_project_entry_for(&instance);
+        let recent_entry = aoe_core::session::recent_project_entry_for(&instance);
         match purge_session_artifacts(&state, &id, instance, &body, recent_entry, None, None).await
         {
             Ok(purge) => outcome
                 .sessions
                 .push(GroupSessionOutcome { id, outcome: purge }),
             Err(error) => {
-                if error.is::<crate::session::NativeStoreUnavailable>()
+                if error.is::<aoe_core::session::NativeStoreUnavailable>()
                     || *state.canonical_health.read().await != RuntimeHealth::Healthy
                 {
                     return StatusCode::SERVICE_UNAVAILABLE.into_response();
                 }
                 let (code, message) =
-                    match error.downcast_ref::<crate::session::LifecycleReservationError>() {
-                        Some(crate::session::LifecycleReservationError::Busy(crate::session::LifecycleOperation::Trash)) => (
+                    match error.downcast_ref::<aoe_core::session::LifecycleReservationError>() {
+                        Some(aoe_core::session::LifecycleReservationError::Busy(aoe_core::session::LifecycleOperation::Trash)) => (
                             GroupSessionFailureCode::LifecycleBusy,
                             "Trash is in progress or unfinished; if interrupted, retry Trash before purging",
                         ),
-                        Some(crate::session::LifecycleReservationError::Busy(_)) => (
+                        Some(aoe_core::session::LifecycleReservationError::Busy(_)) => (
                             GroupSessionFailureCode::LifecycleBusy,
                             "Session lifecycle is busy",
                         ),
-                        Some(crate::session::LifecycleReservationError::Superseded) => (
+                        Some(aoe_core::session::LifecycleReservationError::Superseded) => (
                             GroupSessionFailureCode::Superseded,
                             "Session changed before purge",
                         ),
@@ -1173,10 +1174,10 @@ async fn empty_trash_owned(state: Arc<AppState>, profile: String) -> axum::respo
 pub async fn abandon_purge(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    body: Result<Json<crate::daemon::AbandonPurgeBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<Json<aoe_core::daemon::AbandonPurgeBody>, axum::extract::rejection::JsonRejection>,
 ) -> impl IntoResponse {
     use super::lifecycle::{lifecycle_rejection, LifecycleTargetError};
-    use crate::session::{LifecycleOperation, SessionStore};
+    use aoe_core::session::{LifecycleOperation, SessionStore};
 
     if state.read_only {
         return crate::server::api::read_only_response();
@@ -1234,13 +1235,13 @@ pub async fn abandon_purge(
                     .as_ref()
                     .filter(|reservation| {
                         reservation.op != LifecycleOperation::Purge
-                            && row.has_fresh_lifecycle_reservation(crate::time::Timestamp::now())
+                            && row.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now())
                     })
                     .map(|reservation| reservation.op);
                 return Err(holder
                     .map_or(
-                        crate::session::LifecycleReservationError::Superseded,
-                        crate::session::LifecycleReservationError::Busy,
+                        aoe_core::session::LifecycleReservationError::Superseded,
+                        aoe_core::session::LifecycleReservationError::Busy,
                     )
                     .into());
             }
@@ -1314,7 +1315,7 @@ pub struct DeleteWorkspaceBody {
 
 #[derive(Clone, Deserialize)]
 pub struct TrashPurgeConsent {
-    pub expected_trashed_at: crate::time::Timestamp,
+    pub expected_trashed_at: aoe_core::time::Timestamp,
     pub expected_trash_lifecycle_id: String,
     pub expected_generation: u64,
 }
@@ -1376,7 +1377,7 @@ pub(super) fn order_workspace_deletion(
 async fn workspace_dirty_message(instance: Instance, session_ids: Vec<String>) -> Option<String> {
     tokio::task::spawn_blocking(move || {
         let ids: Vec<&str> = session_ids.iter().map(String::as_str).collect();
-        let kept = crate::session::deletion::paths_in_use_except(&ids);
+        let kept = aoe_core::session::deletion::paths_in_use_except(&ids);
         workspace_dirty_message_blocking(&instance, &kept)
     })
     .await
@@ -1385,12 +1386,12 @@ async fn workspace_dirty_message(instance: Instance, session_ids: Vec<String>) -
 
 fn workspace_dirty_message_blocking(
     instance: &Instance,
-    kept: &crate::session::deletion::PathsInUse,
+    kept: &aoe_core::session::deletion::PathsInUse,
 ) -> Option<String> {
     if let Some(wt) = &instance.worktree_info {
         let path = std::path::PathBuf::from(&instance.project_path);
         if wt.managed_by_aoe && !kept.covers(&path) {
-            if let Some(msg) = crate::git::cleanup::dirty_worktree_message(&path) {
+            if let Some(msg) = aoe_core::git::cleanup::dirty_worktree_message(&path) {
                 return Some(msg);
             }
         }
@@ -1400,7 +1401,7 @@ fn workspace_dirty_message_blocking(
             for repo in &ws.repos {
                 if repo.managed_by_aoe {
                     let path = std::path::PathBuf::from(&repo.worktree_path);
-                    if let Some(msg) = crate::git::cleanup::dirty_worktree_message(&path) {
+                    if let Some(msg) = aoe_core::git::cleanup::dirty_worktree_message(&path) {
                         return Some(format!("{}: {}", repo.name, msg));
                     }
                 }
@@ -1473,7 +1474,7 @@ pub(super) async fn purge_workspace_artifacts(
         if let Some(owner) = owner {
             let profile = owner.source_profile.clone();
             let protection = tokio::task::spawn_blocking(move || {
-                crate::session::Storage::new_unwatched(&profile)?
+                aoe_core::session::Storage::new_unwatched(&profile)?
                     .cleanup_protection_excluding(&selected)
             })
             .await
@@ -1514,7 +1515,7 @@ pub(super) async fn purge_workspace_artifacts(
             continue;
         };
 
-        let recent_entry = crate::session::recent_project_entry_for(&instance);
+        let recent_entry = aoe_core::session::recent_project_entry_for(&instance);
         let protection = (id == owner_id).then(|| owner_protection.take()).flatten();
         match purge_session_artifacts(state, &id, instance, &body, recent_entry, protection, None)
             .await
@@ -1547,8 +1548,8 @@ pub(super) async fn purge_workspace_artifacts(
                     id: id.clone(),
                     error: msg.to_string(),
                     busy: matches!(
-                        msg.downcast_ref::<crate::session::LifecycleReservationError>(),
-                        Some(crate::session::LifecycleReservationError::Busy(_))
+                        msg.downcast_ref::<aoe_core::session::LifecycleReservationError>(),
+                        Some(aoe_core::session::LifecycleReservationError::Busy(_))
                     ),
                 });
                 // The owner remains intact when a sibling cannot be safely removed.
@@ -1660,7 +1661,7 @@ pub async fn delete_workspace(
         if deleted.is_empty() && kept.is_empty() && !busy.is_empty() {
             return (
                 StatusCode::CONFLICT,
-                crate::daemon::ApiErrorCode::LifecycleLocked.header(),
+                aoe_core::daemon::ApiErrorCode::LifecycleLocked.header(),
                 Json(serde_json::json!({
                     "error": "lifecycle_busy",
                     "message": "Sessions are busy with another operation; nothing changed, retry when it finishes",
@@ -1709,19 +1710,19 @@ pub async fn delete_workspace(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::supervisor::SupervisorError;
+    use aoe_core::acp::supervisor::SupervisorError;
 
     #[tokio::test]
     #[serial_test::serial]
     async fn structured_purge_fences_spawn_from_retirement_capture_through_cleanup(
     ) -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let app_dir = crate::session::get_app_dir()?;
-        crate::session::purge_owners::initialize(&app_dir)?;
-        crate::tmux::tool_retirement::initialize(&app_dir)?;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let app_dir = aoe_core::session::get_app_dir()?;
+        aoe_core::session::purge_owners::initialize(&app_dir)?;
+        aoe_core::tmux::tool_retirement::initialize(&app_dir)?;
         let project = tempfile::tempdir()?;
         let mut row = Instance::new("purge admission", project.path().to_str().unwrap());
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         row.source_profile = "default".into();
         let id = row.id.clone();
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);

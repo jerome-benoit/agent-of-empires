@@ -25,9 +25,9 @@ pub(super) enum Dropped {
 /// tmux-free so the choice-to-field mapping is unit-testable without a
 /// real pane; `execute_permission_response` is the only caller.
 pub(super) fn permission_response_tokens<'a>(
-    response: &crate::agents::PermissionResponse<'a>,
+    response: &aoe_core::agents::PermissionResponse<'a>,
     choice: crate::tui::dialogs::PermissionResponseChoice,
-) -> Option<&'a [crate::agents::KeyToken<'a>]> {
+) -> Option<&'a [aoe_core::agents::KeyToken<'a>]> {
     use crate::tui::dialogs::PermissionResponseChoice::*;
     match choice {
         Allow => Some(response.allow),
@@ -39,12 +39,12 @@ pub(super) fn permission_response_tokens<'a>(
 /// Types `message` into the session's live pane, resolved once so the draft check and the keys
 /// address the same pane. `Err` is the dialog text.
 fn deliver_to_live_pane(
-    inst: &crate::session::Instance,
-    tmux: &crate::tmux::Session,
+    inst: &aoe_core::session::Instance,
+    tmux: &aoe_core::tmux::Session,
     check_draft: bool,
     message: &str,
     delay: u64,
-    pinned_pane: Option<&crate::daemon::AgentPaneIdentity>,
+    pinned_pane: Option<&aoe_core::daemon::AgentPaneIdentity>,
 ) -> Result<(), String> {
     let failed = |e: anyhow::Error| format!("Failed to send message: {e}");
     let resolved;
@@ -52,7 +52,7 @@ fn deliver_to_live_pane(
         Some(pane) => pane.pane_id.as_str(),
         None => {
             resolved = tmux
-                .live_pane_target_with_deadline(&crate::tmux::TmuxCommandDeadline::new())
+                .live_pane_target_with_deadline(&aoe_core::tmux::TmuxCommandDeadline::new())
                 .map_err(failed)?;
             &resolved
         }
@@ -60,23 +60,23 @@ fn deliver_to_live_pane(
     let receipt = tmux.observe_input_pane(pane).map_err(failed)?;
     // Checked once: a wait here would freeze the TUI, and the person can see the pane.
     if check_draft
-        && inst.input_line_in(tmux, pane, &crate::tmux::TmuxCommandDeadline::new())
-            == crate::tmux::InputLine::Draft
+        && inst.input_line_in(tmux, pane, &aoe_core::tmux::TmuxCommandDeadline::new())
+            == aoe_core::tmux::InputLine::Draft
     {
-        return Err(crate::tmux::InputLine::BUSY_MESSAGE.to_string());
+        return Err(aoe_core::tmux::InputLine::BUSY_MESSAGE.to_string());
     }
     #[cfg(test)]
-    crate::tmux::test_helpers::after_input_check(pane);
+    aoe_core::tmux::test_helpers::after_input_check(pane);
     if let Some(pinned) = pinned_pane {
         tmux.send_keys_to_agent_pane(pinned, &receipt, message, delay)
     } else {
-        crate::tmux::Session::send_keys_to_observed_pane(&receipt, message, delay, || {})
+        aoe_core::tmux::Session::send_keys_to_observed_pane(&receipt, message, delay, || {})
     }
     .map_err(failed)
 }
 
 impl HomeView {
-    pub fn set_instance_status(&mut self, id: &str, status: crate::session::Status) {
+    pub fn set_instance_status(&mut self, id: &str, status: aoe_core::session::Status) {
         self.mutate_instance(id, |inst| inst.status = status);
     }
 
@@ -93,14 +93,17 @@ impl HomeView {
         }
         if let Err(error) = self
             .session_feed
-            .submit(id.to_owned(), crate::daemon::SessionMutation::Access)
+            .submit(id.to_owned(), aoe_core::daemon::SessionMutation::Access)
         {
             tracing::warn!(target: "tui.home", session_id = %id, %error, "access request refused");
         }
     }
 
     /// Why the session's agent must not start or take input, if it is archived or trashed.
-    pub(super) fn start_blocked(&self, session_id: &str) -> Option<crate::session::StartBlocked> {
+    pub(super) fn start_blocked(
+        &self,
+        session_id: &str,
+    ) -> Option<aoe_core::session::StartBlocked> {
         self.get_instance(session_id)?.ensure_startable().err()
     }
 
@@ -290,7 +293,7 @@ impl HomeView {
             return;
         };
         // A recovered Send keeps the daemon's exact pane through the draft check and Enter.
-        let tmux_session = crate::tmux::Session::from_name(tmux_name);
+        let tmux_session = aoe_core::tmux::Session::from_name(tmux_name);
         // Agent gets a tool-specific Enter delay so paste-burst-aware
         // agents (e.g. Codex) don't swallow the final Enter. Shells in
         // the paired terminal panes don't need the delay.
@@ -306,14 +309,15 @@ impl HomeView {
                 match inst.lock_for_input(recovery.map(|r| r.generation)) {
                     Ok(lock) => Some(lock),
                     Err(e) => {
-                        let refusal =
-                            match e.downcast_ref::<crate::session::LifecycleReservationError>() {
-                                Some(crate::session::LifecycleReservationError::Superseded) => {
-                                    "The agent changed before the message was sent. Try again."
-                                        .to_string()
-                                }
-                                _ => e.to_string(),
-                            };
+                        let refusal = match e
+                            .downcast_ref::<aoe_core::session::LifecycleReservationError>()
+                        {
+                            Some(aoe_core::session::LifecycleReservationError::Superseded) => {
+                                "The agent changed before the message was sent. Try again."
+                                    .to_string()
+                            }
+                            _ => e.to_string(),
+                        };
                         self.refuse_send(session_id, target, &inst.title, message, &refusal);
                         return;
                     }
@@ -364,9 +368,9 @@ impl HomeView {
             return;
         }
         let definition = if inst.declared_agent().is_some() {
-            crate::agents::get_agent(&inst.tool)
+            aoe_core::agents::get_agent(&inst.tool)
         } else {
-            crate::agents::execution_definition(&inst.tool, &inst.command)
+            aoe_core::agents::execution_definition(&inst.tool, &inst.command)
         };
         let Some(response) = definition.and_then(|a| a.permission_response) else {
             return;
@@ -374,7 +378,7 @@ impl HomeView {
         let Some(tokens) = permission_response_tokens(&response, choice) else {
             return;
         };
-        let tmux_session = match crate::tmux::Session::new(&inst.id, &inst.title) {
+        let tmux_session = match aoe_core::tmux::Session::new(&inst.id, &inst.title) {
             Ok(s) => s,
             Err(e) => {
                 self.info_dialog = Some(InfoDialog::new(
@@ -403,7 +407,7 @@ impl HomeView {
         &mut self,
         session_id: &str,
         choice: crate::tui::dialogs::PermissionResponseChoice,
-        agent: &crate::plugin::agent_integration::DeclaredAgent,
+        agent: &aoe_core::plugin::agent_integration::DeclaredAgent,
     ) {
         if !self.session_feed.native_interaction_available() {
             self.info_dialog = Some(InfoDialog::new(
@@ -424,7 +428,7 @@ impl HomeView {
             return;
         };
         if inst.is_structured()
-            || crate::plugin::agent_integration::replies_configured(inst)
+            || aoe_core::plugin::agent_integration::replies_configured(inst)
             || !inst
                 .declared_agent()
                 .is_some_and(|current| current.same_identity(agent))
@@ -435,7 +439,7 @@ impl HomeView {
             ));
             return;
         }
-        let tmux = match crate::tmux::Session::new(&inst.id, &inst.title) {
+        let tmux = match aoe_core::tmux::Session::new(&inst.id, &inst.title) {
             Ok(session) => session,
             Err(error) => {
                 self.info_dialog = Some(InfoDialog::new("Respond Failed", &error.to_string()));
@@ -477,8 +481,8 @@ impl HomeView {
 #[cfg(test)]
 mod permission_response_tokens_tests {
     use super::*;
-    use crate::agents::{KeyToken, PermissionResponse};
     use crate::tui::dialogs::PermissionResponseChoice;
+    use aoe_core::agents::{KeyToken, PermissionResponse};
 
     #[test]
     fn maps_each_choice_to_its_own_field() {
@@ -513,12 +517,12 @@ mod permission_response_tokens_tests {
 #[cfg(all(test, unix))]
 mod deliver_to_live_pane_tests {
     use super::*;
-    use crate::tmux::test_helpers::{
+    use aoe_core::tmux::test_helpers::{
         on_input_checked, on_text_typed, only_pane_id, split_pane, TmuxTestSession,
     };
 
     fn pane_shows(pane: &str, text: &str) -> bool {
-        crate::tmux::tmux_command()
+        aoe_core::tmux::tmux_command()
             .args(["capture-pane", "-p", "-t", pane])
             .output()
             .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(text))
@@ -526,7 +530,7 @@ mod deliver_to_live_pane_tests {
 
     /// The pane's screen; a failed capture fails the test rather than reading as nothing typed.
     fn captured(pane: &str) -> String {
-        let out = crate::tmux::tmux_command()
+        let out = aoe_core::tmux::tmux_command()
             .args(["capture-pane", "-p", "-t", pane])
             .output()
             .expect("capture-pane");
@@ -540,7 +544,7 @@ mod deliver_to_live_pane_tests {
 
     /// Whether any session on the server lists `pane`.
     fn pane_listed(pane: &str) -> bool {
-        let out = crate::tmux::tmux_command()
+        let out = aoe_core::tmux::tmux_command()
             .args(["list-panes", "-a", "-F", "#{pane_id}"])
             .output()
             .expect("list-panes");
@@ -566,8 +570,8 @@ mod deliver_to_live_pane_tests {
             .map(String::from)
             .into();
         args.push("exec cat".into());
-        crate::tmux::utils::append_pane_base_index_args(&mut args, session.name());
-        assert!(crate::tmux::tmux_command()
+        aoe_core::tmux::utils::append_pane_base_index_args(&mut args, session.name());
+        assert!(aoe_core::tmux::tmux_command()
             .args(args)
             .status()
             .unwrap()
@@ -584,40 +588,40 @@ mod deliver_to_live_pane_tests {
 
     #[test]
     fn recovered_send_uses_the_receipt_pane_instead_of_the_default_target() {
-        crate::tmux::test_helpers::require_tmux!();
+        aoe_core::tmux::test_helpers::require_tmux!();
         let session = TmuxTestSession::new("recovered_send");
         start_cat(&session);
         let first = only_pane_id(session.name());
         let pinned = split_pane(session.name(), "exec cat");
-        crate::tmux::test_helpers::wait_for_pane_command(&pinned, "cat");
-        let inst = crate::session::Instance::new("recovered-send", "/tmp");
-        let tmux = crate::tmux::Session::from_name(session.name());
-        let identity = crate::tmux::test_helpers::observe_test_agent(session.name(), &pinned);
+        aoe_core::tmux::test_helpers::wait_for_pane_command(&pinned, "cat");
+        let inst = aoe_core::session::Instance::new("recovered-send", "/tmp");
+        let tmux = aoe_core::tmux::Session::from_name(session.name());
+        let identity = aoe_core::tmux::test_helpers::observe_test_agent(session.name(), &pinned);
 
         deliver_to_live_pane(&inst, &tmux, true, "original", 0, Some(&identity)).unwrap();
         wait_for("receipt pane", "input not delivered", || {
             pane_shows(&pinned, "original")
         });
         let pane = pinned.clone();
-        crate::tmux::test_helpers::on_input_checked(&pinned, move || {
-            assert!(crate::tmux::tmux_command()
+        aoe_core::tmux::test_helpers::on_input_checked(&pinned, move || {
+            assert!(aoe_core::tmux::tmux_command()
                 .args(["respawn-pane", "-k", "-t", &pane, "exec cat"])
                 .status()
                 .unwrap()
                 .success());
-            crate::tmux::test_helpers::wait_for_pane_command(&pane, "cat");
+            aoe_core::tmux::test_helpers::wait_for_pane_command(&pane, "cat");
         });
         let error = deliver_to_live_pane(&inst, &tmux, true, "wrong-process", 0, Some(&identity))
             .unwrap_err();
         assert!(error.contains("confirmed agent process changed"), "{error}");
-        crate::tmux::InputPane::Resolved(&pinned)
+        aoe_core::tmux::InputPane::Resolved(&pinned)
             .send_literal("same-pane-fence")
             .unwrap();
         wait_for("replacement", "replacement never echoed the fence", || {
             pane_shows(&pinned, "same-pane-fence")
         });
         assert!(!pane_shows(&pinned, "wrong-process"));
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["kill-pane", "-t", &pinned])
             .status()
             .unwrap()
@@ -635,8 +639,8 @@ mod deliver_to_live_pane_tests {
     /// session.
     #[test]
     fn a_send_types_into_the_pane_it_checked() {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
         #[derive(Clone, Copy, PartialEq)]
@@ -663,7 +667,7 @@ mod deliver_to_live_pane_tests {
             let first = only_pane_id(session.name());
             let checked = split_pane(session.name(), "exec cat");
             let dir = tempfile::tempdir().unwrap();
-            let pin = crate::tmux::vt::register_live_target_for_test(
+            let pin = aoe_core::tmux::vt::register_live_target_for_test(
                 session.name(),
                 dir.path(),
                 &checked,
@@ -671,7 +675,7 @@ mod deliver_to_live_pane_tests {
             let move_pane = {
                 let (pane, to) = (checked.clone(), format!("={}:", other.name()));
                 move || {
-                    assert!(crate::tmux::tmux_command()
+                    assert!(aoe_core::tmux::tmux_command()
                         .args(["join-pane", "-d", "-s", &pane, "-t", &to])
                         .status()
                         .unwrap()
@@ -682,7 +686,7 @@ mod deliver_to_live_pane_tests {
             on_input_checked(&checked, move || {
                 drop(pin);
                 match then {
-                    Then::Kill => assert!(crate::tmux::tmux_command()
+                    Then::Kill => assert!(aoe_core::tmux::tmux_command()
                         .args(["kill-pane", "-t", &target])
                         .status()
                         .unwrap()
@@ -692,8 +696,8 @@ mod deliver_to_live_pane_tests {
                     Then::Unpin => {}
                 }
             });
-            let inst = crate::session::Instance::new("tui-send", "/tmp");
-            let tmux = crate::tmux::Session::from_name(session.name());
+            let inst = aoe_core::session::Instance::new("tui-send", "/tmp");
+            let tmux = aoe_core::tmux::Session::from_name(session.name());
 
             let sent = deliver_to_live_pane(&inst, &tmux, true, "hello", 0, None);
 
@@ -722,12 +726,12 @@ mod deliver_to_live_pane_tests {
                     wait_for(case, "never typed", || pane_shows(&checked, "hello"));
                     // cat echoes a line twice once it is submitted: the tty echo and its own
                     // output. The sentinel's two lines prove any Enter of ours was handled.
-                    assert!(crate::tmux::tmux_command()
+                    assert!(aoe_core::tmux::tmux_command()
                         .args(["send-keys", "-t", &checked, "-l", "sentinel"])
                         .status()
                         .unwrap()
                         .success());
-                    assert!(crate::tmux::tmux_command()
+                    assert!(aoe_core::tmux::tmux_command()
                         .args(["send-keys", "-t", &checked, "Enter"])
                         .status()
                         .unwrap()

@@ -93,7 +93,7 @@ fn launched_tmux_name(h: &TuiTestHarness, title: &str) -> String {
         .and_then(|rows| rows.iter().find(|row| row["title"].as_str() == Some(title)))
         .and_then(|row| row["id"].as_str())
         .unwrap_or_else(|| panic!("no session titled {title:?}"));
-    agent_of_empires::tmux::Session::generate_name(id, title)
+    aoe_core::tmux::Session::generate_name(id, title)
 }
 
 /// Run `tmux <args>` against the session's pane and return stdout.

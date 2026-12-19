@@ -26,11 +26,11 @@ pub struct TelemetryStatus {
 }
 
 fn current_status() -> TelemetryStatus {
-    let config = crate::session::Config::load_or_warn();
+    let config = aoe_core::session::Config::load_or_warn();
     TelemetryStatus {
         enabled: config.telemetry.enabled,
         responded: config.app_state.has_responded_to_telemetry,
-        do_not_track: crate::telemetry::do_not_track(),
+        do_not_track: aoe_core::telemetry::do_not_track(),
     }
 }
 
@@ -46,7 +46,7 @@ pub struct TelemetryMutation {
 fn current_mutation() -> TelemetryMutation {
     TelemetryMutation {
         status: current_status(),
-        install_id: crate::telemetry::install_id(),
+        install_id: aoe_core::telemetry::install_id(),
     }
 }
 
@@ -73,7 +73,7 @@ pub async fn set_telemetry_consent(
 
     let enabled = req.enabled;
     let saved =
-        tokio::task::spawn_blocking(move || crate::telemetry::consent::set_consent(enabled))
+        tokio::task::spawn_blocking(move || aoe_core::telemetry::consent::set_consent(enabled))
             .await
             .map_err(anyhow::Error::from)
             .and_then(|result| result);
@@ -85,7 +85,7 @@ pub async fn set_telemetry_consent(
             "Failed to save telemetry setting",
         );
     }
-    if let Err(e) = crate::session::update_app_state(|state| {
+    if let Err(e) = aoe_core::session::update_app_state(|state| {
         state.has_responded_to_telemetry = true;
     }) {
         tracing::error!(target: "http.api.telemetry", "failed to save telemetry consent: {e}");
@@ -105,7 +105,7 @@ pub async fn reset_telemetry_id(State(state): State<Arc<AppState>>) -> impl Into
     if state.read_only {
         return super::read_only_response();
     }
-    let reset = tokio::task::spawn_blocking(crate::telemetry::consent::reset_install_id)
+    let reset = tokio::task::spawn_blocking(aoe_core::telemetry::consent::reset_install_id)
         .await
         .map_err(anyhow::Error::from)
         .and_then(|result| result);
@@ -149,7 +149,7 @@ pub async fn post_telemetry_seen(
     // Validate an optional form-factor up front, so a non-allowlisted value is
     // rejected before any counter moves, the way an unknown surface is.
     let form_factor = match req.form_factor.as_deref() {
-        Some(value) => match crate::telemetry::form_factor::parse(value) {
+        Some(value) => match aoe_core::telemetry::form_factor::parse(value) {
             Some(ff) => Some(ff),
             None => {
                 return api_error(
@@ -211,7 +211,7 @@ pub async fn post_telemetry_structured_interaction(
     };
     match req.kind.as_str() {
         "prompt_queued" => {
-            crate::telemetry::consent::bump(&state.telemetry_structured.prompts_queued);
+            aoe_core::telemetry::consent::bump(&state.telemetry_structured.prompts_queued);
         }
         other => {
             return api_error(
@@ -241,7 +241,7 @@ pub async fn post_telemetry_feature_use(
         Ok(b) => b,
         Err(rej) => return rej.into_response(),
     };
-    if !crate::telemetry::feature_use::record_name(&req.feature) {
+    if !aoe_core::telemetry::feature_use::record_name(&req.feature) {
         return api_error(
             StatusCode::BAD_REQUEST,
             "bad_feature",

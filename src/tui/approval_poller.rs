@@ -6,9 +6,9 @@
 
 use std::sync::mpsc::TryRecvError;
 
-use crate::acp::client::{locate_daemon, HttpClient, HttpError};
-use crate::acp::protocol::ApprovalDecisionWire;
 use crate::tui::worker::Worker;
+use aoe_core::acp::client::{locate_daemon, HttpClient, HttpError};
+use aoe_core::acp::protocol::ApprovalDecisionWire;
 
 pub(super) struct ApprovalRequest {
     pub session_id: String,

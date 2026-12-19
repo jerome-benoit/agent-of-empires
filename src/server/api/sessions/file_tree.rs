@@ -21,7 +21,7 @@ use crate::server::api::{
     start_blocked_response,
 };
 use crate::server::AppState;
-use crate::session::{AnchoredDir, Instance};
+use aoe_core::session::{AnchoredDir, Instance};
 
 const MAX_ENTRIES: usize = 5000;
 type TreeError = (StatusCode, &'static str);
@@ -447,7 +447,8 @@ fn move_entry(
     let from = protected.recheck(&request.from, &from)?;
     let to = protected.recheck(&request.to, &to)?;
     // Never replaces an existing target, with no check-then-rename race.
-    crate::process::rename_exclusive(&from.fd()?, &from.leaf, &to.fd()?, &to.leaf).map_err(io_error)
+    aoe_core::process::rename_exclusive(&from.fd()?, &from.leaf, &to.fd()?, &to.leaf)
+        .map_err(io_error)
 }
 
 fn delete(roots: &[PathBuf], instance: &Instance, path: &str) -> Result<(), TreeError> {
@@ -761,10 +762,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn archived_sessions_refuse_file_writes() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (_dir, roots, mut inst) = fixture();
         fs::write(roots[0].join("a"), "a").unwrap();
-        inst.archived_at = Some(crate::time::Timestamp::now());
+        inst.archived_at = Some(aoe_core::time::Timestamp::now());
         let id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
         let path = || TreePathQuery { path: "a".into() };
@@ -778,7 +779,7 @@ mod tests {
                 content: "b".into(),
             })),
         );
-        let (name, code) = crate::daemon::ApiErrorCode::SessionArchived.header()[0];
+        let (name, code) = aoe_core::daemon::ApiErrorCode::SessionArchived.header()[0];
         for response in [delete.await, save.await] {
             assert_eq!(response.headers()[name], code);
         }

@@ -1,6 +1,6 @@
 //! Rendering for HomeView
 
-use crate::time::Timestamp;
+use aoe_core::time::Timestamp;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::prelude::*;
 use ratatui::widgets::*;
@@ -15,8 +15,6 @@ use super::{
     ICON_COLLAPSED, ICON_DELETING, ICON_DORMANT, ICON_ERROR, ICON_EXPANDED, ICON_IDLE, ICON_PINNED,
     ICON_STOPPED, ICON_SUGGESTED, ICON_TERMINAL, ICON_TRASH_SECTION, ICON_UNKNOWN, ICON_UNREAD,
 };
-use crate::session::config::{GroupByMode, NarrowLayout, RowTagMode, SidebarPosition, SortOrder};
-use crate::session::{Item, Status};
 use crate::tui::components::hover::paint_hover_bg;
 use crate::tui::components::preview::{self, CachedPreview};
 use crate::tui::components::{
@@ -25,11 +23,15 @@ use crate::tui::components::{
 };
 use crate::tui::responsive;
 use crate::tui::styles::{has_min_contrast, Theme};
+use aoe_core::session::config::{
+    GroupByMode, NarrowLayout, RowTagMode, SidebarPosition, SortOrder,
+};
+use aoe_core::session::{Item, Status};
 
 /// The working subagents to list (the daemon sends the newest, oldest first) and how many are left out.
 fn subagent_window(
-    (subagents, total): &(Vec<crate::daemon::SubagentSummary>, usize),
-) -> (&[crate::daemon::SubagentSummary], usize) {
+    (subagents, total): &(Vec<aoe_core::daemon::SubagentSummary>, usize),
+) -> (&[aoe_core::daemon::SubagentSummary], usize) {
     (subagents, total.saturating_sub(subagents.len()))
 }
 
@@ -148,7 +150,7 @@ const READING_CAPTURE_LINES: u16 = 2000;
 /// Map a tmux pane cursor onto the preview's output rect for live-send.
 ///
 /// `cursor.x`/`y` are pane relative; on a composite, add the pane origin from
-/// [`crate::tmux::PaneCursor::composite_pane0`]. The renderer bottom-anchors captures that
+/// [`aoe_core::tmux::PaneCursor::composite_pane0`]. The renderer bottom-anchors captures that
 /// overflow `output`, so the row is `output.y + min(line_count, visible_rows) -
 /// pane_height + top + cursor.y`, while a short capture anchors at the top. That keeps the
 /// cursor on the same text row for the status-row offset (#3515) and the shorter-pane case
@@ -157,7 +159,7 @@ pub(super) fn map_live_preview_cursor(
     output: Rect,
     visible_rows: usize,
     line_count: usize,
-    cursor: crate::tmux::PaneCursor,
+    cursor: aoe_core::tmux::PaneCursor,
 ) -> Option<Position> {
     if !cursor.visible {
         return None;
@@ -182,7 +184,7 @@ pub(super) fn map_live_preview_cursor(
 fn passive_capture_scroll_offset(
     line_count: usize,
     visible_rows: usize,
-    cursor: Option<crate::tmux::PaneCursor>,
+    cursor: Option<aoe_core::tmux::PaneCursor>,
 ) -> u16 {
     let Some(cursor) = cursor else {
         return 0;
@@ -293,7 +295,7 @@ fn worker_stalled_step(
         Some((seen, _)) if cycles != seen => (false, Some((cycles, now))),
         Some((seen, at)) => (
             now.saturating_duration_since(at)
-                >= crate::tmux::TMUX_COMMAND_TIMEOUT.saturating_add(WORKER_STALL_GRACE),
+                >= aoe_core::tmux::TMUX_COMMAND_TIMEOUT.saturating_add(WORKER_STALL_GRACE),
             Some((seen, at)),
         ),
     }
@@ -449,7 +451,7 @@ fn spinner_idle_fresh(created_at: &Timestamp, idle_entered_at: Option<Timestamp>
 /// Structured view row icon for a session. Centralizes the archive/snooze/ignore override
 /// that kills the live spinner for sunk rows so the list reads as parked. Crate-visible so
 /// tests can pin the override without the full render pipeline.
-pub(crate) fn agent_row_icon(inst: &crate::session::Instance) -> &'static str {
+pub(crate) fn agent_row_icon(inst: &aoe_core::session::Instance) -> &'static str {
     // A dormant (idle-reaped, resumable) structured worker gets its own glyph, taking
     // precedence over the raw status but yielding to the sink override below. See #2250.
     let icon = if inst.is_shown_dormant() {
@@ -500,7 +502,7 @@ enum SunkRow {
 /// [`RowSeed`], plus the matching title prefix. `sunk` says how this view resolves a sunk
 /// row; see [`SunkRow`].
 fn decorate_row(
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
     seed: RowSeed,
     sunk: SunkRow,
     theme: &Theme,
@@ -557,7 +559,7 @@ fn decorate_row(
 /// Show canonical row errors and typed purge/trash failures on shelf placeholders.
 fn push_shelf_error_lines(
     lines: &mut Vec<Line<'static>>,
-    inst: Option<&crate::session::Instance>,
+    inst: Option<&aoe_core::session::Instance>,
     theme: &Theme,
 ) {
     let Some(error) = inst
@@ -582,7 +584,7 @@ fn push_shelf_error_lines(
 struct Placeholder<'a> {
     heading: &'static str,
     body: std::borrow::Cow<'static, str>,
-    inst: Option<&'a crate::session::Instance>,
+    inst: Option<&'a aoe_core::session::Instance>,
     hint: Option<Line<'static>>,
     wrap: bool,
 }
@@ -655,7 +657,7 @@ impl RowTag {
 /// `Auto` only renders in all-profiles view; other modes render whenever their content
 /// exists (`Branch` yields `None` without branch metadata).
 pub(crate) fn compute_row_tag(
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
     mode: RowTagMode,
     in_all_profiles_view: bool,
     one_letter_profile_tags: bool,
@@ -705,7 +707,7 @@ pub(crate) fn distinct_profile_initials<'a>(names: impl IntoIterator<Item = &'a 
 }
 
 /// A single-repo branch tag that only repeats the session title is dropped.
-fn branch_row_tag(inst: &crate::session::Instance) -> Option<RowTag> {
+fn branch_row_tag(inst: &aoe_core::session::Instance) -> Option<RowTag> {
     if let Some(ws) = &inst.workspace_info {
         if ws.repos.len() <= 1 && ws.branch == inst.title {
             return None;
@@ -828,7 +830,7 @@ fn format_relative_age(ts: Option<Timestamp>) -> String {
 /// Format a remaining snooze as a compact countdown that fits `LAST_ACTIVITY_SLOT` (`23m`,
 /// `1h`, `5d`), falling back to `<1m` so a sub-minute remainder reads as "about to wake".
 /// The validator caps at 30 days, which the day branch covers.
-fn format_snooze_remaining(delta: crate::time::Duration) -> String {
+fn format_snooze_remaining(delta: aoe_core::time::Duration) -> String {
     let secs = delta.whole_seconds();
     if secs < 60 {
         return "<1m".to_string();
@@ -932,7 +934,7 @@ const MAX_PLUGIN_STATUS_COUNT: usize = 16;
 #[derive(Clone, Copy)]
 struct PluginStatusSpan<'a> {
     text: &'a str,
-    tone: Option<crate::plugin::ui_state::Tone>,
+    tone: Option<aoe_core::plugin::ui_state::Tone>,
     width: usize,
     separator: usize,
 }
@@ -954,8 +956,8 @@ fn plan_plugin_statuses<'a>(
         Item = (
             &'a str,
             &'a str,
-            Option<crate::plugin::ui_state::Tone>,
-            crate::plugin::ui_state::BadgePresentation,
+            Option<aoe_core::plugin::ui_state::Tone>,
+            aoe_core::plugin::ui_state::BadgePresentation,
         ),
     >,
     budget: usize,
@@ -1062,7 +1064,7 @@ fn plan_plugin_statuses<'a>(
 /// The activity column's text: remaining snooze, else the age of a
 /// resting (Idle or Unknown) row, else blank. `last_accessed_at` is only a fallback for a
 /// missing `idle_entered_at`; on an active row it reads as idle time.
-fn row_age(inst: &crate::session::Instance) -> String {
+fn row_age(inst: &aoe_core::session::Instance) -> String {
     if let Some(remaining) = inst.snooze_remaining() {
         return format_snooze_remaining(remaining);
     }
@@ -1391,7 +1393,7 @@ impl HomeView {
         if self.show_help {
             let live_on_enter = self.help_live_on_enter().unwrap_or(matches!(
                 self.profile_default_attach_mode,
-                crate::session::AttachMode::LiveSend
+                aoe_core::session::AttachMode::LiveSend
             ));
             HelpOverlay::render(
                 frame,
@@ -1986,7 +1988,7 @@ impl HomeView {
     /// Reserve the pin gutter on every row while any session is pinned, so titles stay
     /// aligned and collapsing a group does not shift the list.
     pub(super) fn pin_gutter(&self) -> bool {
-        self.instances.values().any(crate::session::is_live_pin)
+        self.instances.values().any(aoe_core::session::is_live_pin)
     }
 
     #[cfg(test)]
@@ -2126,13 +2128,13 @@ impl HomeView {
                 // only; the registry lookup is keyed by the header label.
                 let pinned = self.group_by == GroupByMode::Project
                     && !path.contains('/')
-                    && !crate::session::is_synthetic_project_header(path)
+                    && !aoe_core::session::is_synthetic_project_header(path)
                     && self.is_project_label_pinned(name);
                 // Top-level shelf section headers get a leading type glyph so they read
                 // as system shelves; project sub-folders under Archived keep the label.
-                let section_glyph = if crate::session::is_trash_section_path(path) {
+                let section_glyph = if aoe_core::session::is_trash_section_path(path) {
                     Some(ICON_TRASH_SECTION)
-                } else if crate::session::is_archived_section_path(path) {
+                } else if aoe_core::session::is_archived_section_path(path) {
                     Some(ICON_ARCHIVED_SECTION)
                 } else {
                     None
@@ -2156,7 +2158,7 @@ impl HomeView {
                     .map(|p| format!("[{p}] "))
                     .unwrap_or_default();
                 let needs_you = if section_glyph.is_some()
-                    || crate::session::is_within_archived_section(path)
+                    || aoe_core::session::is_within_archived_section(path)
                 {
                     0
                 } else {
@@ -2241,7 +2243,7 @@ impl HomeView {
                             // restore. Snooze is checked in every sort mode here, not
                             // just Attention, so a snoozed unread row still drops the
                             // dot (#2571).
-                            let unread_resting = crate::session::unread_enabled()
+                            let unread_resting = aoe_core::session::unread_enabled()
                                 && inst.is_unread()
                                 && !inst.is_archived()
                                 && !inst.is_ignored()
@@ -2284,7 +2286,7 @@ impl HomeView {
                             )
                         }
                         ViewMode::Terminal | ViewMode::Tool(_) => {
-                            use crate::session::PanePresence;
+                            use aoe_core::session::PanePresence;
                             let (icon, color) = match self.auxiliary_presence_for_view(inst) {
                                 PanePresence::Alive => {
                                     (spinner_running(&inst.created_at), theme.terminal_active)
@@ -2317,7 +2319,7 @@ impl HomeView {
         let mut line_spans = Vec::with_capacity(6);
         if pin_gutter {
             let pinned = matches!(item, Item::Session { id, .. }
-                if self.get_instance(id).is_some_and(crate::session::is_live_pin));
+                if self.get_instance(id).is_some_and(aoe_core::session::is_live_pin));
             line_spans.push(if pinned {
                 let pin_style = Style::default().fg(theme.accent);
                 Span::styled(
@@ -2599,17 +2601,19 @@ impl HomeView {
         let inst = self.get_instance(id)?;
         let name = match &self.view_mode {
             ViewMode::Structured => {
-                crate::tmux::Session::resolve_name_for_display(&inst.id, &inst.title)
+                aoe_core::tmux::Session::resolve_name_for_display(&inst.id, &inst.title)
             }
             ViewMode::Terminal => {
                 let mode = self.effective_terminal_mode(id);
                 match mode {
-                    TerminalMode::Host => crate::tmux::TerminalSession::resolve_name_for_display(
-                        &inst.id,
-                        &inst.title,
-                    ),
+                    TerminalMode::Host => {
+                        aoe_core::tmux::TerminalSession::resolve_name_for_display(
+                            &inst.id,
+                            &inst.title,
+                        )
+                    }
                     TerminalMode::Container => {
-                        crate::tmux::ContainerTerminalSession::resolve_name_for_display(
+                        aoe_core::tmux::ContainerTerminalSession::resolve_name_for_display(
                             &inst.id,
                             &inst.title,
                         )
@@ -2617,7 +2621,7 @@ impl HomeView {
                 }
             }
             ViewMode::Tool(tool) => {
-                crate::tmux::ToolSession::for_display(&inst.id, &inst.title, tool)
+                aoe_core::tmux::ToolSession::for_display(&inst.id, &inst.title, tool)
                     .session_name()
                     .to_string()
             }
@@ -2640,8 +2644,8 @@ impl HomeView {
                     && !inst.is_archived()
                     && !inst.is_trashed()
                     && !matches!(inst.status, Status::Creating | Status::Deleting)
-                    && crate::tmux::session_exists_for_display(
-                        &crate::tmux::Session::resolve_name_for_display(&inst.id, &inst.title),
+                    && aoe_core::tmux::session_exists_for_display(
+                        &aoe_core::tmux::Session::resolve_name_for_display(&inst.id, &inst.title),
                     )
             })
     }
@@ -2652,7 +2656,7 @@ impl HomeView {
         let id = self.selected_session.as_ref()?;
         let inst = self.get_instance(id)?;
         if matches!(self.view_mode, ViewMode::Terminal) {
-            return Some(crate::tmux::Session::resolve_name_for_display(
+            return Some(aoe_core::tmux::Session::resolve_name_for_display(
                 &inst.id,
                 &inst.title,
             ));
@@ -2662,10 +2666,10 @@ impl HomeView {
         }
         Some(match self.effective_terminal_mode(id) {
             TerminalMode::Host => {
-                crate::tmux::TerminalSession::resolve_name_for_display(&inst.id, &inst.title)
+                aoe_core::tmux::TerminalSession::resolve_name_for_display(&inst.id, &inst.title)
             }
             TerminalMode::Container => {
-                crate::tmux::ContainerTerminalSession::resolve_name_for_display(
+                aoe_core::tmux::ContainerTerminalSession::resolve_name_for_display(
                     &inst.id,
                     &inst.title,
                 )
@@ -3104,7 +3108,7 @@ impl HomeView {
     /// raced live entry, see `passive_resize_invalidates_live_geometry`); declined
     /// geometry is parked until the wanted geometry changes.
     fn adopt_passive_resize_completions(&mut self) {
-        for done in crate::tmux::take_passive_resize_dones() {
+        for done in aoe_core::tmux::take_passive_resize_dones() {
             self.passive_pane_queued.remove(&done.session_id);
             let Some(window_rows) = done.applied_window_rows else {
                 self.passive_pane_declined.insert(
@@ -3150,8 +3154,8 @@ impl HomeView {
                 let Some(inst) = self.get_instance(id) else {
                     return false;
                 };
-                let name = crate::tmux::Session::resolve_name_for_display(id, &inst.title);
-                match crate::tmux::observed_window_size_from_cache(&name) {
+                let name = aoe_core::tmux::Session::resolve_name_for_display(id, &inst.title);
+                match aoe_core::tmux::observed_window_size_from_cache(&name) {
                     Some((observed, at)) => passive_synced_contradicted(synced, observed, at),
                     None => false,
                 }
@@ -3266,9 +3270,9 @@ impl HomeView {
                     let Some(inst) = self.get_instance(&id) else {
                         continue;
                     };
-                    crate::tmux::queue_passive_resize(crate::tmux::PassiveResizeIntent {
+                    aoe_core::tmux::queue_passive_resize(aoe_core::tmux::PassiveResizeIntent {
                         session_id: id.clone(),
-                        session_name: crate::tmux::Session::resolve_name_for_display(
+                        session_name: aoe_core::tmux::Session::resolve_name_for_display(
                             &id,
                             &inst.title,
                         ),
@@ -3328,7 +3332,7 @@ impl HomeView {
                     self.preview_pane_pending.as_ref(),
                 ) {
                     PassiveResizeStep::InSync => {
-                        crate::tmux::cancel_pending_passive_resize(&want.0);
+                        aoe_core::tmux::cancel_pending_passive_resize(&want.0);
                         self.passive_pane_queued.remove(&want.0);
                         self.preview_pane_pending = None;
                     }
@@ -3347,18 +3351,20 @@ impl HomeView {
                         // slot stays armed until completion adopts the dedup, so a session
                         // that does not exist yet retries once started.
                         if let Some(inst) = self.get_instance(&want.0) {
-                            crate::tmux::queue_passive_resize(crate::tmux::PassiveResizeIntent {
-                                session_id: want.0.clone(),
-                                session_name: crate::tmux::Session::resolve_name_for_display(
-                                    &want.0,
-                                    &inst.title,
-                                ),
-                                cols: want.1,
-                                rows: want.2,
-                                // The user is viewing this session; its
-                                // resize goes ahead of queued fleet work.
-                                priority: true,
-                            });
+                            aoe_core::tmux::queue_passive_resize(
+                                aoe_core::tmux::PassiveResizeIntent {
+                                    session_id: want.0.clone(),
+                                    session_name: aoe_core::tmux::Session::resolve_name_for_display(
+                                        &want.0,
+                                        &inst.title,
+                                    ),
+                                    cols: want.1,
+                                    rows: want.2,
+                                    // The user is viewing this session; its
+                                    // resize goes ahead of queued fleet work.
+                                    priority: true,
+                                },
+                            );
                             self.passive_pane_queued.insert(want.0, (want.1, want.2));
                         }
                     }
@@ -3453,7 +3459,7 @@ impl HomeView {
         }
     }
 
-    pub(super) fn active_preview_cursor(&self) -> Option<crate::tmux::PaneCursor> {
+    pub(super) fn active_preview_cursor(&self) -> Option<aoe_core::tmux::PaneCursor> {
         let cache = self.active_preview_cache();
         let target = cache.capture_target.as_deref()?;
         let bound = self.live_send_worker.as_ref().and_then(|worker| {
@@ -3705,7 +3711,7 @@ impl HomeView {
                 .is_some_and(|inst| {
                     inst.status == Status::Stopped
                         && inst.last_error.as_deref()
-                            != Some(crate::session::TMUX_SERVER_UNREACHABLE_ERROR)
+                            != Some(aoe_core::session::TMUX_SERVER_UNREACHABLE_ERROR)
                 });
 
         // A structured (ACP) session has no agent tmux pane; its transcript lives in the
@@ -4895,7 +4901,7 @@ impl HomeView {
                         (Some("Attach"), None)
                     } else if matches!(
                         self.default_attach_mode(id),
-                        Some(crate::session::AttachMode::LiveSend)
+                        Some(aoe_core::session::AttachMode::LiveSend)
                     ) {
                         (Some("Live"), Some("Attach"))
                     } else {
@@ -5402,7 +5408,7 @@ impl HomeView {
 
 pub(super) fn live_pane_origin(
     view: super::PreviewTextView,
-    cursor: &crate::tmux::PaneCursor,
+    cursor: &aoe_core::tmux::PaneCursor,
 ) -> (i32, i32) {
     let pane_top = view.total_lines as i32 - cursor.pane_height as i32 - view.first_line as i32;
     let (left, top) = cursor

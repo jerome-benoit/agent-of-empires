@@ -213,7 +213,7 @@ async fn the_route_shares_the_daemon_credential_gate() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_served_read_still_runs_the_shared_preflight() {
-    use agent_of_empires::session::APP_DIR_NAME_XDG;
+    use aoe_core::session::APP_DIR_NAME_XDG;
 
     let base = TempAppDir::new();
     let home = std::path::PathBuf::from(base._dir.path());
@@ -283,7 +283,7 @@ fn run_cli(
 #[tokio::test]
 #[serial_test::parallel]
 async fn terminal_start_checks_capability_and_never_replays_a_lost_receipt() -> anyhow::Result<()> {
-    use agent_of_empires::daemon::{
+    use aoe_core::daemon::{
         RUNTIME_EPOCH_HEADER, RUNTIME_PROTOCOL_VERSION, RUNTIME_REVISION_HEADER,
     };
     use axum::{
@@ -297,7 +297,7 @@ async fn terminal_start_checks_capability_and_never_replays_a_lost_receipt() -> 
 
     let home = tempfile::tempdir()?;
     let xdg = home.path().join(".config");
-    let app = xdg.join(agent_of_empires::session::APP_DIR_NAME_XDG);
+    let app = xdg.join(aoe_core::session::APP_DIR_NAME_XDG);
     let local = app.join("profiles/work/sessions.json");
     std::fs::create_dir_all(local.parent().unwrap())?;
     let decoy = br#"[{"id":"local-decoy","title":"Shared"}]"#;
@@ -423,7 +423,7 @@ async fn terminal_start_checks_capability_and_never_replays_a_lost_receipt() -> 
                             _ => StatusCode::CONFLICT,
                         };
                         response = response.status(status)
-                            .header(agent_of_empires::daemon::ERROR_CODE_HEADER, code);
+                            .header(aoe_core::daemon::ERROR_CODE_HEADER, code);
                         if code == "start_failed" {
                             response = response.header(RUNTIME_EPOCH_HEADER, "epoch")
                                 .header(RUNTIME_REVISION_HEADER, "2");
@@ -494,7 +494,7 @@ async fn terminal_start_checks_capability_and_never_replays_a_lost_receipt() -> 
 #[serial_test::parallel]
 async fn add_project_remote_requires_the_fence_and_never_replays_a_lost_receipt(
 ) -> anyhow::Result<()> {
-    use agent_of_empires::daemon::{
+    use aoe_core::daemon::{
         RUNTIME_EPOCH_HEADER, RUNTIME_PROTOCOL_VERSION, RUNTIME_REVISION_HEADER,
     };
     use axum::{
@@ -545,7 +545,7 @@ async fn add_project_remote_requires_the_fence_and_never_replays_a_lost_receipt(
                 requests.lock().unwrap().push((id, headers[RUNTIME_EPOCH_HEADER].clone(), body));
                 if forbidden {
                     return Response::builder().status(StatusCode::FORBIDDEN)
-                        .header(agent_of_empires::daemon::ERROR_CODE_HEADER, "access_policy_denied")
+                        .header(aoe_core::daemon::ERROR_CODE_HEADER, "access_policy_denied")
                         .body(Body::from(r#"{"message":"private-daemon-path"}"#)).unwrap();
                 }
                 Response::builder().header(RUNTIME_EPOCH_HEADER, "epoch").header(RUNTIME_REVISION_HEADER, "2")
@@ -611,7 +611,7 @@ async fn add_project_remote_requires_the_fence_and_never_replays_a_lost_receipt(
 #[serial_test::serial]
 async fn set_base_remote_neither_depends_on_local_schema_nor_login_cache() -> anyhow::Result<()> {
     use agent_of_empires::server::{login::LoginManager, test_support};
-    use agent_of_empires::session::{Instance, APP_DIR_NAME_XDG};
+    use aoe_core::session::{Instance, APP_DIR_NAME_XDG};
     use std::os::unix::ffi::OsStringExt;
 
     let _daemon_home = TempAppDir::new();
@@ -632,7 +632,7 @@ async fn set_base_remote_neither_depends_on_local_schema_nor_login_cache() -> an
     let xdg = home.path().join(".config");
     let app = xdg.join(APP_DIR_NAME_XDG);
     std::fs::create_dir_all(&app)?;
-    let schema = (agent_of_empires::migrations::current_schema_version() + 1).to_string();
+    let schema = (aoe_core::migrations::current_schema_version() + 1).to_string();
     let marker = app.join(".schema_version");
     std::fs::write(&marker, &schema)?;
     std::fs::write(app.join("remote-passphrase-sessions"), b"not a directory")?;
@@ -718,11 +718,11 @@ async fn set_base_remote_neither_depends_on_local_schema_nor_login_cache() -> an
             axum::routing::get(move || async move {
                 (
                     [
-                        (agent_of_empires::daemon::RUNTIME_EPOCH_HEADER, "probe"),
-                        (agent_of_empires::daemon::RUNTIME_REVISION_HEADER, "1"),
+                        (aoe_core::daemon::RUNTIME_EPOCH_HEADER, "probe"),
+                        (aoe_core::daemon::RUNTIME_REVISION_HEADER, "1"),
                     ],
                     axum::Json(serde_json::json!({
-                        "protocol_version": agent_of_empires::daemon::RUNTIME_PROTOCOL_VERSION,
+                        "protocol_version": aoe_core::daemon::RUNTIME_PROTOCOL_VERSION,
                         (capability): true,
                         "epoch": "probe",
                         "namespace": "test",
@@ -770,7 +770,7 @@ async fn set_base_remote_neither_depends_on_local_schema_nor_login_cache() -> an
 #[test]
 fn daemon_session_writes_without_autostart_leave_pending_local_migration_untouched(
 ) -> anyhow::Result<()> {
-    use agent_of_empires::session::APP_DIR_NAME_XDG;
+    use aoe_core::session::APP_DIR_NAME_XDG;
 
     let home = tempfile::tempdir()?;
     let xdg = home.path().join(".config");

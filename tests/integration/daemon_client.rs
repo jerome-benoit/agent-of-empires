@@ -1,11 +1,11 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use agent_of_empires::daemon::{
+use aoe_core::daemon::{
     AcpWorkerState, ContextResumeAvailability, ContextResumeIndeterminateReason, DaemonClient,
     DaemonClientError,
 };
-use agent_of_empires::session::SessionScope;
+use aoe_core::session::SessionScope;
 use reqwest::StatusCode;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -242,7 +242,7 @@ async fn daemon_client_http_contract() {
         .unwrap();
     request.await.unwrap();
     let session = &envelope.sessions[0];
-    assert_eq!(session.view, agent_of_empires::session::View::Structured);
+    assert_eq!(session.view, aoe_core::session::View::Structured);
     assert_eq!(
         session.context_resume,
         Some(ContextResumeAvailability::Indeterminate {

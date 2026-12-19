@@ -66,7 +66,7 @@ def environment(home):
 def fixture(app, home, sessions, profiles, version, upgrade):
     app.mkdir(parents=True, exist_ok=True)
     schema = re.search(r"const CURRENT_VERSION: u32 = (\d+);",
-                       (ROOT / "src/migrations/mod.rs").read_text())[1]
+                       (ROOT / "aoe-core/src/migrations/mod.rs").read_text())[1]
     (app / ".schema_version").write_text(schema)
     (app / "config.toml").write_text(
         '[telemetry]\nenabled = false\n[systemd]\nenabled = false\n'

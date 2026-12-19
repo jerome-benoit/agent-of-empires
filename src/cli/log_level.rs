@@ -23,9 +23,9 @@ pub struct LogLevelArgs {
 
 #[tracing::instrument(target = "cli.log_level", skip_all)]
 pub async fn run(args: LogLevelArgs) -> Result<()> {
-    let endpoint = crate::acp::client::discovery::discover_local()
+    let endpoint = aoe_core::acp::client::discovery::discover_local()
         .context("No aoe serve daemon is running.")?;
-    let client = crate::acp::client::HttpClient::new(endpoint)?;
+    let client = aoe_core::acp::client::HttpClient::new(endpoint)?;
 
     let patch = match (args.level.as_deref(), args.filter.as_deref()) {
         _ if args.get => None,

@@ -11,8 +11,8 @@ use tokio::time::Instant;
 
 use super::push::{NotificationEvent, StatusChange};
 use super::AppState;
-use crate::session::{Instance, Status};
-use crate::sound::SoundEvent;
+use aoe_core::session::{Instance, Status};
+use aoe_core::sound::SoundEvent;
 
 /// Pending dwell per session; a later move replaces the entry, so a flap never cues.
 #[derive(Default)]
@@ -80,9 +80,9 @@ pub fn spawn_host_player(state: Arc<AppState>) {
 }
 
 fn play_on_host(profile: &str, event: SoundEvent) {
-    match crate::session::resolve_config(profile) {
+    match aoe_core::session::resolve_config(profile) {
         Ok(config) if config.sound.host_plays(event) => {
-            crate::sound::play(event, config.sound.server_volume)
+            aoe_core::sound::play(event, config.sound.server_volume)
         }
         Ok(_) => {}
         Err(e) => {
@@ -169,7 +169,7 @@ fn host_eligible(inst: &Instance, event: SoundEvent) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::time::Timestamp;
+    use aoe_core::time::Timestamp;
 
     /// Fails instead of hanging when the player never plays.
     async fn next_played<T>(played: &mut tokio::sync::mpsc::UnboundedReceiver<T>) -> T {

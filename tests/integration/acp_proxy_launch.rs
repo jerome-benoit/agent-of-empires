@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use agent_of_empires::process::worker_registry;
+use aoe_core::process::worker_registry;
 use serial_test::serial;
 
 use crate::common::{set_temp_home, shim_node, shim_path, shim_ready};
@@ -252,9 +252,9 @@ fn proxy_exit_leaves_no_orphan_adapter() {
 
 #[cfg(debug_assertions)]
 mod attach {
-    use agent_of_empires::acp::acp_client::{AcpClient, AcpError, ProxyFailurePolicy, ProxySpec};
-    use agent_of_empires::acp::agent_compat::ProxyCompat;
-    use agent_of_empires::acp::state::{AcpSessionId, Event, StartupErrorDetail};
+    use aoe_core::acp::acp_client::{AcpClient, AcpError, ProxyFailurePolicy, ProxySpec};
+    use aoe_core::acp::agent_compat::ProxyCompat;
+    use aoe_core::acp::state::{AcpSessionId, Event, StartupErrorDetail};
 
     use crate::common::{shim_node, shim_path, shim_ready, spawn_runner, RunnerGuard};
     use std::time::Duration;

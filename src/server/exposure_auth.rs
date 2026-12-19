@@ -3,7 +3,7 @@
 use anyhow::{bail, Result};
 
 use super::login::{short_passphrase_length, MIN_PASSPHRASE_LENGTH};
-pub use crate::daemon::serve_launch::AuthMode;
+pub use aoe_core::daemon::serve_launch::AuthMode;
 
 pub(crate) fn host_is_localhost(host: &str) -> bool {
     host == "localhost"

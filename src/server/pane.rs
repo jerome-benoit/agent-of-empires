@@ -8,35 +8,35 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket};
 use super::AppState;
 
 pub(super) fn legacy_tool_scope(
-    rows: &[crate::session::Instance],
+    rows: &[aoe_core::session::Instance],
     raw_tools: &std::collections::HashMap<String, Vec<String>>,
-) -> crate::tmux::LegacyToolScope {
+) -> aoe_core::tmux::LegacyToolScope {
     let mut tool_names: Vec<_> = raw_tools.values().flatten().cloned().collect();
     tool_names.extend(rows.iter().flat_map(|row| {
         row.auxiliary
             .iter()
             .filter_map(|observation| match &observation.target {
-                crate::session::AuxiliaryTarget::Tool { tool_name } => Some(tool_name.clone()),
+                aoe_core::session::AuxiliaryTarget::Tool { tool_name } => Some(tool_name.clone()),
                 _ => None,
             })
     }));
     tool_names.sort_unstable();
     tool_names.dedup();
-    crate::tmux::LegacyToolScope {
+    aoe_core::tmux::LegacyToolScope {
         rows: rows
             .iter()
             .map(|row| {
                 (
                     row.source_profile.clone(),
                     row.id.clone(),
-                    crate::tmux::Session::generate_name(&row.id, &row.title),
+                    aoe_core::tmux::Session::generate_name(&row.id, &row.title),
                 )
             })
             .collect(),
         tools: tool_names
             .into_iter()
             .map(|name| {
-                let prefix = crate::tmux::ToolSession::name_prefix(&name);
+                let prefix = aoe_core::tmux::ToolSession::name_prefix(&name);
                 (name, prefix)
             })
             .collect(),
@@ -44,16 +44,16 @@ pub(super) fn legacy_tool_scope(
 }
 
 pub(super) fn legacy_tool_scope_for_panes(
-    rows: &[crate::session::Instance],
+    rows: &[aoe_core::session::Instance],
     raw_tools: &std::collections::HashMap<String, Vec<String>>,
-    panes: Option<&std::collections::HashMap<String, crate::tmux::PaneMetadata>>,
-) -> Option<crate::tmux::LegacyToolScope> {
+    panes: Option<&std::collections::HashMap<String, aoe_core::tmux::PaneMetadata>>,
+) -> Option<aoe_core::tmux::LegacyToolScope> {
     let panes = panes?;
     panes
         .iter()
         .any(|(name, pane)| {
-            name.starts_with(crate::tmux::TOOL_PREFIX)
-                && matches!(pane.tool_owner, crate::tmux::ToolPaneOwner::Unmarked)
+            name.starts_with(aoe_core::tmux::TOOL_PREFIX)
+                && matches!(pane.tool_owner, aoe_core::tmux::ToolPaneOwner::Unmarked)
         })
         .then(|| legacy_tool_scope(rows, raw_tools))
 }
@@ -61,37 +61,39 @@ pub(super) fn legacy_tool_scope_for_panes(
 pub(super) fn observe_auxiliary(
     id: &str,
     title: &str,
-    target: &crate::session::AuxiliaryTarget,
-    panes: Option<&std::collections::HashMap<String, crate::tmux::PaneMetadata>>,
+    target: &aoe_core::session::AuxiliaryTarget,
+    panes: Option<&std::collections::HashMap<String, aoe_core::tmux::PaneMetadata>>,
     profile: &str,
-    legacy_scope: Option<&crate::tmux::LegacyToolScope>,
-) -> crate::session::PaneObservation {
-    use crate::session::{AuxiliaryTarget, PaneObservation};
+    legacy_scope: Option<&aoe_core::tmux::LegacyToolScope>,
+) -> aoe_core::session::PaneObservation {
+    use aoe_core::session::{AuxiliaryTarget, PaneObservation};
     let Some(panes) = panes else {
         return PaneObservation::default();
     };
     let metadata = match target {
         AuxiliaryTarget::Host { index } => {
-            crate::tmux::TerminalSession::metadata_in(id, title, *index, panes)
+            aoe_core::tmux::TerminalSession::metadata_in(id, title, *index, panes)
         }
         AuxiliaryTarget::Container { index } => {
-            crate::tmux::ContainerTerminalSession::metadata_in(id, title, *index, panes)
+            aoe_core::tmux::ContainerTerminalSession::metadata_in(id, title, *index, panes)
         }
         AuxiliaryTarget::Tool { tool_name } => {
-            let owned = crate::tmux::ToolSession::metadata_in(id, title, tool_name, panes);
+            let owned = aoe_core::tmux::ToolSession::metadata_in(id, title, tool_name, panes);
             if owned.is_err() {
                 if let Some(scope) = legacy_scope {
-                    if let Ok(Some((name, metadata))) = crate::tmux::ToolSession::legacy_metadata_in(
-                        id, title, tool_name, profile, panes, scope,
-                    ) {
+                    if let Ok(Some((name, metadata))) =
+                        aoe_core::tmux::ToolSession::legacy_metadata_in(
+                            id, title, tool_name, profile, panes, scope,
+                        )
+                    {
                         if let (Ok(identity), Some(server)) = (
-                            crate::tmux::ToolSession::legacy_identity(metadata),
+                            aoe_core::tmux::ToolSession::legacy_identity(metadata),
                             metadata.server.as_ref(),
                         ) {
                             return PaneObservation {
-                                state: crate::session::PanePresence::Unknown,
+                                state: aoe_core::session::PanePresence::Unknown,
                                 tmux_session: Some(name.to_owned()),
-                                legacy_tool: Some(crate::session::LegacyToolObservation {
+                                legacy_tool: Some(aoe_core::session::LegacyToolObservation {
                                     identity,
                                     server: server.clone(),
                                 }),
@@ -107,9 +109,9 @@ pub(super) fn observe_auxiliary(
 }
 
 fn observe_metadata(
-    metadata: anyhow::Result<Option<(std::borrow::Cow<'_, str>, &crate::tmux::PaneMetadata)>>,
-) -> crate::session::PaneObservation {
-    use crate::session::{PaneObservation, PanePresence};
+    metadata: anyhow::Result<Option<(std::borrow::Cow<'_, str>, &aoe_core::tmux::PaneMetadata)>>,
+) -> aoe_core::session::PaneObservation {
+    use aoe_core::session::{PaneObservation, PanePresence};
     match metadata {
         Ok(Some((name, metadata))) => PaneObservation {
             state: if metadata.pane_dead {
@@ -130,9 +132,9 @@ fn observe_metadata(
 }
 
 fn observe_agent(
-    instance: &crate::session::Instance,
-    panes: Option<&std::collections::HashMap<String, crate::tmux::PaneMetadata>>,
-) -> crate::session::PaneObservation {
+    instance: &aoe_core::session::Instance,
+    panes: Option<&std::collections::HashMap<String, aoe_core::tmux::PaneMetadata>>,
+) -> aoe_core::session::PaneObservation {
     if instance.is_structured() {
         return observe_metadata(Ok(None));
     }
@@ -140,19 +142,21 @@ fn observe_agent(
         return Default::default();
     };
     observe_metadata(
-        crate::tmux::agent_pane_metadata_in(panes, &instance.id, &instance.title).map(|metadata| {
-            metadata.map(|(name, metadata)| (std::borrow::Cow::Borrowed(name), metadata))
-        }),
+        aoe_core::tmux::agent_pane_metadata_in(panes, &instance.id, &instance.title).map(
+            |metadata| {
+                metadata.map(|(name, metadata)| (std::borrow::Cow::Borrowed(name), metadata))
+            },
+        ),
     )
 }
 
 pub(super) fn seed_pending_tool_targets(
-    rows: &mut [crate::session::Instance],
+    rows: &mut [aoe_core::session::Instance],
     pending: &[(String, String)],
 ) {
     for row in rows {
         for (_, tool_name) in pending.iter().filter(|(id, _)| id == &row.id) {
-            let target = crate::session::AuxiliaryTarget::Tool {
+            let target = aoe_core::session::AuxiliaryTarget::Tool {
                 tool_name: tool_name.clone(),
             };
             if !row
@@ -160,7 +164,7 @@ pub(super) fn seed_pending_tool_targets(
                 .iter()
                 .any(|observation| observation.target == target)
             {
-                row.auxiliary.push(crate::session::AuxiliaryObservation {
+                row.auxiliary.push(aoe_core::session::AuxiliaryObservation {
                     target,
                     pane: Default::default(),
                 });
@@ -174,11 +178,11 @@ pub(super) fn seed_pending_tool_targets(
 /// resolves each by its full name shape.
 fn live_extra_terminals(
     id: &str,
-    panes: &std::collections::HashMap<String, crate::tmux::PaneMetadata>,
-) -> Vec<crate::session::AuxiliaryTarget> {
-    use crate::session::AuxiliaryTarget;
-    use crate::tmux::SessionKind;
-    let tail = format!("_{}_t", crate::util::truncate_id(id, 8));
+    panes: &std::collections::HashMap<String, aoe_core::tmux::PaneMetadata>,
+) -> Vec<aoe_core::session::AuxiliaryTarget> {
+    use aoe_core::session::AuxiliaryTarget;
+    use aoe_core::tmux::SessionKind;
+    let tail = format!("_{}_t", aoe_core::util::truncate_id(id, 8));
     let mut targets: Vec<_> = panes
         .iter()
         .filter_map(|(name, pane)| {
@@ -203,13 +207,13 @@ fn live_extra_terminals(
 }
 
 pub(super) fn sample_panes(
-    instance: &mut crate::session::Instance,
+    instance: &mut aoe_core::session::Instance,
     tools: &[String],
-    panes: Option<&std::collections::HashMap<String, crate::tmux::PaneMetadata>>,
-    legacy_scope: Option<&crate::tmux::LegacyToolScope>,
+    panes: Option<&std::collections::HashMap<String, aoe_core::tmux::PaneMetadata>>,
+    legacy_scope: Option<&aoe_core::tmux::LegacyToolScope>,
     pending: Option<&[(String, String)]>,
 ) {
-    use crate::session::{AuxiliaryObservation, AuxiliaryTarget, PanePresence};
+    use aoe_core::session::{AuxiliaryObservation, AuxiliaryTarget, PanePresence};
     instance.agent_pane = observe_agent(instance, panes);
     let sandboxed = instance.is_sandboxed();
     let extra = panes
@@ -283,7 +287,7 @@ pub(super) async fn initial_tool_retirement_inventory(
     state: &Arc<AppState>,
 ) -> Option<Vec<(String, String)>> {
     let inventory =
-        tokio::task::spawn_blocking(crate::tmux::ToolSession::pending_retirement_targets)
+        tokio::task::spawn_blocking(aoe_core::tmux::ToolSession::pending_retirement_targets)
             .await
             .map_err(anyhow::Error::from)
             .and_then(|inventory| inventory);
@@ -292,9 +296,9 @@ pub(super) async fn initial_tool_retirement_inventory(
         Err(error) => {
             tracing::warn!(target: "server.status", %error, "tool retirement ownership is unavailable; retaining read-only runtime inspection");
             let mut health = state.canonical_health.write().await;
-            if *health == crate::daemon::RuntimeHealth::Healthy {
-                *health = crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::Metadata,
+            if *health == aoe_core::daemon::RuntimeHealth::Healthy {
+                *health = aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::Metadata,
                     profiles: Vec::new(),
                 };
             }
@@ -307,7 +311,7 @@ pub(super) async fn seed_initial_observations(
     state: &Arc<AppState>,
     pending: Option<&[(String, String)]>,
 ) -> anyhow::Result<()> {
-    let panes = tokio::task::spawn_blocking(crate::tmux::batch_pane_metadata).await?;
+    let panes = tokio::task::spawn_blocking(aoe_core::tmux::batch_pane_metadata).await?;
     if let Err(error) = &panes {
         tracing::warn!(target: "server.status", %error, "initial pane observations are unavailable");
     }
@@ -339,26 +343,29 @@ pub(super) async fn seed_initial_observations(
 #[error("Auxiliary target is unavailable")]
 pub(super) struct AuxiliaryTargetUnavailable;
 
-type AuxiliaryLocks = (crate::session::StorageFlock, crate::session::StorageFlock);
+type AuxiliaryLocks = (
+    aoe_core::session::StorageFlock,
+    aoe_core::session::StorageFlock,
+);
 
 // Retain these locks through any launch-owned state handoff.
 fn sample_auxiliary_after_ensure(
     native: &super::session_store::NativeSessionStore,
-    instance: &mut crate::session::Instance,
-    target: crate::session::AuxiliaryTarget,
+    instance: &mut aoe_core::session::Instance,
+    target: aoe_core::session::AuxiliaryTarget,
     receipt_for: Option<&str>,
 ) -> anyhow::Result<(
     AuxiliaryLocks,
-    Option<crate::session::LegacyToolObservation>,
+    Option<aoe_core::session::LegacyToolObservation>,
 )> {
     let generation = instance.lifecycle_generation;
     let title = instance.title.clone();
     let ownership = instance.acquire_auxiliary_locks_in(native)?;
     anyhow::ensure!(
         instance.lifecycle_generation == generation && instance.title == title,
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
-    let panes = crate::tmux::batch_pane_metadata();
+    let panes = aoe_core::tmux::batch_pane_metadata();
     let pane = observe_auxiliary(
         &instance.id,
         &instance.title,
@@ -379,24 +386,24 @@ fn sample_auxiliary_after_ensure(
             })
             .ok_or(AuxiliaryTargetUnavailable)?;
         let (receipt, presence, _) =
-            crate::tmux::utils::observe_pane(name, &crate::tmux::TmuxCommandDeadline::new())?
+            aoe_core::tmux::utils::observe_pane(name, &aoe_core::tmux::TmuxCommandDeadline::new())?
                 .ok_or(AuxiliaryTargetUnavailable)?;
         anyhow::ensure!(
-            presence == crate::tmux::utils::PaneProbe::Alive
+            presence == aoe_core::tmux::utils::PaneProbe::Alive
                 && receipt.identity.session_id == metadata.session_id
                 && receipt.identity.pane_id == metadata.pane_id
                 && receipt.identity.pane_pid == metadata.pane_pid,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         Ok::<_, anyhow::Error>(receipt)
     });
     native.adopt_auxiliary_observations(
         instance,
-        std::iter::once(crate::session::AuxiliaryObservation { target, pane }),
+        std::iter::once(aoe_core::session::AuxiliaryObservation { target, pane }),
     )?;
     panes?;
     anyhow::ensure!(
-        state == crate::session::PanePresence::Alive,
+        state == aoe_core::session::PanePresence::Alive,
         AuxiliaryTargetUnavailable
     );
     Ok((ownership, receipt.transpose()?))
@@ -404,12 +411,12 @@ fn sample_auxiliary_after_ensure(
 
 pub(super) async fn publish_auxiliary_after_ensure(
     state: &Arc<AppState>,
-    mut instance: crate::session::Instance,
-    target: crate::session::AuxiliaryTarget,
+    mut instance: aoe_core::session::Instance,
+    target: aoe_core::session::AuxiliaryTarget,
     name: String,
 ) -> anyhow::Result<(
-    crate::daemon::RuntimeCursor,
-    crate::session::LegacyToolObservation,
+    aoe_core::daemon::RuntimeCursor,
+    aoe_core::session::LegacyToolObservation,
 )> {
     let namespace = state.profile_namespace.read().await;
     let lock = state.instance_lock(&instance.id).await;
@@ -432,8 +439,8 @@ pub(super) async fn publish_auxiliary_after_ensure(
     let snapshot = state.runtime.publish(state).await?;
     let receipt = result?;
     anyhow::ensure!(
-        snapshot.value.contents.health == crate::daemon::RuntimeHealth::Healthy,
-        crate::session::NativeStoreUnavailable
+        snapshot.value.contents.health == aoe_core::daemon::RuntimeHealth::Healthy,
+        aoe_core::session::NativeStoreUnavailable
     );
     anyhow::ensure!(
         snapshot
@@ -442,13 +449,13 @@ pub(super) async fn publish_auxiliary_after_ensure(
             .sessions
             .iter()
             .any(|row| row.id == id),
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     Ok((snapshot.value.cursor.clone(), receipt))
 }
 
 pub(super) enum AuxiliaryStopRequest {
-    Target(crate::daemon::StopAuxiliaryBody),
+    Target(aoe_core::daemon::StopAuxiliaryBody),
     PairedTerminals { index: u32 },
 }
 
@@ -456,8 +463,8 @@ pub(super) async fn stop_native_auxiliary(
     state: &Arc<AppState>,
     id: &str,
     request: AuxiliaryStopRequest,
-) -> anyhow::Result<crate::daemon::RuntimeCursor> {
-    use crate::session::{
+) -> anyhow::Result<aoe_core::daemon::RuntimeCursor> {
+    use aoe_core::session::{
         AuxiliaryObservation, AuxiliaryTarget, LifecycleOperation, LifecycleReservationError,
         SessionStore,
     };
@@ -512,7 +519,7 @@ pub(super) async fn stop_native_auxiliary(
         let _ownership = instance.acquire_auxiliary_locks_in(&native)?;
         anyhow::ensure!(
             !worker_state.shutdown.is_cancelled(),
-            crate::session::NativeStoreUnavailable
+            aoe_core::session::NativeStoreUnavailable
         );
         let config = tool_only
             .then(|| native.configuration(Some(native.storage().profile())))
@@ -533,7 +540,7 @@ pub(super) async fn stop_native_auxiliary(
                     let config = config.as_ref().expect("tool request configuration");
                     anyhow::ensure!(
                         known
-                            || crate::tmux::ToolSession::has_pending_retirement(
+                            || aoe_core::tmux::ToolSession::has_pending_retirement(
                                 &instance.id,
                                 tool_name
                             )?
@@ -553,8 +560,12 @@ pub(super) async fn stop_native_auxiliary(
                     && adoption.lifecycle_generation == instance.lifecycle_generation,
                 LifecycleReservationError::Superseded
             );
-            let loaded = super::reload::load_all_profiles(&worker_state.file_watch)
-                .map_err(|error| error.source.context(crate::session::NativeStoreUnavailable))?;
+            let loaded =
+                super::reload::load_all_profiles(&worker_state.file_watch).map_err(|error| {
+                    error
+                        .source
+                        .context(aoe_core::session::NativeStoreUnavailable)
+                })?;
             Some(legacy_tool_scope(
                 &loaded.instances,
                 &loaded.metadata.raw_tool_names,
@@ -571,7 +582,7 @@ pub(super) async fn stop_native_auxiliary(
             native.check_available()?;
             for target in targets.iter().flatten() {
                 if let AuxiliaryTarget::Tool { tool_name } = target {
-                    if crate::tmux::ToolSession::settle_pending_retirement(
+                    if aoe_core::tmux::ToolSession::settle_pending_retirement(
                         &instance.id,
                         tool_name,
                         adoption.as_ref(),
@@ -580,19 +591,21 @@ pub(super) async fn stop_native_auxiliary(
                     }
                 }
             }
-            let panes = crate::tmux::batch_pane_metadata()?;
+            let panes = aoe_core::tmux::batch_pane_metadata()?;
             for target in targets.iter().flatten() {
                 match target {
-                    AuxiliaryTarget::Host { index } => crate::tmux::TerminalSession::from_snapshot(
-                        &instance.id,
-                        &instance.title,
-                        *index,
-                        &panes,
-                    )
-                    .map_err(|error| error.context(AuxiliaryTargetUnavailable))?
-                    .kill(),
+                    AuxiliaryTarget::Host { index } => {
+                        aoe_core::tmux::TerminalSession::from_snapshot(
+                            &instance.id,
+                            &instance.title,
+                            *index,
+                            &panes,
+                        )
+                        .map_err(|error| error.context(AuxiliaryTargetUnavailable))?
+                        .kill()
+                    }
                     AuxiliaryTarget::Container { index } => {
-                        crate::tmux::ContainerTerminalSession::from_snapshot(
+                        aoe_core::tmux::ContainerTerminalSession::from_snapshot(
                             &instance.id,
                             &instance.title,
                             *index,
@@ -603,7 +616,7 @@ pub(super) async fn stop_native_auxiliary(
                     }
                     AuxiliaryTarget::Tool { tool_name } => {
                         let (tool, identity) = if let Some(adoption) = &adoption {
-                            crate::tmux::ToolSession::adopt_legacy_snapshot(
+                            aoe_core::tmux::ToolSession::adopt_legacy_snapshot(
                                 &instance.id,
                                 &instance.title,
                                 tool_name,
@@ -613,7 +626,7 @@ pub(super) async fn stop_native_auxiliary(
                                 legacy_scope.as_ref().expect("adoption scope"),
                             )?
                         } else {
-                            let tool = crate::tmux::ToolSession::from_snapshot(
+                            let tool = aoe_core::tmux::ToolSession::from_snapshot(
                                 &instance.id,
                                 &instance.title,
                                 tool_name,
@@ -623,7 +636,10 @@ pub(super) async fn stop_native_auxiliary(
                             let Some(metadata) = panes.get(tool.session_name()) else {
                                 continue;
                             };
-                            (tool, crate::tmux::ToolSession::legacy_identity(metadata)?)
+                            (
+                                tool,
+                                aoe_core::tmux::ToolSession::legacy_identity(metadata)?,
+                            )
                         };
                         let server = adoption
                             .as_ref()
@@ -639,7 +655,7 @@ pub(super) async fn stop_native_auxiliary(
             }
             Ok(())
         })();
-        let panes = crate::tmux::batch_pane_metadata();
+        let panes = aoe_core::tmux::batch_pane_metadata();
         if !tool_only {
             instance.release_lifecycle_reservation(&native, LifecycleOperation::Stop)?;
         }
@@ -655,7 +671,7 @@ pub(super) async fn stop_native_auxiliary(
                     &instance.source_profile,
                     legacy_scope.as_ref(),
                 );
-                all_absent &= pane.state == crate::session::PanePresence::Absent;
+                all_absent &= pane.state == aoe_core::session::PanePresence::Absent;
                 AuxiliaryObservation { target, pane }
             }),
         )?;
@@ -672,8 +688,8 @@ pub(super) async fn stop_native_auxiliary(
     let snapshot = state.runtime.publish(state).await?;
     result?;
     anyhow::ensure!(
-        snapshot.value.contents.health == crate::daemon::RuntimeHealth::Healthy,
-        crate::session::NativeStoreUnavailable
+        snapshot.value.contents.health == aoe_core::daemon::RuntimeHealth::Healthy,
+        aoe_core::session::NativeStoreUnavailable
     );
     anyhow::ensure!(
         snapshot
@@ -727,19 +743,23 @@ const TMUX_READY_POLL: Duration = Duration::from_millis(50);
 #[derive(Debug)]
 pub(crate) struct LiveShellTarget {
     pub(crate) name: String,
-    pub(super) receipt: Option<crate::session::LegacyToolObservation>,
+    pub(super) receipt: Option<aoe_core::session::LegacyToolObservation>,
 }
 
 /// Resolve the paired host shell for live viewing.
 pub(crate) async fn respawn_paired_if_dead(
     state: &Arc<AppState>,
     id: &str,
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
     index: u32,
 ) -> anyhow::Result<LiveShellTarget> {
     if state.read_only {
         return Ok(LiveShellTarget {
-            name: crate::tmux::TerminalSession::resolve_name_indexed(&inst.id, &inst.title, index),
+            name: aoe_core::tmux::TerminalSession::resolve_name_indexed(
+                &inst.id,
+                &inst.title,
+                index,
+            ),
             receipt: None,
         });
     }
@@ -754,11 +774,11 @@ pub(crate) async fn respawn_paired_if_dead(
         .iter()
         .find(|row| row.id == id)
         .cloned()
-        .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+        .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
     let worker_state = state.clone();
     anyhow::ensure!(
         instance.source_profile == inst.source_profile,
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     let selected = (inst.created_at, inst.lifecycle_generation);
     let target = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
@@ -772,7 +792,7 @@ pub(crate) async fn respawn_paired_if_dead(
         let (_ownership, receipt) = sample_auxiliary_after_ensure(
             &native,
             &mut instance,
-            crate::session::AuxiliaryTarget::Host { index },
+            aoe_core::session::AuxiliaryTarget::Host { index },
             Some(terminal.name()),
         )?;
         Ok(LiveShellTarget {
@@ -785,8 +805,8 @@ pub(crate) async fn respawn_paired_if_dead(
     drop(namespace);
     let snapshot = state.runtime.publish(state).await?;
     anyhow::ensure!(
-        snapshot.value.contents.health == crate::daemon::RuntimeHealth::Healthy,
-        crate::session::NativeStoreUnavailable
+        snapshot.value.contents.health == aoe_core::daemon::RuntimeHealth::Healthy,
+        aoe_core::session::NativeStoreUnavailable
     );
     anyhow::ensure!(
         snapshot
@@ -795,7 +815,7 @@ pub(crate) async fn respawn_paired_if_dead(
             .sessions
             .iter()
             .any(|row| row.id == id),
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     Ok(target)
 }
@@ -804,11 +824,11 @@ pub(crate) async fn respawn_paired_if_dead(
 pub(crate) async fn respawn_container_if_dead(
     state: &Arc<AppState>,
     id: &str,
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
     index: u32,
 ) -> anyhow::Result<LiveShellTarget> {
     if state.read_only {
-        let name = crate::tmux::ContainerTerminalSession::resolve_name_indexed(
+        let name = aoe_core::tmux::ContainerTerminalSession::resolve_name_indexed(
             &inst.id,
             &inst.title,
             index,
@@ -831,8 +851,11 @@ pub(crate) async fn ensure_native_container_terminal(
     id: &str,
     index: u32,
     size: Option<(u16, u16)>,
-    selected: Option<&crate::session::Instance>,
-) -> anyhow::Result<(crate::daemon::TerminalTarget, crate::daemon::RuntimeCursor)> {
+    selected: Option<&aoe_core::session::Instance>,
+) -> anyhow::Result<(
+    aoe_core::daemon::TerminalTarget,
+    aoe_core::daemon::RuntimeCursor,
+)> {
     let selection = selected.map(|row| {
         (
             row.source_profile.clone(),
@@ -856,7 +879,7 @@ pub(crate) async fn ensure_native_container_terminal(
             .iter()
             .find(|row| row.id == worker_id)
             .cloned()
-            .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+            .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
         let native = super::session_store::NativeSessionStore::open(
             worker_state.clone(),
             &instance.source_profile,
@@ -875,13 +898,13 @@ pub(crate) async fn ensure_native_container_terminal(
                             && row.created_at == created
                             && row.lifecycle_generation == generation
                     }),
-                    crate::session::LifecycleReservationError::Superseded
+                    aoe_core::session::LifecycleReservationError::Superseded
                 );
                 Ok(())
             },
             // The namespace and instance guards are given up around the hook and taken back
             // once the session's slot is free.
-            crate::session::Releasing::new(
+            aoe_core::session::Releasing::new(
                 &mut scope,
                 |scope, instance, config| {
                     minted_env = true;
@@ -899,19 +922,19 @@ pub(crate) async fn ensure_native_container_terminal(
         let (_ownership, receipt) = sample_auxiliary_after_ensure(
             &native,
             &mut instance,
-            crate::session::AuxiliaryTarget::Container { index },
+            aoe_core::session::AuxiliaryTarget::Container { index },
             Some(terminal.name()),
         )?;
         let identity = (
             instance.lifecycle_generation,
             instance.source_profile.clone(),
         );
-        let target = crate::daemon::TerminalTarget {
+        let target = aoe_core::daemon::TerminalTarget {
             tmux_session: terminal.name().to_owned(),
             status: if created {
-                crate::daemon::TerminalTargetStatus::Created
+                aoe_core::daemon::TerminalTargetStatus::Created
             } else {
-                crate::daemon::TerminalTargetStatus::Exists
+                aoe_core::daemon::TerminalTargetStatus::Exists
             },
             lifecycle_generation: identity.0,
             profile: identity.1,
@@ -925,12 +948,12 @@ pub(crate) async fn ensure_native_container_terminal(
         let row = rows
             .iter_mut()
             .find(|row| row.id == worker_id)
-            .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+            .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
         anyhow::ensure!(
             row.lifecycle_generation == instance.lifecycle_generation
                 && row.source_profile == instance.source_profile
                 && row.title == instance.title,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         let identity_changed = instance.identity_publisher_launched != prior_identity_publisher;
         if identity_changed {
@@ -956,8 +979,8 @@ pub(crate) async fn ensure_native_container_terminal(
     .await??;
     let snapshot = state.runtime.publish(state).await?;
     anyhow::ensure!(
-        snapshot.value.contents.health == crate::daemon::RuntimeHealth::Healthy,
-        crate::session::NativeStoreUnavailable
+        snapshot.value.contents.health == aoe_core::daemon::RuntimeHealth::Healthy,
+        aoe_core::session::NativeStoreUnavailable
     );
     anyhow::ensure!(
         snapshot
@@ -966,7 +989,7 @@ pub(crate) async fn ensure_native_container_terminal(
             .sessions
             .iter()
             .any(|row| row.id == id),
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     Ok((target, snapshot.value.cursor.clone()))
 }
@@ -1042,7 +1065,7 @@ pub(crate) async fn wait_for_tmux_ready(tmux_name: &str) -> PaneReadiness {
 async fn probe_tmux_readiness(tmux_name: &str) -> PaneReadiness {
     let name = tmux_name.to_string();
     tokio::task::spawn_blocking(move || {
-        let has_session = crate::tmux::tmux_command()
+        let has_session = aoe_core::tmux::tmux_command()
             .args(["has-session", "-t", &name])
             .output();
         let has_session_ok = match has_session {
@@ -1052,7 +1075,7 @@ async fn probe_tmux_readiness(tmux_name: &str) -> PaneReadiness {
         if !has_session_ok {
             return PaneReadiness::NotReady;
         }
-        let panes = crate::tmux::tmux_command()
+        let panes = aoe_core::tmux::tmux_command()
             .args(["list-panes", "-t", &name, "-F", "#{pane_dead}"])
             .output();
         match panes {
@@ -1073,26 +1096,26 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn stale_shell_socket_cannot_adopt_a_peer_generation() -> anyhow::Result<()> {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for container in [false, true] {
-            let mut selected = crate::session::Instance::new("shell selection", "/tmp");
+            let mut selected = aoe_core::session::Instance::new("shell selection", "/tmp");
             selected.source_profile = "default".into();
             let index = 0;
             let name = if container {
                 selected.sandbox_info = Some(serde_json::from_value(serde_json::json!({
                     "enabled": true, "image": "test-image", "container_name": "selection"
                 }))?);
-                crate::tmux::ContainerTerminalSession::generate_name_indexed(
+                aoe_core::tmux::ContainerTerminalSession::generate_name_indexed(
                     &selected.id,
                     &selected.title,
                     index,
                 )
             } else {
-                crate::tmux::TerminalSession::generate_name_indexed(
+                aoe_core::tmux::TerminalSession::generate_name_indexed(
                     &selected.id,
                     &selected.title,
                     index,
@@ -1100,8 +1123,8 @@ mod tests {
             };
             let mut current = selected.clone();
             current.lifecycle_generation += 1;
-            let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(name.clone());
-            crate::tmux::Session::from_name(&name).create("/tmp", Some("cat"), "default")?;
+            let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(name.clone());
+            aoe_core::tmux::Session::from_name(&name).create("/tmp", Some("cat"), "default")?;
             let state =
                 crate::server::test_support::build_native_test_app_state(vec![current.clone()])
                     .await;
@@ -1112,7 +1135,7 @@ mod tests {
             };
             let refused = stale.expect_err("stale socket adopted the peer's terminal");
             assert!(
-                refused.is::<crate::session::LifecycleReservationError>(),
+                refused.is::<aoe_core::session::LifecycleReservationError>(),
                 "{refused:#}"
             );
             let terminal = if container {
@@ -1127,14 +1150,14 @@ mod tests {
 
     #[test]
     fn sampling_lists_live_extra_terminals() {
-        use crate::session::{AuxiliaryTarget, PanePresence};
-        let mut row = crate::session::Instance::new("extras", "/tmp");
-        let pane = |kind: &str, dead: bool| crate::tmux::PaneMetadata {
+        use aoe_core::session::{AuxiliaryTarget, PanePresence};
+        let mut row = aoe_core::session::Instance::new("extras", "/tmp");
+        let pane = |kind: &str, dead: bool| aoe_core::tmux::PaneMetadata {
             server: None,
             session_id: "$1".into(),
             pane_id: "%1".into(),
             session_kind: Some(kind.into()),
-            tool_owner: crate::tmux::ToolPaneOwner::Unmarked,
+            tool_owner: aoe_core::tmux::ToolPaneOwner::Unmarked,
             pane_dead: dead,
             pane_current_command: None,
             pane_start_command_is_protected: false,
@@ -1144,15 +1167,16 @@ mod tests {
             window_activity: None,
             window_size: None,
         };
-        let host =
-            |index| crate::tmux::TerminalSession::generate_name_indexed(&row.id, &row.title, index);
-        let other = crate::session::Instance::new("other", "/tmp");
+        let host = |index| {
+            aoe_core::tmux::TerminalSession::generate_name_indexed(&row.id, &row.title, index)
+        };
+        let other = aoe_core::session::Instance::new("other", "/tmp");
         let panes = std::collections::HashMap::from([
             (host(2), pane("term", false)),
             (host(5), pane("term", true)),
             (host(40), pane("term", false)),
             (
-                crate::tmux::TerminalSession::generate_name_indexed(&other.id, &other.title, 3),
+                aoe_core::tmux::TerminalSession::generate_name_indexed(&other.id, &other.title, 3),
                 pane("term", false),
             ),
         ]);
@@ -1185,41 +1209,42 @@ mod tests {
     async fn unavailable_tool_journal_preserves_unknown_targets_and_refuses_native_writes(
     ) -> anyhow::Result<()> {
         for case in ["missing", "corrupt", "prior-profile-failure"] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             if case != "missing" {
                 std::fs::write(
-                    crate::session::get_app_dir()?.join(crate::tmux::tool_retirement::FILE_NAME),
+                    aoe_core::session::get_app_dir()?
+                        .join(aoe_core::tmux::tool_retirement::FILE_NAME),
                     b"{",
                 )?;
             }
-            let mut row = crate::session::Instance::new("unavailable ownership", "/tmp");
+            let mut row = aoe_core::session::Instance::new("unavailable ownership", "/tmp");
             row.source_profile = "default".into();
-            row.auxiliary.push(crate::session::AuxiliaryObservation {
-                target: crate::session::AuxiliaryTarget::Tool {
+            row.auxiliary.push(aoe_core::session::AuxiliaryObservation {
+                target: aoe_core::session::AuxiliaryTarget::Tool {
                     tool_name: "removed-tool".into(),
                 },
-                pane: crate::session::PaneObservation {
-                    state: crate::session::PanePresence::Alive,
+                pane: aoe_core::session::PaneObservation {
+                    state: aoe_core::session::PanePresence::Alive,
                     tmux_session: Some("original-tool".into()),
                     legacy_tool: None,
                 },
             });
             let state = crate::server::test_support::build_test_app_state(vec![row]);
             let prior = if case == "prior-profile-failure" {
-                crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::ProfileData,
+                aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                     profiles: vec!["broken-profile".into()],
                 }
             } else {
-                crate::daemon::RuntimeHealth::Healthy
+                aoe_core::daemon::RuntimeHealth::Healthy
             };
             *state.canonical_health.write().await = prior.clone();
             assert!(initial_tool_retirement_inventory(&state).await.is_none());
-            if prior == crate::daemon::RuntimeHealth::Healthy {
+            if prior == aoe_core::daemon::RuntimeHealth::Healthy {
                 assert!(matches!(
                     *state.canonical_health.read().await,
-                    crate::daemon::RuntimeHealth::Degraded {
-                        code: crate::daemon::ReloadFailureCode::Metadata,
+                    aoe_core::daemon::RuntimeHealth::Degraded {
+                        code: aoe_core::daemon::ReloadFailureCode::Metadata,
                         ..
                     }
                 ));
@@ -1231,9 +1256,9 @@ mod tests {
                 let mut rows = state.instances.write().await;
                 sample_panes(&mut rows[0], &[], Some(&panes), None, None);
                 let target = rows[0].auxiliary.iter().find(|observation| matches!(
-                    &observation.target, crate::session::AuxiliaryTarget::Tool { tool_name } if tool_name == "removed-tool"
+                    &observation.target, aoe_core::session::AuxiliaryTarget::Tool { tool_name } if tool_name == "removed-tool"
                 )).expect("unknown original target remains visible");
-                assert_eq!(target.pane.state, crate::session::PanePresence::Unknown);
+                assert_eq!(target.pane.state, aoe_core::session::PanePresence::Unknown);
             }
             let error = tokio::task::spawn_blocking(move || {
                 crate::server::session_store::NativeSessionStore::open(state, "default", None)
@@ -1241,28 +1266,28 @@ mod tests {
                     .expect("unknown ownership cannot authorize a native write")
             })
             .await?;
-            assert!(error.is::<crate::session::NativeStoreUnavailable>());
+            assert!(error.is::<aoe_core::session::NativeStoreUnavailable>());
         }
         Ok(())
     }
     fn prepare_tool_retirement(
-        row: &crate::session::Instance,
+        row: &aoe_core::session::Instance,
     ) -> anyhow::Result<(
-        crate::tmux::ToolSession,
-        crate::tmux::test_helpers::TmuxTestSession,
-        crate::process::CapturedProcessTree,
+        aoe_core::tmux::ToolSession,
+        aoe_core::tmux::test_helpers::TmuxTestSession,
+        aoe_core::process::CapturedProcessTree,
     )> {
-        let name = crate::tmux::ToolSession::generate_name(&row.id, &row.title, "probe");
-        let guard = crate::tmux::test_helpers::TmuxTestSession::from_name(&name);
-        let tool = crate::tmux::ToolSession::new(&row.id, &row.title, "probe");
+        let name = aoe_core::tmux::ToolSession::generate_name(&row.id, &row.title, "probe");
+        let guard = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(&name);
+        let tool = aoe_core::tmux::ToolSession::new(&row.id, &row.title, "probe");
         tool.create_with_size("/tmp", "sleep 600", None, "default", &row.id, "probe")?;
-        let panes = crate::tmux::batch_pane_metadata()?;
-        let identity = crate::tmux::ToolSession::legacy_identity(panes.get(&name).unwrap())?;
-        let proof = crate::process::CapturedProcessTree::capture(
+        let panes = aoe_core::tmux::batch_pane_metadata()?;
+        let identity = aoe_core::tmux::ToolSession::legacy_identity(panes.get(&name).unwrap())?;
+        let proof = aoe_core::process::CapturedProcessTree::capture(
             identity.pane_pid.expect("live tool fixture"),
         )?;
         let _interruption =
-            crate::tmux::ToolSession::interrupt_retirement_after_prepare_for_test(&row.id);
+            aoe_core::tmux::ToolSession::interrupt_retirement_after_prepare_for_test(&row.id);
         assert!(tool
             .kill_verified(&row.id, "probe", &identity, None)
             .unwrap_err()
@@ -1275,36 +1300,36 @@ mod tests {
     #[serial_test::serial]
     async fn tool_stop_advances_generation_without_coarse_reservation_before_journal_lock(
     ) -> anyhow::Result<()> {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        let root = crate::session::get_app_dir()?;
-        crate::tmux::tool_retirement::initialize(&root)?;
-        crate::session::config::update_config(|config| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let root = aoe_core::session::get_app_dir()?;
+        aoe_core::tmux::tool_retirement::initialize(&root)?;
+        aoe_core::session::config::update_config(|config| {
             config.tools.remove("probe");
         })?;
-        let mut row = crate::session::Instance::new("initial stop boundary", "/tmp");
+        let mut row = aoe_core::session::Instance::new("initial stop boundary", "/tmp");
         row.source_profile = "default".into();
-        row.auxiliary.push(crate::session::AuxiliaryObservation {
-            target: crate::session::AuxiliaryTarget::Tool {
+        row.auxiliary.push(aoe_core::session::AuxiliaryObservation {
+            target: aoe_core::session::AuxiliaryTarget::Tool {
                 tool_name: "probe".into(),
             },
             pane: Default::default(),
         });
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
-        let tool = crate::tmux::ToolSession::new(&row.id, &row.title, "probe");
-        let _target = crate::tmux::test_helpers::TmuxTestSession::from_name(tool.session_name());
+        let tool = aoe_core::tmux::ToolSession::new(&row.id, &row.title, "probe");
+        let _target = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(tool.session_name());
         tool.create_with_size("/tmp", "sleep 600", None, "default", &row.id, "probe")?;
         let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
-        let storage = crate::session::Storage::open_unwatched("default")?;
+        let storage = aoe_core::session::Storage::open_unwatched("default")?;
         // A remembered target avoids the admission journal read. Holding the real
         // sidecar therefore pauses the actual handler after its generation commit,
         // before publication/effects and before any normal-return cleanup can run.
-        let journal = crate::session::LockedDataFile::open(
-            &root.join(crate::tmux::tool_retirement::FILE_NAME),
+        let journal = aoe_core::session::LockedDataFile::open(
+            &root.join(aoe_core::tmux::tool_retirement::FILE_NAME),
         )?;
         let worker_state = state.clone();
         let id = row.id.clone();
@@ -1312,8 +1337,8 @@ mod tests {
             stop_native_auxiliary(
                 &worker_state,
                 &id,
-                AuxiliaryStopRequest::Target(crate::daemon::StopAuxiliaryBody {
-                    target: crate::session::AuxiliaryTarget::Tool {
+                AuxiliaryStopRequest::Target(aoe_core::daemon::StopAuxiliaryBody {
+                    target: aoe_core::session::AuxiliaryTarget::Tool {
                         tool_name: "probe".into(),
                     },
                     adoption: None,
@@ -1347,13 +1372,13 @@ mod tests {
         let committed = storage.load()?.remove(0);
         assert_eq!(committed.lifecycle_generation, row.lifecycle_generation + 1);
         assert!(committed.lifecycle_reservation.is_none());
-        assert!(!crate::tmux::ToolSession::has_pending_retirement(
+        assert!(!aoe_core::tmux::ToolSession::has_pending_retirement(
             &row.id, "probe"
         )?);
         let stale = publish_auxiliary_after_ensure(
             &state,
             row,
-            crate::session::AuxiliaryTarget::Tool {
+            aoe_core::session::AuxiliaryTarget::Tool {
                 tool_name: "probe".into(),
             },
             String::new(),
@@ -1361,8 +1386,8 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(
-            stale.downcast_ref::<crate::session::LifecycleReservationError>(),
-            Some(&crate::session::LifecycleReservationError::Superseded)
+            stale.downcast_ref::<aoe_core::session::LifecycleReservationError>(),
+            Some(&aoe_core::session::LifecycleReservationError::Superseded)
         );
         Ok(())
     }
@@ -1372,22 +1397,22 @@ mod tests {
     #[serial_test::serial]
     async fn native_tool_stop_recovers_prepared_and_proven_debt_without_coarse_owner_or_replacement_effect(
     ) -> anyhow::Result<()> {
-        use crate::tmux::test_helpers::{pane_field, TmuxTestSession};
+        use aoe_core::tmux::test_helpers::{pane_field, TmuxTestSession};
         struct CohortCleanup {
-            root: Option<crate::process::CapturedProcessTree>,
-            descendant: Option<crate::process::CapturedProcessTree>,
+            root: Option<aoe_core::process::CapturedProcessTree>,
+            descendant: Option<aoe_core::process::CapturedProcessTree>,
             pid: u32,
-            birth: crate::process::ProcessBirthIdentity,
+            birth: aoe_core::process::ProcessBirthIdentity,
         }
         impl Drop for CohortCleanup {
             fn drop(&mut self) {
-                if crate::process::process_birth_identity(self.pid)
+                if aoe_core::process::process_birth_identity(self.pid)
                     .ok()
                     .flatten()
                     .as_ref()
                     == Some(&self.birth)
                 {
-                    if let Ok(tree) = crate::process::CapturedProcessTree::capture(self.pid) {
+                    if let Ok(tree) = aoe_core::process::CapturedProcessTree::capture(self.pid) {
                         let _ = tree.settle(std::time::Duration::ZERO);
                     }
                 }
@@ -1400,9 +1425,9 @@ mod tests {
             }
         }
         fn live_session_ids(sentinel: &str) -> anyhow::Result<std::collections::HashSet<String>> {
-            let mut command = crate::tmux::tmux_query_command();
+            let mut command = aoe_core::tmux::tmux_query_command();
             command.args(["list-sessions", "-F", "#{session_id}"]);
-            let output = crate::tmux::TmuxCommandDeadline::new().run(&mut command)?;
+            let output = aoe_core::tmux::TmuxCommandDeadline::new().run(&mut command)?;
             anyhow::ensure!(
                 output.status.success(),
                 "independent session census failed: {}",
@@ -1421,27 +1446,27 @@ mod tests {
             anyhow::ensure!(ids.contains(sentinel), "private sentinel is missing");
             Ok(ids)
         }
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        let root = crate::session::get_app_dir()?;
-        crate::tmux::tool_retirement::initialize(&root)?;
-        crate::session::config::update_config(|config| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let root = aoe_core::session::get_app_dir()?;
+        aoe_core::tmux::tool_retirement::initialize(&root)?;
+        aoe_core::session::config::update_config(|config| {
             config.tools.remove("probe");
         })?;
         let sentinel = TmuxTestSession::new("native_retirement_census");
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["new-session", "-d", "-s", sentinel.name(), "sleep 600"])
             .status()?
             .success());
         let sentinel_id = pane_field(sentinel.name(), "#{session_id}");
         for after_proof in [false, true] {
-            let mut row = crate::session::Instance::new("native interrupted stop", "/tmp");
+            let mut row = aoe_core::session::Instance::new("native interrupted stop", "/tmp");
             row.source_profile = "default".into();
-            row.auxiliary.push(crate::session::AuxiliaryObservation {
-                target: crate::session::AuxiliaryTarget::Tool {
+            row.auxiliary.push(aoe_core::session::AuxiliaryObservation {
+                target: aoe_core::session::AuxiliaryTarget::Tool {
                     tool_name: "probe".into(),
                 },
                 pane: Default::default(),
@@ -1465,7 +1490,7 @@ mod tests {
                 "read -r line < '{}'\ntrap '' HUP TERM\nsetsid sh -c 'trap \"\" HUP TERM; echo $$ > \"$1\"; read -r line < \"$2\"' sh '{}' '{}' &\nwait\n",
                 start.display(), pid_file.display(), wait.display(),
             ))?;
-            let tool = crate::tmux::ToolSession::new(&row.id, &row.title, "probe");
+            let tool = aoe_core::tmux::ToolSession::new(&row.id, &row.title, "probe");
             let _target = TmuxTestSession::from_name(tool.session_name());
             tool.create_with_size(
                 fixture.path().to_str().unwrap(),
@@ -1478,10 +1503,10 @@ mod tests {
             let original_id = pane_field(tool.session_name(), "#{session_id}");
             let root_pid = pane_field(tool.session_name(), "#{pane_pid}").parse()?;
             let mut cleanup = CohortCleanup {
-                root: Some(crate::process::CapturedProcessTree::capture(root_pid)?),
+                root: Some(aoe_core::process::CapturedProcessTree::capture(root_pid)?),
                 descendant: None,
                 pid: root_pid,
-                birth: crate::process::process_birth_identity(root_pid)?
+                birth: aoe_core::process::process_birth_identity(root_pid)?
                     .ok_or_else(|| anyhow::anyhow!("original root vanished before its barrier"))?,
             };
             // Freeze a root-only proof before allowing the resistant child to
@@ -1500,20 +1525,20 @@ mod tests {
                 );
                 tokio::time::sleep(std::time::Duration::from_millis(5)).await;
             };
-            cleanup.descendant = Some(crate::process::CapturedProcessTree::capture(descendant)?);
+            cleanup.descendant = Some(aoe_core::process::CapturedProcessTree::capture(descendant)?);
             let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
             crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
             let prepared_interruption = (!after_proof).then(|| {
-                crate::tmux::ToolSession::interrupt_retirement_after_prepare_for_test(&row.id)
+                aoe_core::tmux::ToolSession::interrupt_retirement_after_prepare_for_test(&row.id)
             });
             let proven_interruption = after_proof.then(|| {
-                crate::tmux::ToolSession::interrupt_retirement_before_ack_for_test(&row.id)
+                aoe_core::tmux::ToolSession::interrupt_retirement_before_ack_for_test(&row.id)
             });
             let error = stop_native_auxiliary(
                 &state,
                 &row.id,
-                AuxiliaryStopRequest::Target(crate::daemon::StopAuxiliaryBody {
-                    target: crate::session::AuxiliaryTarget::Tool {
+                AuxiliaryStopRequest::Target(aoe_core::daemon::StopAuxiliaryBody {
+                    target: aoe_core::session::AuxiliaryTarget::Tool {
                         tool_name: "probe".into(),
                     },
                     adoption: None,
@@ -1527,17 +1552,17 @@ mod tests {
                 "after durable tool retirement preparation"
             }));
             drop((prepared_interruption, proven_interruption));
-            let storage = crate::session::Storage::open_unwatched("default")?;
+            let storage = aoe_core::session::Storage::open_unwatched("default")?;
             let persisted = storage.load()?.remove(0);
             assert_eq!(persisted.lifecycle_generation, row.lifecycle_generation + 1);
             assert!(persisted.lifecycle_reservation.is_none());
-            assert!(crate::tmux::ToolSession::has_pending_retirement(
+            assert!(aoe_core::tmux::ToolSession::has_pending_retirement(
                 &row.id, "probe"
             )?);
             let child = cleanup.descendant.as_ref().unwrap();
             assert_eq!(child.all_exited()?, after_proof);
             if !after_proof {
-                assert!(crate::tmux::tmux_command()
+                assert!(aoe_core::tmux::tmux_command()
                     .args(["kill-session", "-t", tool.session_name()])
                     .status()?
                     .success());
@@ -1552,12 +1577,12 @@ mod tests {
                 );
             }
             assert!(!live_session_ids(&sentinel_id)?.contains(&original_id));
-            assert!(crate::tmux::tmux_command()
+            assert!(aoe_core::tmux::tmux_command()
                 .args(["new-session", "-d", "-s", tool.session_name(), "sleep 600"])
                 .status()?
                 .success());
             let replacement_id = pane_field(tool.session_name(), "#{session_id}");
-            let replacement = crate::process::CapturedProcessTree::capture(
+            let replacement = aoe_core::process::CapturedProcessTree::capture(
                 pane_field(tool.session_name(), "#{pane_pid}").parse()?,
             )?;
             drop(state);
@@ -1569,8 +1594,8 @@ mod tests {
             stop_native_auxiliary(
                 &restarted,
                 &row.id,
-                AuxiliaryStopRequest::Target(crate::daemon::StopAuxiliaryBody {
-                    target: crate::session::AuxiliaryTarget::Tool {
+                AuxiliaryStopRequest::Target(aoe_core::daemon::StopAuxiliaryBody {
+                    target: aoe_core::session::AuxiliaryTarget::Tool {
                         tool_name: "probe".into(),
                     },
                     adoption: None,
@@ -1584,7 +1609,7 @@ mod tests {
             assert!(!ids.contains(&original_id));
             assert!(ids.contains(&replacement_id));
             assert_eq!(pane_field(tool.session_name(), "#{@aoe_tool_owner}"), "");
-            assert!(!crate::tmux::ToolSession::has_pending_retirement(
+            assert!(!aoe_core::tmux::ToolSession::has_pending_retirement(
                 &row.id, "probe"
             )?);
             let persisted = storage.load()?.remove(0);
@@ -1598,39 +1623,39 @@ mod tests {
     #[serial_test::serial]
     async fn stop_recovers_absent_unconfigured_debt_without_stopping_replacement(
     ) -> anyhow::Result<()> {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir()?)?;
-        crate::session::config::update_config(|config| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir()?)?;
+        aoe_core::session::config::update_config(|config| {
             config.tools.remove("probe");
         })?;
         for (replacement, legacy_replacement) in [(false, false), (true, false), (true, true)] {
-            let mut row = crate::session::Instance::new("restart debt", "/tmp");
+            let mut row = aoe_core::session::Instance::new("restart debt", "/tmp");
             row.source_profile = "default".into();
             crate::server::test_support::seed_instances_on_disk_for_test(
                 "default",
                 vec![row.clone()],
             );
             let (tool, _guard, original) = prepare_tool_retirement(&row)?;
-            assert!(crate::tmux::tmux_command()
+            assert!(aoe_core::tmux::tmux_command()
                 .args(["kill-session", "-t", tool.session_name()])
                 .status()?
                 .success());
-            crate::tmux::test_helpers::settle_server();
+            aoe_core::tmux::test_helpers::settle_server();
             let replacement_proof = if replacement {
                 if legacy_replacement {
-                    assert!(crate::tmux::tmux_command()
+                    assert!(aoe_core::tmux::tmux_command()
                         .args(["new-session", "-d", "-s", tool.session_name(), "sleep 600",])
                         .status()?
                         .success());
                 } else {
                     tool.create_with_size("/tmp", "sleep 600", None, "default", &row.id, "probe")?;
                 }
-                let panes = crate::tmux::batch_pane_metadata()?;
-                Some(crate::process::CapturedProcessTree::capture(
+                let panes = aoe_core::tmux::batch_pane_metadata()?;
+                Some(aoe_core::process::CapturedProcessTree::capture(
                     panes.get(tool.session_name()).unwrap().pane_pid.unwrap(),
                 )?)
             } else {
@@ -1641,8 +1666,8 @@ mod tests {
             let pending = initial_tool_retirement_inventory(&state).await;
             seed_initial_observations(&state, pending.as_deref()).await?;
             assert!(state.instances.read().await[0].auxiliary.iter().any(|observation| {
-                matches!(&observation.target, crate::session::AuxiliaryTarget::Tool { tool_name } if tool_name == "probe")
-                    && (replacement || observation.pane.state == crate::session::PanePresence::Absent)
+                matches!(&observation.target, aoe_core::session::AuxiliaryTarget::Tool { tool_name } if tool_name == "probe")
+                    && (replacement || observation.pane.state == aoe_core::session::PanePresence::Absent)
             }));
             // Neither remembered observations nor current configuration admits this
             // request. Only the validated original debt makes explicit Stop reachable.
@@ -1650,8 +1675,8 @@ mod tests {
             let result = stop_native_auxiliary(
                 &state,
                 &row.id,
-                AuxiliaryStopRequest::Target(crate::daemon::StopAuxiliaryBody {
-                    target: crate::session::AuxiliaryTarget::Tool {
+                AuxiliaryStopRequest::Target(aoe_core::daemon::StopAuxiliaryBody {
+                    target: aoe_core::session::AuxiliaryTarget::Tool {
                         tool_name: "probe".into(),
                     },
                     adoption: None,
@@ -1660,7 +1685,7 @@ mod tests {
             .await;
             assert_eq!(result.is_err(), replacement);
             assert!(original.all_exited()?);
-            assert!(!crate::tmux::ToolSession::has_pending_retirement(
+            assert!(!aoe_core::tmux::ToolSession::has_pending_retirement(
                 &row.id, "probe"
             )?);
             if let Some(proof) = replacement_proof {
@@ -1670,7 +1695,7 @@ mod tests {
                 );
                 if legacy_replacement {
                     assert_eq!(
-                        crate::tmux::test_helpers::pane_field(
+                        aoe_core::tmux::test_helpers::pane_field(
                             tool.session_name(),
                             "#{@aoe_tool_owner}"
                         ),
@@ -1685,21 +1710,21 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn whole_row_cleanup_drains_original_debt_before_tmux_absence() -> anyhow::Result<()> {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir()?)?;
-        let row = crate::session::Instance::new("parent cleanup debt", "/tmp");
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir()?)?;
+        let row = aoe_core::session::Instance::new("parent cleanup debt", "/tmp");
         let (tool, _guard, original) = prepare_tool_retirement(&row)?;
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["kill-session", "-t", tool.session_name()])
             .status()?
             .success());
-        crate::tmux::utils::kill_ancillary_sessions_for_id(&row.id)?;
+        aoe_core::tmux::utils::kill_ancillary_sessions_for_id(&row.id)?;
         assert!(original.all_exited()?);
-        assert!(!crate::tmux::ToolSession::has_pending_retirement(
+        assert!(!aoe_core::tmux::ToolSession::has_pending_retirement(
             &row.id, "probe"
         )?);
         Ok(())
@@ -1708,28 +1733,28 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn ensure_refuses_changed_original_then_drains_debt_before_new_launch() -> anyhow::Result<()> {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir()?)?;
-        crate::session::config::update_config(|config| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir()?)?;
+        aoe_core::session::config::update_config(|config| {
             config.tools.insert(
                 "probe".into(),
-                crate::session::config::ToolSessionConfig {
+                aoe_core::session::config::ToolSessionConfig {
                     command: "sleep 600".into(),
                     ..Default::default()
                 },
             );
         })?;
-        let mut row = crate::session::Instance::new("launch debt", "/tmp");
+        let mut row = aoe_core::session::Instance::new("launch debt", "/tmp");
         row.source_profile = "default".into();
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
-        let store = crate::session::Storage::open_unwatched("default")?;
+        let store = aoe_core::session::Storage::open_unwatched("default")?;
         let (tool, _guard, original) = prepare_tool_retirement(&row)?;
         let foreign = serde_json::to_string(&("foreign", "probe"))?;
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args([
                 "set-option",
                 "-t",
@@ -1743,18 +1768,18 @@ mod tests {
             .start_tool_with_size_in("probe", None, &store, None, None)
             .is_err());
         assert!(!original.all_exited()?);
-        assert!(crate::tmux::ToolSession::has_pending_retirement(
+        assert!(aoe_core::tmux::ToolSession::has_pending_retirement(
             &row.id, "probe"
         )?);
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["kill-session", "-t", tool.session_name()])
             .status()?
             .success());
-        crate::tmux::test_helpers::settle_server();
+        aoe_core::tmux::test_helpers::settle_server();
         let (_, created) = row.start_tool_with_size_in("probe", None, &store, None, None)?;
         assert!(created);
         assert!(original.all_exited()?);
-        assert!(!crate::tmux::ToolSession::has_pending_retirement(
+        assert!(!aoe_core::tmux::ToolSession::has_pending_retirement(
             &row.id, "probe"
         )?);
         Ok(())
@@ -1762,8 +1787,8 @@ mod tests {
 
     #[test]
     fn legacy_observation_is_confirmable_but_never_ready_until_owned() {
-        use crate::session::{AuxiliaryTarget, PanePresence};
-        use crate::tmux::{LegacyToolScope, PaneMetadata, ToolPaneOwner, ToolSession};
+        use aoe_core::session::{AuxiliaryTarget, PanePresence};
+        use aoe_core::tmux::{LegacyToolScope, PaneMetadata, ToolPaneOwner, ToolSession};
         let id = "abc12345deadbeef";
         let target = AuxiliaryTarget::Tool {
             tool_name: "yazi".into(),
@@ -1773,15 +1798,15 @@ mod tests {
             rows: vec![(
                 "work".into(),
                 id.into(),
-                crate::tmux::Session::generate_name(id, "After rename"),
+                aoe_core::tmux::Session::generate_name(id, "After rename"),
             )],
             tools: vec![("yazi".into(), ToolSession::name_prefix("yazi"))],
         };
         let metadata = PaneMetadata {
-            server: Some(std::sync::Arc::new(crate::session::TmuxServerIdentity {
+            server: Some(std::sync::Arc::new(aoe_core::session::TmuxServerIdentity {
                 socket: "/fixture-tmux.sock".into(),
                 pid: 4242,
-                birth: crate::process::ProcessBirthIdentity {
+                birth: aoe_core::process::ProcessBirthIdentity {
                     boot_id: "fixture-boot".into(),
                     start_id: "fixture-server".into(),
                 },

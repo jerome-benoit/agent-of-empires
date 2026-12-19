@@ -10,10 +10,10 @@ impl HomeView {
         };
         if !matches!(
             inst.status,
-            crate::session::Status::Running
-                | crate::session::Status::Waiting
-                | crate::session::Status::Idle
-                | crate::session::Status::Unknown
+            aoe_core::session::Status::Running
+                | aoe_core::session::Status::Waiting
+                | aoe_core::session::Status::Idle
+                | aoe_core::session::Status::Unknown
         ) {
             return false;
         }
@@ -25,7 +25,7 @@ impl HomeView {
         let Some(inst) = self.get_instance(session_id) else {
             return false;
         };
-        use crate::session::{AuxiliaryTarget, PanePresence};
+        use aoe_core::session::{AuxiliaryTarget, PanePresence};
         let presence = match target {
             live_send::LiveSendTarget::Agent => return self.agent_pane_is_warm(session_id),
             live_send::LiveSendTarget::Terminal => {
@@ -48,8 +48,8 @@ impl HomeView {
         // left by a dead agent. Only the daemon's Ensure can distinguish them.
         if matches!(target, live_send::LiveSendTarget::Agent)
             && self.get_instance(id).is_some_and(|inst| {
-                inst.status == crate::session::Status::Error
-                    && inst.agent_pane.state == crate::session::PanePresence::Alive
+                inst.status == aoe_core::session::Status::Error
+                    && inst.agent_pane.state == aoe_core::session::PanePresence::Alive
             })
         {
             return Some("Checking agent...");
@@ -57,7 +57,7 @@ impl HomeView {
         if self.target_pane_is_warm(id, target) {
             return None;
         }
-        self.set_instance_status(id, crate::session::Status::Starting);
+        self.set_instance_status(id, aoe_core::session::Status::Starting);
         Some("Reviving session...")
     }
 
@@ -74,7 +74,7 @@ impl HomeView {
         } else {
             // A zero-dimension terminal size is as unusable as none, so drop it and let
             // the start path keep tmux's default rather than be handed `-x 0`.
-            crate::terminal::get_size().filter(|(cols, rows)| *cols > 0 && *rows > 0)
+            aoe_core::terminal::get_size().filter(|(cols, rows)| *cols > 0 && *rows > 0)
         }
     }
 
@@ -96,8 +96,8 @@ impl HomeView {
         tmux_name: &str,
         target: crate::tui::home::live_send::LiveSendTarget,
         lease: crate::tui::session_feed::NativeLease,
-        pinned_pane: Option<crate::daemon::AgentPaneIdentity>,
-        input_pane: Option<crate::session::LegacyToolObservation>,
+        pinned_pane: Option<aoe_core::daemon::AgentPaneIdentity>,
+        input_pane: Option<aoe_core::session::LegacyToolObservation>,
     ) -> Result<(), ()> {
         if !lease.is_valid() || !self.session_feed.native_interaction_available() {
             return Err(());
@@ -168,7 +168,7 @@ impl HomeView {
             self.container_terminal_preview_cache = PreviewCache::default();
             self.tool_preview_cache = PreviewCache::default();
             if !was_pinned {
-                crate::tmux::Session::from_name(&name).reset_size_to_latest_client();
+                aoe_core::tmux::Session::from_name(&name).reset_size_to_latest_client();
             }
         }
         // The exit and leader applied with the keymap, not a fresh read: the watcher defers

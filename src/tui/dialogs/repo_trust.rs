@@ -9,11 +9,11 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 
 use super::DialogResult;
-use crate::session::config::repo_config;
-use crate::session::mcp::project_mcp::ProjectMcpServer;
-use crate::session::HooksConfig;
 use crate::tui::components::hover::{paint_hover_bg, HoverState};
 use crate::tui::styles::Theme;
+use aoe_core::session::config::repo_config;
+use aoe_core::session::mcp::project_mcp::ProjectMcpServer;
+use aoe_core::session::HooksConfig;
 
 pub struct RepoTrustDialog {
     /// Repo hooks overlaid on global and profile, as shown to the user.
@@ -301,7 +301,7 @@ impl RepoTrustDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::mcp::project_mcp::load_project_mcp_servers;
+    use aoe_core::session::mcp::project_mcp::load_project_mcp_servers;
     use crossterm::event::KeyModifiers;
 
     fn key(code: KeyCode) -> KeyEvent {

@@ -29,7 +29,7 @@ fn saving_during_creation_never_persists_the_display_placeholder() {
     let stub = view.creating_stub_id.clone().unwrap();
     let storage = Storage::new_unwatched("default").unwrap();
     let before = payload_bytes("default");
-    let creations = crate::session::config::AppStateConfig::load()
+    let creations = aoe_core::session::config::AppStateConfig::load()
         .unwrap()
         .sessions_created;
     view.reload();
@@ -49,7 +49,7 @@ fn saving_during_creation_never_persists_the_display_placeholder() {
     assert!(!storage.load().unwrap().iter().any(|row| row.id == stub));
     assert!(view.get_instance(&stub).is_none());
     assert_eq!(
-        crate::session::config::AppStateConfig::load()
+        aoe_core::session::config::AppStateConfig::load()
             .unwrap()
             .sessions_created,
         creations,
@@ -157,7 +157,7 @@ fn session_actions_refuse_the_creating_stub() {
 #[test]
 #[serial]
 fn a_cancellation_before_the_daemon_names_the_creation_is_delivered_later() {
-    use crate::daemon::{CreationPhase, CreationProgress};
+    use aoe_core::daemon::{CreationPhase, CreationProgress};
 
     let CreationTestEnv {
         mut view,
@@ -293,7 +293,9 @@ async fn z_on_a_parked_row_unarchives_through_the_feed() {
     assert_eq!(status, axum::http::StatusCode::OK);
     let submitted = drive(Ok(serde_json::from_value(reply["cursor"].clone()).unwrap())).unwrap();
     assert_eq!(submitted.0, parked.id);
-    assert!(matches!(submitted.1, crate::daemon::SessionMutation::Archive(body) if !body.archived));
+    assert!(
+        matches!(submitted.1, aoe_core::daemon::SessionMutation::Archive(body) if !body.archived)
+    );
     let committed = payload_bytes("test");
     apply_published(&mut view, &state).await;
     assert!(!view.get_instance(&parked.id).unwrap().is_archived());
@@ -302,7 +304,7 @@ async fn z_on_a_parked_row_unarchives_through_the_feed() {
 }
 
 fn creation_snapshot(
-    rows: Vec<crate::daemon::SessionResponse>,
+    rows: Vec<aoe_core::daemon::SessionResponse>,
     epoch: &str,
     revision: u64,
 ) -> crate::tui::session_feed::SessionFeedResult {
@@ -346,15 +348,15 @@ fn creation_receipt_waits_for_applied_snapshot_and_retries_profile_loading_witho
             })
             .unwrap();
         // The daemon counted its commit before emitting the receipt; the consumer must not count it again.
-        crate::tips::record_session_creations(1);
-        let creations = crate::session::config::AppStateConfig::load()
+        aoe_core::tips::record_session_creations(1);
+        let creations = aoe_core::session::config::AppStateConfig::load()
             .unwrap()
             .sessions_created;
         let path = storage.sessions_path().to_path_buf();
         let valid = std::fs::read(&path).unwrap();
         assert_eq!(
-            receipt_driver(crate::daemon::MutationReceipt {
-                cursor: crate::daemon::RuntimeCursor {
+            receipt_driver(aoe_core::daemon::MutationReceipt {
+                cursor: aoe_core::daemon::RuntimeCursor {
                     epoch: "test".into(),
                     revision: 2
                 },
@@ -367,7 +369,7 @@ fn creation_receipt_waits_for_applied_snapshot_and_retries_profile_loading_witho
             "receipt alone cannot return an attach id"
         );
         assert_eq!(
-            crate::session::config::AppStateConfig::load()
+            aoe_core::session::config::AppStateConfig::load()
                 .unwrap()
                 .new_session_last_tool,
             None,
@@ -389,7 +391,7 @@ fn creation_receipt_waits_for_applied_snapshot_and_retries_profile_loading_witho
         );
         assert!(view.info_dialog.is_none());
         std::fs::write(&path, valid).unwrap();
-        let cursor = crate::daemon::RuntimeCursor {
+        let cursor = aoe_core::daemon::RuntimeCursor {
             epoch: "test".into(),
             revision: 2,
         };
@@ -408,7 +410,7 @@ fn creation_receipt_waits_for_applied_snapshot_and_retries_profile_loading_witho
         assert!(view.get_instance(&key).is_none());
         assert!(view.pending_creation.is_none());
         assert!(view.get_instance(&committed.id).is_some());
-        let state = crate::session::config::AppStateConfig::load().unwrap();
+        let state = aoe_core::session::config::AppStateConfig::load().unwrap();
         assert_eq!(
             (state.new_session_last_tool, state.new_session_last_path),
             (Some("claude".into()), Some(project_dir.clone())),
@@ -419,7 +421,7 @@ fn creation_receipt_waits_for_applied_snapshot_and_retries_profile_loading_witho
             "confirmation emits exactly one id"
         );
         assert_eq!(
-            crate::session::config::AppStateConfig::load()
+            aoe_core::session::config::AppStateConfig::load()
                 .unwrap()
                 .sessions_created,
             creations,
@@ -620,7 +622,7 @@ fn a_hook_failure_offers_retry_create_without_setup_or_cancel() {
         let first = fail(failure);
         assert!(view.apply_creation_results().is_none());
         assert!(view.creating_stub_id.is_none(), "{case}: the stub is gone");
-        let state = crate::session::config::AppStateConfig::load().unwrap();
+        let state = aoe_core::session::config::AppStateConfig::load().unwrap();
         assert_eq!(
             (state.new_session_last_tool, state.new_session_last_path),
             (None, None),
@@ -661,7 +663,7 @@ fn a_hook_failure_offers_retry_create_without_setup_or_cancel() {
         let second = fail(CommandFailure::Rejected("done".into()));
         assert_ne!(second.idempotency_key, first.idempotency_key, "{case}");
         assert_eq!(second.skip_on_create, skip, "{case}");
-        let same = |body: &crate::daemon::CreateSessionBody| {
+        let same = |body: &aoe_core::daemon::CreateSessionBody| {
             let mut value = serde_json::to_value(body).unwrap();
             value["idempotency_key"] = serde_json::Value::Null;
             value["skip_on_create"] = serde_json::Value::Null;
@@ -677,7 +679,7 @@ fn a_hook_failure_offers_retry_create_without_setup_or_cancel() {
 #[serial]
 fn the_dialog_tool_decides_the_structured_agent() {
     use crate::tui::session_feed::CommandFailure;
-    let bundle = crate::acp::quickstart::BUNDLED_AGENT;
+    let bundle = aoe_core::acp::quickstart::BUNDLED_AGENT;
     for (tool, agent_name) in [("claude", None), (bundle, Some(bundle))] {
         let CreationTestEnv {
             mut view,
@@ -825,7 +827,7 @@ fn a_resubmit_reviews_trust_again_once_the_hooks_change() {
 
         match change {
             "repo hook" => write_repo_hook(&project_dir, "echo fixed"),
-            "global hook" => crate::session::config::update_config(|config| {
+            "global hook" => aoe_core::session::config::update_config(|config| {
                 config.hooks.on_create = vec!["echo global".into()]
             })
             .unwrap(),

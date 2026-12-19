@@ -1,8 +1,8 @@
 //! The Suggested row in the Home list and the suggestions pane it opens.
 
 use super::*;
-use crate::session::Item;
 use crate::tui::suggestions::{StartAnswer, SuggestionsFeed};
+use aoe_core::session::Item;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -161,8 +161,8 @@ fn poll_until(env: &mut TestEnv, done: impl Fn(&TestEnv) -> bool) {
 
 fn terminal_view_config() {
     // A structured default would make the dialog check for the ACP adapter on the host.
-    crate::session::config::update_config(|config| {
-        config.acp.structured_view = crate::session::config::StructuredView::Terminal;
+    aoe_core::session::config::update_config(|config| {
+        config.acp.structured_view = aoe_core::session::config::StructuredView::Terminal;
     })
     .unwrap();
 }
@@ -446,7 +446,8 @@ fn ctrl_k() -> KeyEvent {
 fn recorded_opens(body: impl FnOnce()) -> Vec<String> {
     let file = tempfile::NamedTempFile::new().unwrap();
     {
-        let _env = crate::session::test_support::EnvGuard::set(&[("AOE_OPEN_URL_TO", file.path())]);
+        let _env =
+            aoe_core::session::test_support::EnvGuard::set(&[("AOE_OPEN_URL_TO", file.path())]);
         body();
     }
     std::fs::read_to_string(file.path())
@@ -484,7 +485,7 @@ fn open_in_source_is_offered_for_a_session_started_from_a_suggestion() {
         .suggestions_feed
         .set_snapshot_for_test(snapshot(1, &[]));
     env.view.mutate_instance(&id, |inst| {
-        inst.suggestion = Some(crate::session::SuggestionOrigin {
+        inst.suggestion = Some(aoe_core::session::SuggestionOrigin {
             provider_id: "gh".into(),
             id: "i0".into(),
             profile: None,
@@ -534,11 +535,11 @@ fn open_in_source_is_offered_for_plugin_row_status_links() {
             "id = \"{id}\"\nname = \"{name}\"\nversion = \"1.0.0\"\napi_version = 1\ncapabilities = [\"browser_open\"]\n"
         ))
         .unwrap();
-        crate::plugin::registry::LoadedPlugin {
+        aoe_core::plugin::registry::LoadedPlugin {
             manifest,
             enabled: true,
             trust: aoe_plugin_api::TrustLevel::Community,
-            validation: crate::plugin::registry::ValidationState::Local,
+            validation: aoe_core::plugin::registry::ValidationState::Local,
             source: None,
             dir: None,
             manifest_hash: String::new(),
@@ -547,7 +548,7 @@ fn open_in_source_is_offered_for_plugin_row_status_links() {
     };
     let mut no_open = loaded("no-open", "No Open");
     no_open.manifest.capabilities.clear();
-    let _registry = crate::plugin::install_test_registry(vec![
+    let _registry = aoe_core::plugin::install_test_registry(vec![
         loaded("gh", "GitHub"),
         loaded("linear", "Linear"),
         no_open,
@@ -724,7 +725,7 @@ fn an_undelivered_first_prompt_is_announced_once_per_failure() {
     let instance = env.view.instances().next().unwrap().clone();
     let mut row = crate::server::api::sessions::session_response_from_instance(&instance);
     row.initial_prompt_error = Some("the agent was not ready".into());
-    let announce = |env: &mut TestEnv, row: &crate::daemon::SessionResponse| {
+    let announce = |env: &mut TestEnv, row: &aoe_core::daemon::SessionResponse| {
         env.view.announce_prompt_failure(row);
         env.view.promote_prompt_failure();
     };
@@ -828,13 +829,13 @@ fn blocked_on_folder_trust() -> (TestEnv, String, mpsc::Receiver<String>) {
 }
 
 fn trashed_at(epoch: &str) -> crate::tui::session_feed::SessionCommandOutcome {
-    crate::tui::session_feed::SessionCommandOutcome::Trashed(crate::daemon::MutationReceipt {
-        cursor: crate::daemon::RuntimeCursor {
+    crate::tui::session_feed::SessionCommandOutcome::Trashed(aoe_core::daemon::MutationReceipt {
+        cursor: aoe_core::daemon::RuntimeCursor {
             epoch: epoch.into(),
             revision: 6,
         },
-        outcome: crate::daemon::TrashOutcome {
-            relocation: crate::daemon::TrashRelocationOutcome::Skipped,
+        outcome: aoe_core::daemon::TrashOutcome {
+            relocation: aoe_core::daemon::TrashRelocationOutcome::Skipped,
         },
     })
 }

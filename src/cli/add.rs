@@ -1,17 +1,17 @@
 //! `agent-of-empires add` command implementation
 
-use crate::daemon::{
+use anyhow::{bail, Context, Result};
+use aoe_core::daemon::{
     CliCreationOptions, CreateSessionBody, CreationTrustRequest, DaemonClient, DaemonClientError,
     RepoBaseInput, RuntimeHealth, SessionResponse, RUNTIME_PROTOCOL_VERSION,
 };
-use anyhow::{bail, Context, Result};
 use clap::Args;
 use std::future::Future;
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::pin::Pin;
 
-use crate::session::MAX_INITIAL_PROMPT_BYTES as MAX_PROMPT_BYTES;
+use aoe_core::session::MAX_INITIAL_PROMPT_BYTES as MAX_PROMPT_BYTES;
 
 fn parse_repo_base(raw: &str) -> Result<(String, String), String> {
     let (repo, branch) = raw
@@ -294,7 +294,7 @@ fn terminal_prompt_is_deliverable(profile: &str, args: &AddArgs) -> bool {
         // No --tool: the row runs a shell.
         return false;
     };
-    let config = crate::session::config::repo_config::resolve_config_with_repo(
+    let config = aoe_core::session::config::repo_config::resolve_config_with_repo(
         profile,
         args.path.as_deref().unwrap_or(std::path::Path::new(".")),
     )
@@ -319,7 +319,8 @@ fn terminal_prompt_is_deliverable(profile: &str, args: &AddArgs) -> bool {
         });
     // A retained native session keeps its binary as a valid override while a
     // plugin takes the agent over, with the markers of that binary.
-    let native = crate::agents::get_agent(tool).or_else(|| crate::agents::native_definition(tool));
+    let native =
+        aoe_core::agents::get_agent(tool).or_else(|| aoe_core::agents::native_definition(tool));
     if let (Some(launched), Some(native)) = (&launched, native) {
         if launched == native.binary {
             return true;
@@ -327,9 +328,9 @@ fn terminal_prompt_is_deliverable(profile: &str, args: &AddArgs) -> bool {
     }
     // The program the agent is built to run. A plugin agent stands in for the
     // built-in table, so its declaration is the only place its command can come from.
-    let own: String = match crate::agents::get_agent(tool) {
+    let own: String = match aoe_core::agents::get_agent(tool) {
         Some(agent) => agent.binary.to_string(),
-        None => match crate::plugin::agent_integration::declared_launch(tool, custom_names) {
+        None => match aoe_core::plugin::agent_integration::declared_launch(tool, custom_names) {
             Some((own, _markers)) => own,
             None => return false,
         },
@@ -346,8 +347,8 @@ fn prompt_too_large() -> String {
 
 #[tracing::instrument(target = "cli.add", skip_all, fields(profile = %profile))]
 pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
-    use crate::acp::client::HttpClient;
     use crate::cli::daemon_start::require_daemon;
+    use aoe_core::acp::client::HttpClient;
     if args.interactive && !std::io::stdin().is_terminal() {
         bail!("--interactive requires a terminal; pass --title for non-interactive naming");
     }
@@ -415,7 +416,7 @@ pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
     );
     let epoch = info.epoch.clone();
     let rows = client
-        .list_sessions(Some(crate::session::SessionScope::All))
+        .list_sessions(Some(aoe_core::session::SessionScope::All))
         .await?
         .sessions;
     let mut path = if args.scratch || args.fork_from.is_some() {
@@ -464,14 +465,14 @@ pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
         } else {
             branch
                 .map(str::to_owned)
-                .unwrap_or_else(|| crate::session::civilizations::generate_random_title(&titles))
+                .unwrap_or_else(|| aoe_core::session::civilizations::generate_random_title(&titles))
         };
         title = Some(prompt_title(&default)?);
     }
     let trust = if !review.hooks_need_trust && !review.mcp_need_trust || args.trust_hooks {
         true
     } else if std::io::stdin().is_terminal() {
-        for group in crate::session::config::repo_config::hook_display_groups(
+        for group in aoe_core::session::config::repo_config::hook_display_groups(
             &review.merged_hooks,
             &review.repo_hooks,
             true,
@@ -508,8 +509,8 @@ pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
     let body = CreateSessionBody {
         title,
         title_typed: args.title.is_some() || args.interactive,
-        size: crate::terminal::get_size().and_then(|(cols, rows)| {
-            Some(crate::daemon::TerminalSize {
+        size: aoe_core::terminal::get_size().and_then(|(cols, rows)| {
+            Some(aoe_core::daemon::TerminalSize {
                 cols: std::num::NonZeroU16::new(cols)?,
                 rows: std::num::NonZeroU16::new(rows)?,
             })
@@ -558,9 +559,9 @@ pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
         // Omitted unless a flag asks for a view, so the Daemon opens the Agent's
         // configured default view. A terminal fork keeps its required terminal view.
         view: if args.structured_view || args.agent.is_some() {
-            Some(crate::session::View::Structured)
+            Some(aoe_core::session::View::Structured)
         } else if args.terminal_view || args.fork_from.is_some() {
-            Some(crate::session::View::Terminal)
+            Some(aoe_core::session::View::Terminal)
         } else {
             None
         },
@@ -641,10 +642,10 @@ pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
             println!("    - {} ({})", repo.name, repo.worktree_path);
         }
     }
-    let launch = if args.launch && row.view == crate::session::View::Terminal {
-        let request = crate::daemon::StartSessionBody {
-            size: crate::terminal::get_size().and_then(|(cols, rows)| {
-                Some(crate::daemon::TerminalSize {
+    let launch = if args.launch && row.view == aoe_core::session::View::Terminal {
+        let request = aoe_core::daemon::StartSessionBody {
+            size: aoe_core::terminal::get_size().and_then(|(cols, rows)| {
+                Some(aoe_core::daemon::TerminalSize {
                     cols: std::num::NonZeroU16::new(cols)?,
                     rows: std::num::NonZeroU16::new(rows)?,
                 })
@@ -659,11 +660,13 @@ pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
     } else {
         None
     };
-    if args.launch && row.view == crate::session::View::Terminal {
+    if args.launch && row.view == aoe_core::session::View::Terminal {
         if local && std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-            let mut connection =
-                crate::daemon::RuntimeConnection::connect(&require_daemon().await?, Some(&profile))
-                    .await?;
+            let mut connection = aoe_core::daemon::RuntimeConnection::connect(
+                &require_daemon().await?,
+                Some(&profile),
+            )
+            .await?;
             anyhow::ensure!(
                 connection.native_interaction_allowed() && connection.info().epoch == epoch,
                 "Daemon changed before attachment; session was created, attach explicitly"
@@ -673,7 +676,7 @@ pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
                 while connection.snapshot().cursor.revision < receipt.cursor.revision {
                     connection.next_snapshot().await?;
                 }
-                Ok::<_, crate::daemon::RuntimeConnectionError>(())
+                Ok::<_, aoe_core::daemon::RuntimeConnectionError>(())
             })
             .await??;
             anyhow::ensure!(
@@ -691,11 +694,11 @@ pub async fn run(profile: &str, args: AddArgs) -> Result<()> {
                                 == Some(receipt.outcome.tmux_session.as_str())),
                 "Session changed before attachment; attach explicitly"
             );
-            crate::tmux::Session::from_name(&receipt.outcome.tmux_session).attach()?;
+            aoe_core::tmux::Session::from_name(&receipt.outcome.tmux_session).attach()?;
         } else {
             println!("(session started without local attachment; use the Daemon host or dashboard to view it)");
         }
-    } else if row.view == crate::session::View::Structured {
+    } else if row.view == aoe_core::session::View::Structured {
         println!("Structured session lifecycle is managed by the Daemon.");
     } else if local {
         println!(
@@ -772,7 +775,7 @@ fn prompt_trust() -> Result<bool> {
 
 /// Offer the agent's companion extension once and send the answer to the Daemon.
 async fn prompt_companion_extension(
-    client: &crate::daemon::DaemonClient,
+    client: &aoe_core::daemon::DaemonClient,
     profile: &str,
     path: &str,
     tool: &str,
@@ -780,7 +783,7 @@ async fn prompt_companion_extension(
     inherited_tool: Option<&str>,
 ) -> Result<()> {
     use std::io::Write;
-    let query = crate::daemon::AgentExtensionOfferQuery {
+    let query = aoe_core::daemon::AgentExtensionOfferQuery {
         tool: tool.to_string(),
         profile: profile.to_string(),
         path: path.to_string(),
@@ -825,7 +828,7 @@ async fn prompt_companion_extension(
     std::io::stderr().flush()?;
     let mut input = String::new();
     std::io::stdin().read_line(&mut input)?;
-    let decision = crate::daemon::AgentExtensionDecision {
+    let decision = aoe_core::daemon::AgentExtensionDecision {
         plugin_id: offer.plugin_id,
         plugin_version: offer.plugin_version,
         tool: offer.tool,
@@ -833,9 +836,9 @@ async fn prompt_companion_extension(
         path: path.to_string(),
         targets: offer.targets,
         action: if input.trim().eq_ignore_ascii_case("y") {
-            crate::daemon::AgentExtensionAction::Install
+            aoe_core::daemon::AgentExtensionAction::Install
         } else {
-            crate::daemon::AgentExtensionAction::Skip
+            aoe_core::daemon::AgentExtensionAction::Skip
         },
     };
     if let Err(error) = client.decide_agent_extension(&decision).await {
@@ -845,7 +848,7 @@ async fn prompt_companion_extension(
 }
 
 fn explicit_hook_env(entries: &[String]) -> Vec<String> {
-    for warning in crate::session::validate_env_entries(entries) {
+    for warning in aoe_core::session::validate_env_entries(entries) {
         eprintln!(
             "warning: {}",
             warning.replace("empty in the container", "skipped by the host hook")
@@ -855,7 +858,10 @@ fn explicit_hook_env(entries: &[String]) -> Vec<String> {
         .iter()
         .filter_map(|entry| {
             let (key, value) = match entry.split_once('=') {
-                Some((key, value)) => (key, crate::session::environment::resolve_env_value(value)),
+                Some((key, value)) => (
+                    key,
+                    aoe_core::session::environment::resolve_env_value(value),
+                ),
                 None => (entry.as_str(), std::env::var(entry).ok()),
             };
             value.map(|value| {
@@ -888,7 +894,7 @@ async fn create_and_observe(
     key: &str,
     mut signal: Pin<&mut impl Future<Output = std::io::Result<()>>>,
 ) -> Result<SessionResponse> {
-    let create = client.create_session(body, epoch, crate::daemon::PromptOrigin::Cli);
+    let create = client.create_session(body, epoch, aoe_core::daemon::PromptOrigin::Cli);
     tokio::pin!(create);
     let (state, changes) = tokio::sync::watch::channel((false, false));
     let observation = observe_creation(client, body, epoch, key, changes);
@@ -989,8 +995,8 @@ async fn observe_creation(
 fn creation_is_final(row: &SessionResponse) -> bool {
     row.lifecycle_reservation.is_none()
         && match row.view {
-            crate::session::View::Terminal => row.status.eq_ignore_ascii_case("stopped"),
-            crate::session::View::Structured => ["running", "waiting", "idle", "stopped"]
+            aoe_core::session::View::Terminal => row.status.eq_ignore_ascii_case("stopped"),
+            aoe_core::session::View::Structured => ["running", "waiting", "idle", "stopped"]
                 .iter()
                 .any(|status| row.status.eq_ignore_ascii_case(status)),
         }
@@ -1000,7 +1006,7 @@ fn creation_is_final(row: &SessionResponse) -> bool {
 fn with_skip_hint(error: anyhow::Error) -> anyhow::Error {
     match error.downcast_ref::<DaemonClientError>() {
         Some(DaemonClientError::Status {
-            code: Some(crate::daemon::ApiErrorCode::CreateHookFailed),
+            code: Some(aoe_core::daemon::ApiErrorCode::CreateHookFailed),
             ..
         }) => anyhow::anyhow!(
             "{error:#}\nRerun with --skip-on-create to keep the session without running on_create."
@@ -1009,7 +1015,7 @@ fn with_skip_hint(error: anyhow::Error) -> anyhow::Error {
     }
 }
 
-fn error_code(error: &anyhow::Error) -> Option<crate::daemon::ApiErrorCode> {
+fn error_code(error: &anyhow::Error) -> Option<aoe_core::daemon::ApiErrorCode> {
     match error.downcast_ref::<DaemonClientError>() {
         Some(DaemonClientError::Status { code, .. }) => *code,
         _ => None,
@@ -1019,7 +1025,7 @@ fn error_code(error: &anyhow::Error) -> Option<crate::daemon::ApiErrorCode> {
 /// Names the path the CLI sent, which a refusal without a readable body cannot.
 fn with_missing_path(error: anyhow::Error, path: &str) -> anyhow::Error {
     match error_code(&error) {
-        Some(crate::daemon::ApiErrorCode::WorkingDirMissing) => {
+        Some(aoe_core::daemon::ApiErrorCode::WorkingDirMissing) => {
             anyhow::anyhow!("Path does not exist where the Daemon runs: {path}")
         }
         _ => error,
@@ -1029,7 +1035,7 @@ fn with_missing_path(error: anyhow::Error, path: &str) -> anyhow::Error {
 /// `-w <branch>` without `-b` checks out an existing branch; name the flag that creates one.
 fn with_create_branch_hint(error: anyhow::Error, existing_branch: Option<&str>) -> anyhow::Error {
     match (existing_branch, error_code(&error)) {
-        (Some(branch), Some(crate::daemon::ApiErrorCode::BranchNotFound)) => {
+        (Some(branch), Some(aoe_core::daemon::ApiErrorCode::BranchNotFound)) => {
             anyhow::anyhow!("{error:#}\nPass -b to create branch '{branch}'.")
         }
         _ => error,
@@ -1039,7 +1045,7 @@ fn with_create_branch_hint(error: anyhow::Error, existing_branch: Option<&str>) 
 fn definitive(error: &DaemonClientError) -> bool {
     matches!(error, DaemonClientError::Status { status, code, .. }
         if status.is_client_error() && *status != reqwest::StatusCode::REQUEST_TIMEOUT
-            && *code != Some(crate::daemon::ApiErrorCode::CreateOutcomeUnknown))
+            && *code != Some(aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown))
 }
 
 #[cfg(test)]
@@ -1054,7 +1060,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         for fail_write in [true, false] {
             let home = tempfile::TempDir::new_in(std::fs::canonicalize("/tmp").unwrap()).unwrap();
-            let _app = crate::session::test_support::isolate_app_dir_at(home.path());
+            let _app = aoe_core::session::test_support::isolate_app_dir_at(home.path());
             std::fs::set_permissions(home.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
             support::seed_instances_on_disk_for_test("test", Vec::new());
             let state = support::build_test_app_state_with_policy(
@@ -1087,7 +1093,7 @@ mod tests {
                                 );
                                 if !fail_write {
                                     *state.canonical_health.write().await =
-                                        crate::daemon::RuntimeHealth::Healthy;
+                                        aoe_core::daemon::RuntimeHealth::Healthy;
                                     state.runtime.publish(&state).await.unwrap();
                                 }
                             }
@@ -1097,7 +1103,7 @@ mod tests {
                 }));
             let socket = home.path().join("daemon.sock");
             let server = support::serve_owner_router_for_test(&socket, router).await;
-            let client = crate::daemon::local_unix_client(&socket).unwrap();
+            let client = aoe_core::daemon::local_unix_client(&socket).unwrap();
             let epoch = client.runtime_info().await.unwrap().epoch;
             let key = "cli-post-commit-write-failure";
             let body: CreateSessionBody = serde_json::from_value(serde_json::json!({
@@ -1117,7 +1123,7 @@ mod tests {
                     .await
                     .unwrap()
                     .unwrap();
-            let storage = crate::session::Storage::open_unwatched("test").unwrap();
+            let storage = aoe_core::session::Storage::open_unwatched("test").unwrap();
             let failure = fail_write.then(|| storage.fail_writes_for_test());
             let metadata = if fail_write {
                 None
@@ -1133,7 +1139,7 @@ mod tests {
                         if storage.load().unwrap().iter().any(|row| {
                             row.id == id
                                 && row.idempotency_key.as_deref() == Some(key)
-                                && row.status == crate::session::Status::Stopped
+                                && row.status == aoe_core::session::Status::Stopped
                                 && row.lifecycle_reservation.is_none()
                         }) {
                             break;
@@ -1144,8 +1150,8 @@ mod tests {
                 .await
             };
             if !fail_write {
-                *state.canonical_health.write().await = crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::Metadata,
+                *state.canonical_health.write().await = aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::Metadata,
                     profiles: Vec::new(),
                 };
             }
@@ -1178,9 +1184,9 @@ mod tests {
             assert_eq!(
                 matching[0].status,
                 if fail_write {
-                    crate::session::Status::Creating
+                    aoe_core::session::Status::Creating
                 } else {
-                    crate::session::Status::Stopped
+                    aoe_core::session::Status::Stopped
                 }
             );
             assert_eq!(matching[0].lifecycle_reservation.is_some(), fail_write);
@@ -1259,7 +1265,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_prompt_a_terminal_session_cannot_deliver_is_refused_up_front() {
-        let _app = crate::session::test_support::isolate_app_dir();
+        let _app = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
         let path = project.path().to_str().unwrap();
         for argv in [
@@ -1286,7 +1292,7 @@ mod tests {
                 .to_string();
             assert!(err.contains("--prompt needs an agent"), "{argv:?}: {err}");
         }
-        let (rows, _) = crate::session::Storage::new_unwatched("default")
+        let (rows, _) = aoe_core::session::Storage::new_unwatched("default")
             .unwrap()
             .load_with_groups()
             .unwrap();
@@ -1295,7 +1301,7 @@ mod tests {
 
     #[test]
     fn an_uncertain_create_is_not_reported_as_rejected() {
-        use crate::daemon::ApiErrorCode;
+        use aoe_core::daemon::ApiErrorCode;
         use reqwest::StatusCode;
         for (status, code, rejected) in [
             (StatusCode::BAD_REQUEST, None, true),
@@ -1341,7 +1347,7 @@ mod tests {
                 let (key, value) = entry.split_once('=').unwrap();
                 (
                     key,
-                    crate::session::environment::resolve_env_value(value).unwrap(),
+                    aoe_core::session::environment::resolve_env_value(value).unwrap(),
                 )
             })
             .collect();

@@ -21,6 +21,7 @@
         "level": "warn",
         "include": [
           "src/**/*.rs",
+          "aoe-core/src/**/*.rs",
           "tests/**/*.rs",
           "docs/**/*.md",
           "web/src/**/*.ts",
@@ -46,12 +47,14 @@
           },
           "persisted-change-has-migration": {
             "include": [
-              "src/**/*.rs"
+              "src/**/*.rs",
+              "aoe-core/src/**/*.rs"
             ]
           },
           "no-fixed-sleeps-in-tests": {
             "include": [
               "src/**/*.rs",
+              "aoe-core/src/**/*.rs",
               "tests/**/*.rs",
               "web/src/**/*.test.ts",
               "web/src/**/*.test.tsx",
@@ -61,25 +64,28 @@
           "no-allow-dead-code": {
             "include": [
               "src/**/*.rs",
+              "aoe-core/src/**/*.rs",
               "tests/**/*.rs"
             ]
           },
           "os-specific-in-process-modules": {
             "include": [
               "src/**/*.rs",
+              "aoe-core/src/**/*.rs",
               "tests/**/*.rs"
             ]
           },
           "tests-isolated-from-host-state": {
             "include": [
               "src/**/*.rs",
+              "aoe-core/src/**/*.rs",
               "tests/**/*.rs"
             ]
           },
           "api-contract-change-updates-docs": {
             "include": [
               "src/server/**/*.rs",
-              "src/daemon/error.rs",
+              "aoe-core/src/daemon/error.rs",
               "docs/api.md",
               "docs/plugin-api.md",
               "docs/development/internals/structured-view.md"
@@ -92,6 +98,7 @@
           "doc-comment-stays-attached": {
             "include": [
               "src/**/*.rs",
+              "aoe-core/src/**/*.rs",
               "tests/**/*.rs"
             ]
           }

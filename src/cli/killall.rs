@@ -35,7 +35,7 @@ pub async fn run(args: KillallArgs) -> Result<()> {
         Err(e) => errors.push(format!("workers: {e}")),
     }
 
-    match crate::tmux::stop_all_sessions() {
+    match aoe_core::tmux::stop_all_sessions() {
         Ok(n) => println!("Stopped {n} tmux session(s)."),
         Err(e) => errors.push(format!("tmux: {e}")),
     }

@@ -1,10 +1,10 @@
 //! Reloading session rows from disk and merging them onto what the daemon
 //! already holds in memory.
 
-use crate::file_watch::FileWatchService;
-use crate::session::Instance;
-use crate::session::Status;
-use crate::session::Storage;
+use aoe_core::file_watch::FileWatchService;
+use aoe_core::session::Instance;
+use aoe_core::session::Status;
+use aoe_core::session::Storage;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -34,7 +34,7 @@ pub(crate) struct SelectableProfile {
 
 /// Physical stores, with local enumeration kept separate from selectable aliases.
 pub(crate) fn selectable_profiles() -> anyhow::Result<Vec<SelectableProfile>> {
-    let root = crate::session::get_profile_dir_path("__inventory__")?
+    let root = aoe_core::session::get_profile_dir_path("__inventory__")?
         .parent()
         .expect("profile parent")
         .to_path_buf();
@@ -54,7 +54,7 @@ pub(crate) fn selectable_profiles() -> anyhow::Result<Vec<SelectableProfile>> {
         if !kind.is_dir() && !kind.is_symlink() {
             continue;
         }
-        if kind.is_symlink() && !crate::session::valid_profile_name(&name) {
+        if kind.is_symlink() && !aoe_core::session::valid_profile_name(&name) {
             continue;
         }
         let (device, inode) = if kind.is_symlink() {
@@ -63,7 +63,7 @@ pub(crate) fn selectable_profiles() -> anyhow::Result<Vec<SelectableProfile>> {
                 std::fs::metadata(path)
                     .ok()
                     .filter(std::fs::Metadata::is_dir)
-                    .map(|metadata| crate::process::metadata_identity(&metadata))
+                    .map(|metadata| aoe_core::process::metadata_identity(&metadata))
             });
             match sampled.value.and_then(|identity| *identity) {
                 Some(identity) => identity,
@@ -71,7 +71,9 @@ pub(crate) fn selectable_profiles() -> anyhow::Result<Vec<SelectableProfile>> {
             }
         } else {
             match std::fs::metadata(entry.path()) {
-                Ok(metadata) if metadata.is_dir() => crate::process::metadata_identity(&metadata),
+                Ok(metadata) if metadata.is_dir() => {
+                    aoe_core::process::metadata_identity(&metadata)
+                }
                 Ok(_) => continue,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error.into()),
@@ -140,7 +142,7 @@ fn read_inventory_instances(
     name: &str,
     identity: ProfileIdentity,
     file_watch: Arc<FileWatchService>,
-    cache: Option<Arc<std::sync::Mutex<crate::session::SessionsFileCache>>>,
+    cache: Option<Arc<std::sync::Mutex<aoe_core::session::SessionsFileCache>>>,
 ) -> anyhow::Result<Vec<Instance>> {
     let storage = Storage::open_inventory_reference(name, file_watch)?;
     identity.verify_storage(&storage)?;
@@ -306,10 +308,10 @@ pub(super) fn load_profiles_for_reload(
 
 #[derive(Default)]
 pub(super) struct ProfileSessionsCache {
-    sessions: std::collections::HashMap<String, crate::session::SessionsFileCache>,
+    sessions: std::collections::HashMap<String, aoe_core::session::SessionsFileCache>,
     supplementary: std::collections::HashMap<
         (String, ProfileIdentity),
-        Arc<std::sync::Mutex<crate::session::SessionsFileCache>>,
+        Arc<std::sync::Mutex<aoe_core::session::SessionsFileCache>>,
     >,
 }
 
@@ -398,12 +400,12 @@ use super::structured_repair::{
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CanonicalMetadata {
     pub default_profile: String,
-    pub profiles: Vec<crate::daemon::ProfileSnapshot>,
+    pub profiles: Vec<aoe_core::daemon::ProfileSnapshot>,
     pub workspace_ordering: Vec<String>,
     pub repository_order: Vec<String>,
-    pub global_projects: Vec<crate::daemon::ProjectResponse>,
-    pub sidebar_view: crate::session::config::SidebarView,
-    pub status_hooks: std::collections::HashMap<String, crate::status_hooks::StatusHookConfig>,
+    pub global_projects: Vec<aoe_core::daemon::ProjectResponse>,
+    pub sidebar_view: aoe_core::session::config::SidebarView,
+    pub status_hooks: std::collections::HashMap<String, aoe_core::status_hooks::StatusHookConfig>,
     pub auxiliary_tools: std::collections::HashMap<String, Vec<String>>,
     pub raw_tool_names: std::collections::HashMap<String, Vec<String>>,
 }
@@ -415,17 +417,17 @@ pub(crate) struct LoadedProfiles {
 }
 
 impl LoadedProfiles {
-    pub(crate) fn native_health(&self) -> crate::daemon::RuntimeHealth {
+    pub(crate) fn native_health(&self) -> aoe_core::daemon::RuntimeHealth {
         if self
             .metadata
             .profiles
             .iter()
             .any(|profile| profile.name == self.metadata.default_profile)
         {
-            crate::daemon::RuntimeHealth::Healthy
+            aoe_core::daemon::RuntimeHealth::Healthy
         } else {
-            crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::Metadata,
+            aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::Metadata,
                 profiles: Vec::new(),
             }
         }
@@ -435,15 +437,15 @@ impl LoadedProfiles {
 #[derive(Debug, thiserror::Error)]
 #[error("canonical profile load failed")]
 pub(crate) struct ReloadFailure {
-    pub health: crate::daemon::RuntimeHealth,
+    pub health: aoe_core::daemon::RuntimeHealth,
     #[source]
     pub(super) source: anyhow::Error,
 }
 impl ReloadFailure {
-    pub(crate) fn owner_diagnostics(&self) -> Vec<crate::daemon::OwnerLoadDiagnostic> {
-        self.source.downcast_ref::<crate::session::LoadSource>().map(|source| {
-            vec![crate::daemon::OwnerLoadDiagnostic {
-                path: crate::session::safe_load_label(&source.0.to_string_lossy()),
+    pub(crate) fn owner_diagnostics(&self) -> Vec<aoe_core::daemon::OwnerLoadDiagnostic> {
+        self.source.downcast_ref::<aoe_core::session::LoadSource>().map(|source| {
+            vec![aoe_core::daemon::OwnerLoadDiagnostic {
+                path: aoe_core::session::safe_load_label(&source.0.to_string_lossy()),
                 message: "Repair the unreadable or invalid file; a fresh runtime snapshot restores access.".to_owned(),
             }]
         }).unwrap_or_default()
@@ -467,8 +469,8 @@ fn load_profiles(
     require_default: bool,
     mut cache: Option<&mut ProfileSessionsCache>,
 ) -> Result<LoadedProfiles, ReloadFailure> {
-    use crate::daemon::{ProfileSnapshot, ProjectResponse, ReloadFailureCode, RuntimeHealth};
-    let profiles = crate::session::list_profiles().map_err(|source| ReloadFailure {
+    use aoe_core::daemon::{ProfileSnapshot, ProjectResponse, ReloadFailureCode, RuntimeHealth};
+    let profiles = aoe_core::session::list_profiles().map_err(|source| ReloadFailure {
         health: RuntimeHealth::Degraded {
             code: ReloadFailureCode::ProfileEnumeration,
             profiles: Vec::new(),
@@ -477,7 +479,7 @@ fn load_profiles(
     })?;
     let (default_profile, (workspace_ordering, repository_order), global_projects, sidebar_view) =
         (|| {
-            let config = crate::session::config::Config::load()?;
+            let config = aoe_core::session::config::Config::load()?;
             let sidebar_view = config.app_state.sidebar_view();
             let mut default_profile = config.default_profile;
             if require_default {
@@ -494,9 +496,9 @@ fn load_profiles(
                     first.clone_into(&mut default_profile);
                 }
             }
-            let ordering = crate::session::load_workspace_ordering()?;
+            let ordering = aoe_core::session::load_workspace_ordering()?;
             let ordering = (ordering.order, ordering.repositories);
-            let projects = crate::session::projects::load_global()?
+            let projects = aoe_core::session::projects::load_global()?
                 .into_iter()
                 .map(ProjectResponse::from)
                 .collect();
@@ -521,8 +523,8 @@ fn load_profiles(
     for profile in profiles {
         let (mut instances, groups, details, identity) = (|| {
             let storage = Storage::open(&profile, file_watch.clone()).map_err(|error| {
-                match crate::session::get_profile_dir_path(&profile) {
-                    Ok(directory) => error.context(crate::session::LoadSource(directory)),
+                match aoe_core::session::get_profile_dir_path(&profile) {
+                    Ok(directory) => error.context(aoe_core::session::LoadSource(directory)),
                     Err(_) => error,
                 }
             })?;
@@ -587,19 +589,19 @@ fn load_profiles(
 
 pub(super) struct ProfileDetails {
     pub description: Option<String>,
-    pub projects: Vec<crate::daemon::ProjectResponse>,
-    pub status_hooks: crate::status_hooks::StatusHookConfig,
+    pub projects: Vec<aoe_core::daemon::ProjectResponse>,
+    pub status_hooks: aoe_core::status_hooks::StatusHookConfig,
     pub auxiliary_tools: Vec<String>,
     pub raw_tool_names: Vec<String>,
 }
 
 pub(super) fn load_profile_details(profile: &str) -> anyhow::Result<ProfileDetails> {
-    let description = crate::session::load_profile_config(profile)?.description;
-    let projects = crate::session::projects::load_profile(profile)?
+    let description = aoe_core::session::load_profile_config(profile)?.description;
+    let projects = aoe_core::session::projects::load_profile(profile)?
         .into_iter()
-        .map(crate::daemon::ProjectResponse::from)
+        .map(aoe_core::daemon::ProjectResponse::from)
         .collect();
-    let config = crate::session::resolve_config(profile)?;
+    let config = aoe_core::session::resolve_config(profile)?;
     let mut raw_tool_names: Vec<_> = config.tools.keys().cloned().collect();
     raw_tool_names.sort_unstable();
     let mut auxiliary_tools: Vec<_> = config
@@ -628,12 +630,12 @@ pub(crate) enum StatusCommit {
 pub(super) fn replace_committed_profiles<const N: usize>(
     current: &mut Vec<Instance>,
     metadata: &mut CanonicalMetadata,
-    mut committed: [(&str, Vec<Instance>, Vec<crate::session::Group>); N],
+    mut committed: [(&str, Vec<Instance>, Vec<aoe_core::session::Group>); N],
     committed_status: impl Fn(&str) -> Option<StatusCommit>,
 ) -> Result<(), ReloadFailure> {
     let invalid_profile = |profile: &str, message: &'static str| ReloadFailure {
-        health: crate::daemon::RuntimeHealth::Degraded {
-            code: crate::daemon::ReloadFailureCode::Metadata,
+        health: aoe_core::daemon::RuntimeHealth::Degraded {
+            code: aoe_core::daemon::ReloadFailureCode::Metadata,
             profiles: vec![profile.to_owned()],
         },
         source: anyhow::anyhow!(message),
@@ -686,7 +688,7 @@ pub(super) fn replace_committed_profiles<const N: usize>(
                     let owns_status = match commit {
                         StatusCommit::LaunchReady => {
                             previous.lifecycle_generation == row.lifecycle_generation
-                                && previous.status == crate::session::Status::Starting
+                                && previous.status == aoe_core::session::Status::Starting
                         }
                         StatusCommit::Passive | StatusCommit::Lifecycle => true,
                     };
@@ -741,7 +743,7 @@ pub(super) fn replace_committed_profiles<const N: usize>(
 /// The reload gate must cover disk sampling through canonical adoption.
 pub(crate) async fn adopt_committed_profiles<const N: usize>(
     state: &Arc<AppState>,
-    committed: [(&str, Vec<Instance>, Vec<crate::session::Group>); N],
+    committed: [(&str, Vec<Instance>, Vec<aoe_core::session::Group>); N],
     committed_status: impl Fn(&str) -> Option<StatusCommit>,
     _reload: &tokio::sync::OwnedRwLockWriteGuard<()>,
     _publication: &tokio::sync::RwLockWriteGuard<'_, ()>,
@@ -790,7 +792,7 @@ pub(super) fn merge_runtime_fields(prior: Instance, fresh: &mut Instance) {
 /// Keep a poll's update to the delivered claim when it observed the same turn
 /// as the canonical row. A claim armed after the poll snapshot stays canonical.
 fn adopt_polled_first_turn_handoff(
-    canonical: Option<crate::session::FirstTurnHandoff>,
+    canonical: Option<aoe_core::session::FirstTurnHandoff>,
     fresh: &mut Instance,
 ) {
     let seeded = fresh.first_turn_handoff_baseline.take();
@@ -827,13 +829,13 @@ fn merge_process_runtime_fields(prior: Instance, fresh: &mut Instance) {
 #[derive(Debug, Clone, Default)]
 pub(super) struct PriorTickTracking {
     lifecycle_generation: u64,
-    idle_entered_at: Option<crate::time::Timestamp>,
+    idle_entered_at: Option<aoe_core::time::Timestamp>,
     ever_confirmed_present: bool,
     unknown_since: Option<std::time::Instant>,
-    detection: crate::session::DetectionState,
+    detection: aoe_core::session::DetectionState,
     agent_mode: Option<String>,
-    auxiliary_targets: Vec<crate::session::AuxiliaryTarget>,
-    first_turn_handoff: Option<crate::session::FirstTurnHandoff>,
+    auxiliary_targets: Vec<aoe_core::session::AuxiliaryTarget>,
+    first_turn_handoff: Option<aoe_core::session::FirstTurnHandoff>,
 }
 
 impl PriorTickTracking {
@@ -867,13 +869,13 @@ pub(super) fn seed_tick_tracking(
             inst.detection = prior.detection;
             inst.settle_mode(
                 prior.agent_mode.clone(),
-                crate::session::ModeEvidence::Kept { pane: None },
+                aoe_core::session::ModeEvidence::Kept { pane: None },
             );
             inst.auxiliary = prior
                 .auxiliary_targets
                 .iter()
                 .cloned()
-                .map(|target| crate::session::AuxiliaryObservation {
+                .map(|target| aoe_core::session::AuxiliaryObservation {
                     target,
                     pane: Default::default(),
                 })
@@ -893,12 +895,12 @@ pub(super) struct SandboxHealth {
 
 /// Committed launches use the persisted pane birth for their startup grace.
 /// Future wall-clock stamps grant no grace; ownership has its separate TTL.
-fn starting_status_in_grace(inst: &Instance, now: crate::time::Timestamp) -> bool {
+fn starting_status_in_grace(inst: &Instance, now: aoe_core::time::Timestamp) -> bool {
     let Some(started) = inst.capture_started_at else {
         return false;
     };
-    let started = crate::time::Timestamp::from(started);
-    let grace = crate::time::Duration::seconds(Instance::STARTUP_GRACE_SECS as i64);
+    let started = aoe_core::time::Timestamp::from(started);
+    let grace = aoe_core::time::Duration::seconds(Instance::STARTUP_GRACE_SECS as i64);
     started <= now && now < started + grace
 }
 
@@ -915,10 +917,10 @@ pub(super) fn apply_tick_status_decisions(
     prev: &mut std::collections::HashMap<String, Status>,
     tracking: &std::collections::HashMap<String, PriorTickTracking>,
     suppressed_ids: &std::collections::HashSet<String>,
-    pane_metadata: Option<&std::collections::HashMap<String, crate::tmux::PaneMetadata>>,
+    pane_metadata: Option<&std::collections::HashMap<String, aoe_core::tmux::PaneMetadata>>,
     sandbox_health: &std::collections::HashMap<String, SandboxHealth>,
 ) {
-    let now = crate::time::Timestamp::now();
+    let now = aoe_core::time::Timestamp::now();
     for inst in instances {
         let previous = prev.get_mut(&inst.id);
         let prior_tracking = tracking.get(&inst.id);
@@ -943,17 +945,17 @@ fn apply_tick_status_decision(
     previous: Option<Status>,
     tracking: Option<&PriorTickTracking>,
     suppressed: bool,
-    pane_metadata: Option<&std::collections::HashMap<String, crate::tmux::PaneMetadata>>,
+    pane_metadata: Option<&std::collections::HashMap<String, aoe_core::tmux::PaneMetadata>>,
     sandbox_health: Option<&std::collections::HashMap<String, SandboxHealth>>,
-    now: crate::time::Timestamp,
+    now: aoe_core::time::Timestamp,
 ) -> Option<Status> {
     if inst.status == Status::Creating {
-        inst.settle_mode(None, crate::session::ModeEvidence::Unread);
+        inst.settle_mode(None, aoe_core::session::ModeEvidence::Unread);
         return None;
     }
     if suppressed {
         inst.status = Status::Starting;
-        inst.settle_mode(None, crate::session::ModeEvidence::Unread);
+        inst.settle_mode(None, aoe_core::session::ModeEvidence::Unread);
         return None;
     }
     let baseline = if inst.is_structured() {
@@ -973,17 +975,17 @@ fn apply_tick_status_decision(
         if let Some(live) = baseline {
             inst.status = live;
         }
-        inst.settle_mode(None, crate::session::ModeEvidence::Unread);
+        inst.settle_mode(None, aoe_core::session::ModeEvidence::Unread);
         return baseline;
     }
     if skip_tmux_decision_for_structured(inst) {
-        inst.settle_mode(None, crate::session::ModeEvidence::Unread);
+        inst.settle_mode(None, aoe_core::session::ModeEvidence::Unread);
         return baseline;
     }
     if inst.has_fresh_lifecycle_reservation(now)
         || (inst.status == Status::Starting && starting_status_in_grace(inst, now))
     {
-        inst.settle_mode(None, crate::session::ModeEvidence::Unread);
+        inst.settle_mode(None, aoe_core::session::ModeEvidence::Unread);
         return baseline;
     }
     if inst.is_sandboxed()
@@ -1006,7 +1008,7 @@ fn apply_tick_status_decision(
         inst.set_idle_entry(None);
         inst.pane_dead_observed = false;
         inst.live_status_baseline = Some(Status::Error);
-        inst.settle_mode(None, crate::session::ModeEvidence::Unread);
+        inst.settle_mode(None, aoe_core::session::ModeEvidence::Unread);
         return Some(Status::Error);
     }
     let Some(pane_metadata) = pane_metadata else {
@@ -1015,10 +1017,10 @@ fn apply_tick_status_decision(
         }
         return baseline;
     };
-    let session_name = crate::tmux::resolve_agent_session_name_in(
+    let session_name = aoe_core::tmux::resolve_agent_session_name_in(
         pane_metadata,
         &inst.id,
-        &crate::tmux::Session::generate_name(&inst.id, &inst.title),
+        &aoe_core::tmux::Session::generate_name(&inst.id, &inst.title),
     );
     inst.update_status_with_metadata(pane_metadata.get(&session_name), Some(&session_name));
     baseline
@@ -1067,9 +1069,9 @@ pub(super) fn supplementary_tick_tracking(cache: &RuntimeReadCache) -> Supplemen
 pub(super) fn apply_supplementary_tick(
     cache: &mut RuntimeReadCache,
     prior: &SupplementaryTick,
-    pane_metadata: Option<&std::collections::HashMap<String, crate::tmux::PaneMetadata>>,
+    pane_metadata: Option<&std::collections::HashMap<String, aoe_core::tmux::PaneMetadata>>,
 ) {
-    let now = crate::time::Timestamp::now();
+    let now = aoe_core::time::Timestamp::now();
     for row in &mut cache.alias_only_instances {
         if row.is_structured() {
             continue;
@@ -1118,7 +1120,7 @@ pub(super) fn apply_supplementary_tick(
 /// Observed status edges as (row index, effective baseline) pairs.
 pub(super) fn observed_transitions(
     instances: &[Instance],
-    prev: &std::collections::HashMap<String, crate::session::Status>,
+    prev: &std::collections::HashMap<String, aoe_core::session::Status>,
 ) -> Vec<(usize, Status)> {
     instances
         .iter()
@@ -1166,7 +1168,7 @@ pub(super) fn skip_tmux_decision_for_structured(inst: &mut Instance) -> bool {
     if !inst.is_structured() {
         return false;
     }
-    if inst.status == crate::session::Status::Creating {
+    if inst.status == aoe_core::session::Status::Creating {
         return true;
     }
     inst.clear_stale_tmux_error();
@@ -1180,12 +1182,12 @@ pub(super) fn skip_tmux_decision_for_structured(inst: &mut Instance) -> bool {
 }
 
 /// Logs health transitions only, so steady-state reloads stay silent.
-async fn set_canonical_health(state: &AppState, to: crate::daemon::RuntimeHealth) -> bool {
+async fn set_canonical_health(state: &AppState, to: aoe_core::daemon::RuntimeHealth) -> bool {
     let mut health = state.canonical_health.write().await;
     if *health == to {
         return false;
     }
-    if to == crate::daemon::RuntimeHealth::Healthy {
+    if to == aoe_core::daemon::RuntimeHealth::Healthy {
         tracing::info!(target: "server.runtime", from = ?*health, to = ?to, "runtime health recovered");
     } else {
         tracing::warn!(target: "server.runtime", from = ?*health, to = ?to, "runtime health degraded");
@@ -1283,7 +1285,11 @@ pub(super) async fn reload_state_instances_from_disk(
         mut cache,
     } = loaded;
     let (mut metadata, native_health, native_diagnostics) = match metadata {
-        Ok(metadata) => (metadata, crate::daemon::RuntimeHealth::Healthy, Vec::new()),
+        Ok(metadata) => (
+            metadata,
+            aoe_core::daemon::RuntimeHealth::Healthy,
+            Vec::new(),
+        ),
         Err(error) => {
             tracing::warn!(target: "server.file_watch", %error, "native reload remains unavailable; accepting independent CLI components");
             live_worker_records.clear();
@@ -1298,7 +1304,7 @@ pub(super) async fn reload_state_instances_from_disk(
     };
     // Keep suppression stable across the reload decision.
     let suppressed_ids =
-        crate::session::recovery::snapshot_recently_restarted(&state.recently_restarted);
+        aoe_core::session::recovery::snapshot_recently_restarted(&state.recently_restarted);
     // Keep view-transition ownership through the durable repair and publication.
     // A busy enable/disable owns the desired view and must not be repaired.
     let terminal_ids: std::collections::HashSet<&str> = if live_worker_records.is_empty() {
@@ -1323,12 +1329,12 @@ pub(super) async fn reload_state_instances_from_disk(
         // The caller may have sampled this runner before disable finished.
         // Revalidate its owner under the transition lock, using its latest
         // stored conversation id rather than the earlier registry snapshot.
-        let Ok(Some(current)) = crate::process::worker_registry::load(&record.session_id) else {
+        let Ok(Some(current)) = aoe_core::process::worker_registry::load(&record.session_id) else {
             continue;
         };
         if current.pid != record.pid
             || current.started_at != record.started_at
-            || !crate::process::worker_registry::is_record_live(&current)
+            || !aoe_core::process::worker_registry::is_record_live(&current)
         {
             continue;
         }
@@ -1347,7 +1353,7 @@ pub(super) async fn reload_state_instances_from_disk(
     let transition = if repair_records.is_empty() && passive.is_empty() {
         None
     } else {
-        match tokio::task::spawn_blocking(crate::session::StorageTransition::acquire)
+        match tokio::task::spawn_blocking(aoe_core::session::StorageTransition::acquire)
             .await
             .map_err(anyhow::Error::from)
             .and_then(|result| result)
@@ -1356,8 +1362,8 @@ pub(super) async fn reload_state_instances_from_disk(
             Err(error) => {
                 tracing::warn!(target: "server.file_watch", %error, "store transition unavailable");
                 state
-                    .mark_reload_failure(crate::daemon::RuntimeHealth::Degraded {
-                        code: crate::daemon::ReloadFailureCode::ProfileData,
+                    .mark_reload_failure(aoe_core::daemon::RuntimeHealth::Degraded {
+                        code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                         profiles: metadata
                             .profiles
                             .iter()
@@ -1396,7 +1402,7 @@ pub(super) async fn reload_state_instances_from_disk(
         drop(current);
         if matches!(
             &native_health,
-            crate::daemon::RuntimeHealth::Degraded { .. }
+            aoe_core::daemon::RuntimeHealth::Degraded { .. }
         ) {
             set_canonical_health(state, native_health).await;
             *state
@@ -1582,9 +1588,11 @@ fn merge_supplementary_cache(
             row.last_error = prior.last_error;
             row.last_error_evidence = prior.last_error_evidence.filter(|evidence| {
                 evidence.generation
-                    == Some(crate::session::ErrorEvidenceGeneration::TerminalLifecycle(
-                        row.lifecycle_generation,
-                    ))
+                    == Some(
+                        aoe_core::session::ErrorEvidenceGeneration::TerminalLifecycle(
+                            row.lifecycle_generation,
+                        ),
+                    )
             });
         }
         row.acp_load_session_capable = prior.acp_load_session_capable;
@@ -1605,7 +1613,7 @@ fn merge_supplementary_cache(
             row.detection = tracking.detection;
             row.settle_mode(
                 tracking.agent_mode.clone(),
-                crate::session::ModeEvidence::Kept { pane: None },
+                aoe_core::session::ModeEvidence::Kept { pane: None },
             );
         }
         row.last_accessed_at = prior_accessed.max(row.last_accessed_at);
@@ -1621,7 +1629,7 @@ pub(super) fn merge_loaded_rows(
     let prior_by_id = PriorById::drain_from(current);
     let mut merged = Vec::with_capacity(fresh.len());
     for mut row in fresh {
-        let creating = row.status == crate::session::Status::Creating;
+        let creating = row.status == aoe_core::session::Status::Creating;
         if let Some(mut prior) = prior_by_id.get(&row.id).cloned() {
             let prior_status = prior.status;
             let prior_last_accessed = prior.last_accessed_at;
@@ -1642,7 +1650,7 @@ pub(super) fn merge_loaded_rows(
             if !creating && matches!(status_source, StatusSource::DiskOnly) {
                 let purge_in_flight = prior_status == Status::Deleting
                     && row.lifecycle_reservation_is_owned(
-                        crate::session::LifecycleOperation::Purge,
+                        aoe_core::session::LifecycleOperation::Purge,
                         row.lifecycle_generation,
                     );
                 if row.is_structured()
@@ -1656,17 +1664,17 @@ pub(super) fn merge_loaded_rows(
                     row.detection.activity = prior_activity;
                     row.settle_mode(
                         prior_mode,
-                        crate::session::ModeEvidence::Kept { pane: None },
+                        aoe_core::session::ModeEvidence::Kept { pane: None },
                     );
                 }
             }
             row.last_accessed_at = prior_last_accessed.max(row.last_accessed_at);
         }
         if creating {
-            row.status = crate::session::Status::Creating;
+            row.status = aoe_core::session::Status::Creating;
         } else if suppressed_ids.contains(&row.id) {
             row.status = Status::Starting;
-            row.settle_mode(None, crate::session::ModeEvidence::Unread);
+            row.settle_mode(None, aoe_core::session::ModeEvidence::Unread);
         }
         merged.push(row);
     }
@@ -1683,7 +1691,7 @@ pub(super) fn merge_loaded_rows(
         }
     }
     let mut changes = Vec::new();
-    let now = crate::time::Timestamp::now();
+    let now = aoe_core::time::Timestamp::now();
     for row in &mut merged {
         if row.is_archived() {
             row.settle_archived_status();
@@ -1726,7 +1734,7 @@ pub(super) fn merge_loaded_rows(
 /// `idle_entered_at` on daemon restart, by contract. The values written
 /// here come from `prior_by_id`, an in-memory snapshot that the daemon
 /// rebuilds each tick from live worker state, and never flow through
-/// [`crate::session::PassiveStatusPatch`] (`decide_passive_transition`
+/// [`aoe_core::session::PassiveStatusPatch`] (`decide_passive_transition`
 /// returns `patch: None` for `is_structured()` rows). After a daemon
 /// restart, disk-loaded structured rows read whatever was durably
 /// persisted last (initial creation, or an explicit user action). ACP
@@ -1739,7 +1747,7 @@ pub(super) fn merge_loaded_rows(
 /// overlay keeps the larger value until that write lands.
 pub(super) fn apply_acp_overlay_inplace(prior_by_id: &PriorById, merged: &mut [Instance]) {
     for inst in merged.iter_mut() {
-        if !inst.is_structured() || inst.status == crate::session::Status::Creating {
+        if !inst.is_structured() || inst.status == aoe_core::session::Status::Creating {
             continue;
         }
         let Some(prior) = prior_by_id.get(&inst.id) else {
@@ -1780,10 +1788,10 @@ mod tests {
                 profiles: ["source", "target", "other"]
                     .into_iter()
                     .filter(|name| Some(*name) != missing)
-                    .map(|name| crate::daemon::ProfileSnapshot {
+                    .map(|name| aoe_core::daemon::ProfileSnapshot {
                         name: name.into(),
                         description: Some(format!("{name} description")),
-                        groups: vec![crate::session::Group::new("old", "old")],
+                        groups: vec![aoe_core::session::Group::new("old", "old")],
                         projects: Vec::new(),
                     })
                     .collect(),
@@ -1806,8 +1814,8 @@ mod tests {
             let mut target_after = target_peer.clone();
             target_after.title = "target peer committed".into();
             target_after.status = Status::Stopped;
-            let source_groups = vec![crate::session::Group::new("empty", "empty")];
-            let mut destination = crate::session::Group::new("destination", "destination");
+            let source_groups = vec![aoe_core::session::Group::new("empty", "empty")];
+            let mut destination = aoe_core::session::Group::new("destination", "destination");
             destination.collapsed = true;
             let target_groups = vec![destination];
             let committed = [
@@ -1867,7 +1875,7 @@ mod tests {
             (&["alpha", "beta"][..], "missing", false),
             (&["alpha", "beta"][..], "beta", true),
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             for profile in profiles {
                 Storage::new_unwatched(profile)
                     .unwrap()
@@ -1877,7 +1885,7 @@ mod tests {
                     })
                     .unwrap();
             }
-            crate::session::config::update_config(|config| {
+            aoe_core::session::config::update_config(|config| {
                 config.default_profile = default.to_owned();
             })
             .unwrap();
@@ -1901,15 +1909,17 @@ mod tests {
                 }
             );
             assert_eq!(
-                loaded.native_health() == crate::daemon::RuntimeHealth::Healthy,
+                loaded.native_health() == aoe_core::daemon::RuntimeHealth::Healthy,
                 usable
             );
             assert_eq!(load_all_profiles(&FileWatchService::noop()).is_ok(), usable);
             assert_eq!(
-                crate::session::list_profiles().unwrap().len(),
+                aoe_core::session::list_profiles().unwrap().len(),
                 profiles.len()
             );
-            let config = crate::session::get_app_dir().unwrap().join("config.toml");
+            let config = aoe_core::session::get_app_dir()
+                .unwrap()
+                .join("config.toml");
             std::fs::write(&config, "[invalid").unwrap();
             assert!(load_configuration_profiles(&FileWatchService::noop()).is_err());
             assert_eq!(std::fs::read_to_string(config).unwrap(), "[invalid");
@@ -1919,7 +1929,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn global_reload_rejects_partial_profile_data_and_recovers() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let first = Storage::new_unwatched("first").unwrap();
         let second = Storage::new_unwatched("second").unwrap();
         for storage in [&first, &second] {
@@ -1948,15 +1958,17 @@ mod tests {
         assert!(load_all_profiles(&FileWatchService::noop()).is_err());
         assert!(!groups.with_file_name("groups.corrupt.jsonl").exists());
         std::fs::remove_file(groups).unwrap();
-        let config = crate::session::get_app_dir().unwrap().join("config.toml");
+        let config = aoe_core::session::get_app_dir()
+            .unwrap()
+            .join("config.toml");
         std::fs::write(&config, "[invalid").unwrap();
         let error = load_all_profiles(&FileWatchService::noop())
             .err()
             .expect("invalid global config must keep the runtime degraded");
         assert_eq!(
             error.health,
-            crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::Metadata,
+            aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::Metadata,
                 profiles: Vec::new(),
             }
         );
@@ -1982,8 +1994,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn native_status_commits_publish_once_and_rejections_publish_nothing() {
-        use crate::session::SessionStore;
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::session::SessionStore;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let row = terminal_row(Status::Running);
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
         let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
@@ -2034,7 +2046,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_reload_publishes_the_status_move_it_applies() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         // (live status, status in the snapshot, source, expected move)
         let cases = [
             (
@@ -2088,7 +2100,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_stale_reload_cannot_undo_or_repeat_an_acknowledged_archive_move() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let row = terminal_row(Status::Running);
         let id = row.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
@@ -2107,7 +2119,7 @@ mod tests {
             crate::server::api::sessions::update_session_archive(
                 axum::extract::State(Arc::clone(&state)),
                 axum::extract::Path(id),
-                Ok(axum::Json(crate::daemon::UpdateArchiveBody {
+                Ok(axum::Json(aoe_core::daemon::UpdateArchiveBody {
                     archived: true,
                     kill_pane: false,
                 })),
@@ -2163,9 +2175,9 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        let socket = crate::process::worker_registry::socket_path_for(&row.id).unwrap();
-        crate::process::worker_registry::touch_live_socket(&socket);
-        let record = crate::process::worker_registry::WorkerRecord::new(
+        let socket = aoe_core::process::worker_registry::socket_path_for(&row.id).unwrap();
+        aoe_core::process::worker_registry::touch_live_socket(&socket);
+        let record = aoe_core::process::worker_registry::WorkerRecord::new(
             row.id.clone(),
             std::process::id(),
             socket,
@@ -2178,7 +2190,7 @@ mod tests {
             Some("agent-session".into()),
             Some(row.source_profile.clone()),
         );
-        crate::process::worker_registry::save(&record).unwrap();
+        aoe_core::process::worker_registry::save(&record).unwrap();
         let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
         *state.canonical_metadata.try_write().unwrap() =
             load_all_profiles(&state.file_watch).unwrap().metadata;
@@ -2188,7 +2200,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn reload_repair_does_not_undo_terminal_transition_during_teardown() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (state, row, record, storage) = live_repair_fixture();
         // Disable committed terminal view, but session/delete is still running.
         let lock = state.instance_lock(&row.id).await;
@@ -2216,7 +2228,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn failed_repair_retains_bundle_until_complete_recovery() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (state, row, record, storage) = live_repair_fixture();
         let metadata = load_all_profiles(&state.file_watch).unwrap().metadata;
         *state.canonical_metadata.write().await = metadata.clone();
@@ -2236,8 +2248,8 @@ mod tests {
         .await;
         assert_eq!(
             *state.canonical_health.read().await,
-            crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::ProfileData,
+            aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                 profiles: vec![row.source_profile.clone()],
             }
         );
@@ -2262,7 +2274,7 @@ mod tests {
         .await;
         assert_eq!(
             *state.canonical_health.read().await,
-            crate::daemon::RuntimeHealth::Healthy
+            aoe_core::daemon::RuntimeHealth::Healthy
         );
         assert!(state.instances.read().await[0].is_structured());
         assert!(storage.load().unwrap()[0].is_structured());
@@ -2273,7 +2285,7 @@ mod tests {
     /// `AgentStartupError` and `seed_acp_statuses` re-derives that on every boot.
     fn phantom_structured_row(id: &str) -> Instance {
         let mut inst = Instance::new(id, "/tmp/test");
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         inst.status = Status::Idle;
         inst
     }
@@ -2387,7 +2399,7 @@ mod tests {
     }
 
     fn tmux_available() -> bool {
-        crate::tmux::tmux_command()
+        aoe_core::tmux::tmux_command()
             .arg("-V")
             .output()
             .map(|o| o.status.success())
@@ -2414,10 +2426,10 @@ mod tests {
         // A capability the prior row discovered is runtime state too: a reload
         // must not drop it and make the next load re-probe the session.
         let mut prior = Instance::new("seed", "/tmp/seed");
-        prior.view = crate::session::View::Structured;
+        prior.view = aoe_core::session::View::Structured;
         prior.acp_load_session_capable = Some(true);
         let mut fresh = Instance::new("seed", "/tmp/seed");
-        fresh.view = crate::session::View::Structured;
+        fresh.view = aoe_core::session::View::Structured;
         merge_runtime_fields(prior, &mut fresh);
         assert_eq!(fresh.acp_load_session_capable, Some(true));
     }
@@ -2455,11 +2467,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn reload_captures_publications_from_a_replaced_execution() {
-        use crate::session::{ConversationProvenance, ExecutionBinding};
+        use aoe_core::session::{ConversationProvenance, ExecutionBinding};
         use std::os::unix::fs::DirBuilderExt;
 
         let app = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(app.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(app.path());
         let file_watch = FileWatchService::new().unwrap();
         let hook_base = app.path().join("hooks");
         std::fs::DirBuilder::new()
@@ -2495,7 +2507,7 @@ mod tests {
         );
         assert_eq!(
             prior.maybe_start_poller(),
-            crate::session::PollerStart::Started
+            aoe_core::session::PollerStart::Started
         );
         let mut fresh: Instance =
             serde_json::from_str(&serde_json::to_string(&prior).unwrap()).unwrap();
@@ -2517,14 +2529,14 @@ mod tests {
         merge_runtime_fields(prior, &mut reloaded);
         let sid = uuid::Uuid::new_v4().to_string();
         std::fs::write(&publication, &sid).unwrap();
-        let snapshot = crate::tmux::LiveSessionSnapshot::from_parts(
+        let snapshot = aoe_core::tmux::LiveSessionSnapshot::from_parts(
             Some(vec![reloaded.tmux_session().unwrap().name().to_string()]),
             None,
         );
         reloaded.reconcile_capture_poller(&snapshot);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            crate::session::sync::drain_and_persist_session_ids(
+            aoe_core::session::sync::drain_and_persist_session_ids(
                 std::slice::from_mut(&mut reloaded),
                 &file_watch,
             );
@@ -2557,14 +2569,14 @@ mod tests {
     fn a_reload_drops_the_poller_of_an_agent_the_row_no_longer_runs() {
         let mut prior = Instance::new("swapped-agent", "/tmp/swapped-agent");
         prior.tool = "claude".to_string();
-        let mut poller = crate::session::poller::SessionPoller::new(
+        let mut poller = aoe_core::session::poller::SessionPoller::new(
             "test-tmux-swapped-agent".to_string(),
             "claude".to_string(),
             None,
         );
         assert_eq!(
             poller.start(prior.id.clone(), Box::new(|| None), Box::new(|_| {}), None,),
-            crate::session::poller::PollerSpawn::Spawned
+            aoe_core::session::poller::PollerSpawn::Spawned
         );
         let poller = std::sync::Arc::new(std::sync::Mutex::new(poller));
         prior.capture_poller.set_handle(Some(poller.clone()));
@@ -2654,9 +2666,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn a_polled_terminal_completion_survives_disk_load_and_merge() {
-        let _app = crate::session::test_support::isolate_app_dir();
+        let _app = aoe_core::session::test_support::isolate_app_dir();
         if !tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
         let watch = Arc::new(FileWatchService::noop());
@@ -2664,7 +2676,7 @@ mod tests {
         prior.source_profile = "main".into();
         prior.status = Status::Running;
         prior.tool = "claude".into();
-        prior.view = crate::session::View::Terminal;
+        prior.view = aoe_core::session::View::Terminal;
         let id = prior.id.clone();
         prior.arm_first_turn_handoff("turn");
         prior.mark_first_turn_delivered();
@@ -2676,8 +2688,8 @@ mod tests {
             })
             .unwrap();
 
-        let session_name = crate::tmux::Session::generate_name(&id, &prior.title);
-        let _kill = crate::tmux::test_helpers::TmuxTestSession::from_name(session_name.clone());
+        let session_name = aoe_core::tmux::Session::generate_name(&id, &prior.title);
+        let _kill = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(session_name.clone());
         let mut args = [
             "new-session",
             "-d",
@@ -2692,8 +2704,8 @@ mod tests {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        crate::tmux::utils::append_pane_base_index_args(&mut args, &session_name);
-        let created = crate::tmux::tmux_command()
+        aoe_core::tmux::utils::append_pane_base_index_args(&mut args, &session_name);
+        let created = aoe_core::tmux::tmux_command()
             .args(&args)
             .output()
             .expect("spawn tmux");
@@ -2704,7 +2716,7 @@ mod tests {
         );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         loop {
-            let pane = crate::tmux::tmux_query_command()
+            let pane = aoe_core::tmux::tmux_query_command()
                 .args(["capture-pane", "-p", "-t", &session_name])
                 .output()
                 .expect("capture fixture pane");
@@ -2718,8 +2730,8 @@ mod tests {
             );
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let cache = crate::tmux::SessionCacheGuard::capture();
-        let pane = crate::tmux::Session::from_name(&session_name);
+        let cache = aoe_core::tmux::SessionCacheGuard::capture();
+        let pane = aoe_core::tmux::Session::from_name(&session_name);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while !pane.capture_pane(2).unwrap().contains("turn over") {
             assert!(
@@ -2743,12 +2755,12 @@ mod tests {
             seed_tick_tracking(&mut loaded.instances, &tracking);
             let metadata = std::collections::HashMap::from([(
                 session_name.clone(),
-                crate::tmux::PaneMetadata {
+                aoe_core::tmux::PaneMetadata {
                     server: None,
                     session_id: "$42".into(),
                     pane_id: "%42".into(),
                     session_kind: None,
-                    tool_owner: crate::tmux::ToolPaneOwner::Unmarked,
+                    tool_owner: aoe_core::tmux::ToolPaneOwner::Unmarked,
                     pane_dead: false,
                     pane_current_command: Some("claude".into()),
                     pane_start_command_is_protected: false,
@@ -2801,8 +2813,8 @@ mod tests {
     #[serial_test::serial]
     async fn a_profile_that_does_not_parse_degrades_the_daemon_and_refuses_changes() {
         use axum::response::IntoResponse;
-        let _home = crate::session::test_support::isolate_app_dir();
-        let app = crate::session::get_app_dir().unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let app = aoe_core::session::get_app_dir().unwrap();
         std::fs::write(app.join(".schema_version"), "40").unwrap();
         let row = Instance::new("healthy", "/tmp/repo");
         Storage::new_unwatched("healthy")
@@ -2822,13 +2834,13 @@ mod tests {
         ];
         for (bytes, unreadable) in inputs {
             std::fs::write(path, bytes).unwrap();
-            crate::migrations::run_migrations().unwrap();
+            aoe_core::migrations::run_migrations().unwrap();
             let state = crate::server::test_support::build_test_app_state(Vec::new());
             crate::server::test_support::accept_runtime_read_cache_for_test(&state).await;
             assert_eq!(std::fs::read(path).unwrap(), bytes);
             assert!(matches!(
                 *state.canonical_health.read().await,
-                crate::daemon::RuntimeHealth::Degraded { .. }
+                aoe_core::daemon::RuntimeHealth::Degraded { .. }
             ));
             assert!(state.instances.read().await.iter().any(|i| i.id == row.id));
             let marked = state
@@ -2843,7 +2855,7 @@ mod tests {
             let contents = &published.value.contents;
             assert!(matches!(
                 contents.health,
-                crate::daemon::RuntimeHealth::Degraded { .. }
+                aoe_core::daemon::RuntimeHealth::Degraded { .. }
             ));
             assert!(!contents.capabilities.mutations);
             let stop = crate::server::api::stop_session(

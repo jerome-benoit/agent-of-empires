@@ -12,7 +12,7 @@ use axum::{
 
 use super::principal::Principal;
 use super::AppState;
-use crate::session::mcp::mcp_auth::McpAuthKeyId;
+use aoe_core::session::mcp::mcp_auth::McpAuthKeyId;
 
 /// Build a Set-Cookie header value with optional Secure flag for HTTPS tunnels.
 fn build_cookie(token: &str, secure: bool, max_age_secs: u64) -> String {
@@ -816,7 +816,7 @@ async fn run_passphrase_wall(
         );
         return (
             StatusCode::FORBIDDEN,
-            crate::daemon::ApiErrorCode::ElevationRequired.header(),
+            aoe_core::daemon::ApiErrorCode::ElevationRequired.header(),
             axum::Json(serde_json::json!({
                 "error": "elevation_required",
                 "message": "Re-enter the passphrase to continue"
@@ -1260,7 +1260,7 @@ async fn handle_session_authenticated(
         );
         return (
             StatusCode::FORBIDDEN,
-            crate::daemon::ApiErrorCode::ElevationRequired.header(),
+            aoe_core::daemon::ApiErrorCode::ElevationRequired.header(),
             axum::Json(serde_json::json!({
                 "error": "elevation_required",
                 "message": "Re-enter the passphrase to continue"
@@ -1320,7 +1320,7 @@ mod tests {
         use tower::ServiceExt;
 
         let home = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let state = crate::server::test_support::build_test_app_state_with_policy_configured(
             Vec::new(),
             vec!["localhost".into()],
@@ -1368,7 +1368,7 @@ mod tests {
         use tower::ServiceExt;
 
         let home = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let state = crate::server::test_support::build_test_app_state_with_policy_configured(
             Vec::new(),
             vec!["localhost".into()],
@@ -1421,7 +1421,7 @@ mod tests {
         use tower::ServiceExt;
 
         let home = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         for token in [None, Some("test-token")] {
             for ingress in [false, true] {
                 let state =
@@ -1485,7 +1485,7 @@ mod tests {
         use tower::ServiceExt;
 
         let home = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         for suffix in ["live-ws", "terminal/live-ws", "container-terminal/live-ws"] {
             let state = crate::server::test_support::build_test_app_state_with_policy_configured(
                 Vec::new(),
@@ -2090,7 +2090,7 @@ mod tests {
     #[tokio::test]
     async fn session_credential_does_not_authenticate_non_mcp_routes() {
         use crate::server::session_credential::McpSessionSecret;
-        use crate::session::Instance;
+        use aoe_core::session::Instance;
         use tower::ServiceExt;
 
         let inst = Instance::new("caller", "/repo");

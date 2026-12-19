@@ -13,7 +13,7 @@ impl HomeView {
     /// sessions are gone. Deduped by canonical path, since each `load_merged` repeats the
     /// global entries.
     pub(in crate::tui) fn refresh_registered_projects(&mut self) {
-        use crate::session::projects::{canonical_key, load_merged};
+        use aoe_core::session::projects::{canonical_key, load_merged};
         if self.active_profile.is_some() {
             self.registered_projects = load_merged(&self.config_profile()).unwrap_or_default();
             return;
@@ -46,7 +46,7 @@ impl HomeView {
         self.instances
             .values()
             .find(|i| !i.is_archived() && project_group_key(i) == label)
-            .map(|i| crate::session::projects::canonical_key(i.repo_path()))
+            .map(|i| aoe_core::session::projects::canonical_key(i.repo_path()))
     }
 
     /// Whether the project header `label` is backed by a registered and pinned project. A
@@ -60,11 +60,11 @@ impl HomeView {
             Some(path) => self
                 .registered_projects
                 .iter()
-                .any(|p| p.pinned && crate::session::projects::canonical_key(&p.path) == path),
+                .any(|p| p.pinned && aoe_core::session::projects::canonical_key(&p.path) == path),
             None => self
                 .registered_projects
                 .iter()
-                .any(|p| p.pinned && crate::session::projects::repo_label(&p.path) == label),
+                .any(|p| p.pinned && aoe_core::session::projects::repo_label(&p.path) == label),
         }
     }
 
@@ -77,7 +77,7 @@ impl HomeView {
         }
         match self.flat_items.get(self.cursor) {
             Some(Item::Group { path, name, .. })
-                if !path.contains('/') && !crate::session::is_synthetic_project_header(path) =>
+                if !path.contains('/') && !aoe_core::session::is_synthetic_project_header(path) =>
             {
                 Some(name.clone())
             }
@@ -93,7 +93,7 @@ impl HomeView {
     pub(super) fn resolve_session_config_for(
         &self,
         session_id: &str,
-    ) -> Option<crate::session::SessionConfig> {
+    ) -> Option<aoe_core::session::SessionConfig> {
         let inst = self.get_instance(session_id)?;
         if inst.is_structured() && matches!(self.view_mode, ViewMode::Structured) {
             return None;
@@ -103,7 +103,7 @@ impl HomeView {
         } else {
             inst.source_profile.clone()
         };
-        Some(crate::session::resolve_config_or_warn(&profile).session)
+        Some(aoe_core::session::resolve_config_or_warn(&profile).session)
     }
 
     /// Whether renaming this session should also move its worktree directory leaf, per the
@@ -119,7 +119,7 @@ impl HomeView {
         } else {
             inst.source_profile.clone()
         };
-        let tie = crate::session::resolve_config_or_warn(&profile)
+        let tie = aoe_core::session::resolve_config_or_warn(&profile)
             .session
             .tie_workdir_to_name;
         inst.tie_workdir_applies(tie)
@@ -131,7 +131,7 @@ impl HomeView {
     pub(in crate::tui) fn click_action(
         &self,
         session_id: &str,
-    ) -> Option<crate::session::ClickAction> {
+    ) -> Option<aoe_core::session::ClickAction> {
         self.resolve_session_config_for(session_id)
             .map(|s| s.click_action)
     }
@@ -142,7 +142,7 @@ impl HomeView {
     pub(in crate::tui) fn default_attach_mode(
         &self,
         session_id: &str,
-    ) -> Option<crate::session::AttachMode> {
+    ) -> Option<aoe_core::session::AttachMode> {
         self.resolve_session_config_for(session_id)
             .map(|s| s.default_attach_mode)
     }
@@ -151,12 +151,14 @@ impl HomeView {
     pub(in crate::tui) fn new_session_attach_mode(
         &self,
         session_id: &str,
-    ) -> Option<crate::session::AttachMode> {
+    ) -> Option<aoe_core::session::AttachMode> {
         self.resolve_session_config_for(session_id)
             .map(|s| match s.new_session_mode {
-                crate::session::NewSessionMode::MatchDefault => s.default_attach_mode,
-                crate::session::NewSessionMode::Tmux => crate::session::AttachMode::Tmux,
-                crate::session::NewSessionMode::LiveSend => crate::session::AttachMode::LiveSend,
+                aoe_core::session::NewSessionMode::MatchDefault => s.default_attach_mode,
+                aoe_core::session::NewSessionMode::Tmux => aoe_core::session::AttachMode::Tmux,
+                aoe_core::session::NewSessionMode::LiveSend => {
+                    aoe_core::session::AttachMode::LiveSend
+                }
             })
     }
 }

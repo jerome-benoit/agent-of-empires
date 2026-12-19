@@ -21,7 +21,7 @@ use serde::Serialize;
 
 use super::push::StatusChange;
 use super::AppState;
-use crate::session::Status;
+use aoe_core::session::Status;
 
 /// Debounce window before firing: absorbs sub-second tmux-scrape flicker
 /// (Waiting -> Running -> Waiting) without push's 60s cooldown, since a real
@@ -269,7 +269,7 @@ fn fires_for(change: &StatusChange) -> bool {
 }
 
 /// `status` of `inst` as Clients read it, when that is one a callback reports.
-fn fire_worthy_shown(inst: &crate::session::Instance, status: Status) -> Option<Status> {
+fn fire_worthy_shown(inst: &aoe_core::session::Instance, status: Status) -> Option<Status> {
     Some(inst.shown_status_of(status)).filter(|shown| is_fire_worthy(*shown))
 }
 
@@ -419,7 +419,7 @@ mod tests {
             effective_profile: "default".into(),
             old,
             new,
-            at: crate::time::Timestamp::now(),
+            at: aoe_core::time::Timestamp::now(),
             restores_prior: false,
             boot_seed,
         };

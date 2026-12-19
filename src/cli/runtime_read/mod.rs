@@ -300,7 +300,7 @@ async fn finish(
     match result {
         Ok(projection) => {
             let notice = if projection.session_table {
-                bounded_notice(UPDATE_NOTICE_BUDGET, crate::update::update_notice()).await
+                bounded_notice(UPDATE_NOTICE_BUDGET, aoe_core::update::update_notice()).await
             } else {
                 None
             };
@@ -352,7 +352,7 @@ async fn execute_inner(
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             {
                 let _ = establishment_deadline;
-                let path = crate::daemon::host_transport::local_socket_path()
+                let path = aoe_core::daemon::host_transport::local_socket_path()
                     .map_err(|_| ReadFailure::pre("unavailable"))?;
                 execute_local_api(command, source, &path).await
             }
@@ -396,10 +396,12 @@ async fn execute_local_api(
 ) -> Result<render::Projection, ReadFailure> {
     let deadline = Instant::now() + CONNECTION_BUDGET;
     let stream = tokio::time::timeout_at(deadline, async {
-        let stream = crate::daemon::host_transport::connect_unix(path)
+        let stream = aoe_core::daemon::host_transport::connect_unix(path)
             .await
             .map_err(|error| match error {
-                crate::daemon::DaemonClientError::PeerIdentity => ReadFailure::pre("peer_identity"),
+                aoe_core::daemon::DaemonClientError::PeerIdentity => {
+                    ReadFailure::pre("peer_identity")
+                }
                 _ => ReadFailure::local_absence(),
             })?;
         let request = "ws://localhost/api/runtime/read/ws"
@@ -449,9 +451,9 @@ async fn upgrade_http(
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
     ReadFailure,
 > {
-    use crate::acp::client::discovery::resolved_passphrase;
-    use crate::acp::client::passphrase_session::{self, PassphraseSessionCache};
-    use crate::daemon::{DaemonEndpoint, Source};
+    use aoe_core::acp::client::discovery::resolved_passphrase;
+    use aoe_core::acp::client::passphrase_session::{self, PassphraseSessionCache};
+    use aoe_core::daemon::{DaemonEndpoint, Source};
 
     let peer = stream
         .peer_addr()
@@ -562,8 +564,8 @@ async fn upgrade_http(
     }
 }
 
-fn map_login_error(error: crate::acp::client::HttpError) -> ReadFailure {
-    use crate::acp::client::HttpError;
+fn map_login_error(error: aoe_core::acp::client::HttpError) -> ReadFailure {
+    use aoe_core::acp::client::HttpError;
     match error {
         HttpError::Unauthorized => map_http_status(401),
         HttpError::Server { status, .. } => map_http_status(status.as_u16()),
@@ -597,7 +599,7 @@ fn host_port(uri: &tokio_tungstenite::tungstenite::http::Uri) -> Result<(&str, u
 fn loopback_home(
     request: &tokio_tungstenite::tungstenite::handshake::client::Request,
 ) -> Option<std::path::PathBuf> {
-    crate::daemon::is_loopback_host(request.uri().host()?)
+    aoe_core::daemon::is_loopback_host(request.uri().host()?)
         .then(dirs::home_dir)
         .flatten()
 }
@@ -825,7 +827,7 @@ where
 }
 
 fn map_upgrade_error(error: WsError) -> ReadFailure {
-    use crate::daemon::ApiErrorCode;
+    use aoe_core::daemon::ApiErrorCode;
 
     match error {
         WsError::Http(response) if response.status().as_u16() == 404 => {
@@ -862,8 +864,10 @@ mod tests {
             ("http://192.0.2.1:9", None, "phrase"),
             ("https://example.invalid", Some("bad token"), ""),
         ] {
-            let _env =
-                crate::session::test_support::EnvGuard::set(&[("AOE_DAEMON_PASSPHRASE", phrase)]);
+            let _env = aoe_core::session::test_support::EnvGuard::set(&[(
+                "AOE_DAEMON_PASSPHRASE",
+                phrase,
+            )]);
             for explicit in [false, true] {
                 let source = ReadRequestSource {
                     explicit_url: explicit.then(|| url.into()),
@@ -915,15 +919,15 @@ mod tests {
     #[serial_test::serial]
     async fn localhost_passphrase_reads_reuse_a_session_and_relogin_after_revocation() {
         use crate::server::test_support;
-        use crate::session::test_support::EnvGuard;
+        use aoe_core::session::test_support::EnvGuard;
         use std::sync::Arc;
         let mut _env = test_support::RuntimeEnvGuard::read_lock();
         let dir = tempfile::tempdir().unwrap();
         _env.bind(dir.path());
         let phrase = "runtime read passphrase evidence";
         let _phrase = EnvGuard::set(&[("AOE_DAEMON_PASSPHRASE", phrase)]);
-        crate::session::create_profile("main").unwrap();
-        let mut row = crate::session::Instance::new("passphrase read evidence", "/repo");
+        aoe_core::session::create_profile("main").unwrap();
+        let mut row = aoe_core::session::Instance::new("passphrase read evidence", "/repo");
         row.id = "passphrase-read".into();
         row.source_profile = "main".into();
         row.tool = "claude".into();
@@ -1066,15 +1070,15 @@ mod tests {
     #[serial_test::serial]
     async fn a_bearer_refused_for_a_second_factor_falls_back_to_a_passphrase_login() {
         use crate::server::test_support;
-        use crate::session::test_support::EnvGuard;
+        use aoe_core::session::test_support::EnvGuard;
         let mut _env = test_support::RuntimeEnvGuard::read_lock();
         let dir = tempfile::tempdir().unwrap();
         _env.bind(dir.path());
         let phrase = "runtime read second factor";
         let token = "a".repeat(64);
         let _phrase = EnvGuard::set(&[("AOE_DAEMON_PASSPHRASE", phrase)]);
-        crate::session::create_profile("main").unwrap();
-        let mut row = crate::session::Instance::new("second factor evidence", "/repo");
+        aoe_core::session::create_profile("main").unwrap();
+        let mut row = aoe_core::session::Instance::new("second factor evidence", "/repo");
         row.id = "second-factor-read".into();
         row.source_profile = "main".into();
         row.tool = "claude".into();

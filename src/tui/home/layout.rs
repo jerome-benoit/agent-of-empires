@@ -41,7 +41,7 @@ impl HomeView {
 
     fn persist_app_state(
         what: &str,
-        mutate: impl FnOnce(&mut crate::session::config::AppStateConfig),
+        mutate: impl FnOnce(&mut aoe_core::session::config::AppStateConfig),
     ) {
         if let Err(e) = update_app_state(mutate) {
             tracing::warn!(target: "tui.home", "Failed to save app state ({what}): {e}");
@@ -78,7 +78,7 @@ impl HomeView {
         let mut known = HashSet::new();
         for inst in self.instances.values() {
             if inst.is_archived() {
-                known.insert(crate::session::archived_project_sub_path(
+                known.insert(aoe_core::session::archived_project_sub_path(
                     &project_group_key(inst),
                 ));
                 continue;
@@ -94,7 +94,7 @@ impl HomeView {
             self.registered_projects
                 .iter()
                 .filter(|p| p.pinned)
-                .map(|p| crate::session::projects::repo_label(&p.path)),
+                .map(|p| aoe_core::session::projects::repo_label(&p.path)),
         );
         let collapsed = Self::collapsed_known_paths(&self.project_group_collapsed, known);
         Self::persist_app_state("project group collapsed", |s| {

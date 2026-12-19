@@ -4,7 +4,7 @@ use anyhow::Result;
 use clap::{Args, Subcommand};
 
 use crate::cli::daemon_start::require_daemon;
-use crate::daemon::{
+use aoe_core::daemon::{
     ApiErrorCode, CreateGroupBody, DaemonClient, DaemonClientError, DeleteGroupBody,
     DeleteGroupMode, GroupLocation, HideGroupBody, RuntimeHealth, RUNTIME_PROTOCOL_VERSION,
 };

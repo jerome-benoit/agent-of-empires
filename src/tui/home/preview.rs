@@ -113,15 +113,16 @@ pub(in crate::tui) struct PreviewCache {
     pub(in crate::tui) content: String,
     pub(in crate::tui) dimensions: (u16, u16),
     /// From the same capture frame as `content`; never mix in a newer sample.
-    pub(in crate::tui) cursor: Option<crate::tmux::PaneCursor>,
-    pub(in crate::tui) input_receipt: Option<std::sync::Arc<crate::session::LegacyToolObservation>>,
+    pub(in crate::tui) cursor: Option<aoe_core::tmux::PaneCursor>,
+    pub(in crate::tui) input_receipt:
+        Option<std::sync::Arc<aoe_core::session::LegacyToolObservation>>,
     pub(in crate::tui) captured_lines: usize,
     /// Parsed `content`, cleared by `store_capture` so ANSI parsing runs at
     /// most once per content change instead of on every render.
     pub(in crate::tui) parsed_text: Option<ratatui::text::Text<'static>>,
     /// OSC 8 runs in `content` by row, kept beside the text because a
     /// ratatui cell cannot carry a hyperlink.
-    pub(in crate::tui) links: Vec<crate::tmux::osc8::RowLink>,
+    pub(in crate::tui) links: Vec<aoe_core::tmux::osc8::RowLink>,
 }
 
 impl PreviewCache {
@@ -142,8 +143,8 @@ impl PreviewCache {
         self.links = self.collect_links();
     }
 
-    fn collect_links(&self) -> Vec<crate::tmux::osc8::RowLink> {
-        use crate::tmux::osc8;
+    fn collect_links(&self) -> Vec<aoe_core::tmux::osc8::RowLink> {
+        use aoe_core::tmux::osc8;
 
         let links = osc8::row_links(&self.content);
         let pane = self.capture_target.as_deref().unwrap_or("<none>");
@@ -168,7 +169,7 @@ impl PreviewCache {
     }
 
     /// The OSC 8 runs on content line `row`.
-    pub(in crate::tui) fn links_on(&self, row: usize) -> &[crate::tmux::osc8::RowLink] {
+    pub(in crate::tui) fn links_on(&self, row: usize) -> &[aoe_core::tmux::osc8::RowLink] {
         let from = self.links.partition_point(|l| l.row < row);
         let to = self.links.partition_point(|l| l.row <= row);
         &self.links[from..to]
@@ -187,7 +188,7 @@ impl PreviewCache {
         capture_target: String,
         capture_generation: u64,
         dimensions: (u16, u16),
-        cursor: Option<crate::tmux::PaneCursor>,
+        cursor: Option<aoe_core::tmux::PaneCursor>,
     ) -> usize {
         self.captured_lines = content.lines().count();
         self.content = content;

@@ -2,8 +2,8 @@
 
 use serde::Deserialize;
 
-use crate::acp::state::ConfigOptionCategory;
-use crate::acp::state::MODEL_CONFIG_CATEGORY;
+use aoe_core::acp::state::ConfigOptionCategory;
+use aoe_core::acp::state::MODEL_CONFIG_CATEGORY;
 
 use super::*;
 
@@ -22,7 +22,7 @@ pub struct SetConfigOptionRequest {
 /// the config-option channel, and no other category uses it.
 fn count_plan_mode(state: &AppState, value: &str) {
     if value == "plan" {
-        crate::telemetry::consent::bump(&state.telemetry_structured.plan_mode_seen);
+        aoe_core::telemetry::consent::bump(&state.telemetry_structured.plan_mode_seen);
     }
 }
 
@@ -81,7 +81,7 @@ impl PersistedSelector {
         }
     }
 
-    fn apply(self, inst: &mut crate::session::Instance, value: String) {
+    fn apply(self, inst: &mut aoe_core::session::Instance, value: String) {
         match self {
             Self::Model => inst.agent_model = Some(value),
             Self::Mode => inst.acp_mode_id = Some(value),
@@ -104,7 +104,7 @@ async fn persist_selector(
 async fn persist_with(
     state: &Arc<AppState>,
     id: &str,
-    apply: impl Fn(&mut crate::session::Instance),
+    apply: impl Fn(&mut aoe_core::session::Instance),
 ) -> anyhow::Result<()> {
     let _reload = state.session_service.disk_mutation_guard().await;
     let profile = {
@@ -114,7 +114,7 @@ async fn persist_with(
         };
         inst.source_profile.clone()
     };
-    crate::session::Storage::new(&profile, state.file_watch.clone())?.update(
+    aoe_core::session::Storage::new(&profile, state.file_watch.clone())?.update(
         |instances, _groups| {
             if let Some(inst) = instances.iter_mut().find(|i| i.id == id) {
                 apply(inst);
@@ -164,7 +164,7 @@ async fn config_option_category(
             .map(|opt| opt.category);
     }
     let agent = catalog_agent(state, id).await?;
-    crate::acp::option_catalog::load()
+    aoe_core::acp::option_catalog::load()
         .agents
         .get(&agent)
         .into_iter()
@@ -217,7 +217,7 @@ pub async fn acp_set_config_option(
     // unknown value must not get that far. No cached choices means accept.
     if selector == Some(PersistedSelector::ThoughtLevel) {
         let agent = catalog_agent(&state, &id).await.unwrap_or_default();
-        let choices = crate::acp::option_catalog::thought_level_choices(&agent);
+        let choices = aoe_core::acp::option_catalog::thought_level_choices(&agent);
         if !choices.is_empty() && !choices.contains(&req.value) {
             return super::super::api_error(
                 StatusCode::BAD_REQUEST,
@@ -289,8 +289,8 @@ pub async fn acp_set_config_option(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::state::{ConfigOptionChoice, ConfigOptionDescriptor};
-    use crate::session::test_support::isolate_app_dir;
+    use aoe_core::acp::state::{ConfigOptionChoice, ConfigOptionDescriptor};
+    use aoe_core::session::test_support::isolate_app_dir;
 
     /// The reconciler's per-process state across ticks.
     #[derive(Default)]
@@ -333,12 +333,12 @@ mod tests {
         ];
         for (selector, value) in cases {
             let _tmp = isolate_app_dir();
-            let mut inst = crate::session::Instance::new("t", "/tmp");
+            let mut inst = aoe_core::session::Instance::new("t", "/tmp");
             inst.source_profile = "default".to_string();
             inst.agent_model = Some("claude-sonnet-4-6".to_string());
             let id = inst.id.clone();
             let seed = inst.clone();
-            crate::session::Storage::new_unwatched("default")
+            aoe_core::session::Storage::new_unwatched("default")
                 .unwrap()
                 .update(|instances, _groups| {
                     instances.push(seed);
@@ -366,7 +366,7 @@ mod tests {
             )
             .await;
 
-            let field = |inst: &crate::session::Instance| match selector {
+            let field = |inst: &aoe_core::session::Instance| match selector {
                 PersistedSelector::Model => inst.agent_model.clone(),
                 PersistedSelector::Mode => inst.acp_mode_id.clone(),
                 PersistedSelector::ThoughtLevel => inst.acp_effort.clone(),
@@ -376,13 +376,13 @@ mod tests {
                 Some(value),
                 "a stale reload must not replace the selector"
             );
-            let reloaded = crate::session::Storage::new_unwatched("default")
+            let reloaded = aoe_core::session::Storage::new_unwatched("default")
                 .unwrap()
                 .load()
                 .unwrap();
             let on_disk = reloaded.iter().find(|i| i.id == id).unwrap();
             assert_eq!(field(on_disk).as_deref(), Some(value), "{selector:?}");
-            let storage = crate::session::Storage::new_unwatched("default").unwrap();
+            let storage = aoe_core::session::Storage::new_unwatched("default").unwrap();
             storage
                 .update(|rows, _| {
                     rows.iter_mut().find(|row| row.id == id).unwrap().title =
@@ -420,9 +420,9 @@ mod tests {
         use crate::server::test_support as support;
         let _tmp = isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
-        let mut inst = crate::session::Instance::new("t", project.path().to_str().unwrap());
-        inst.view = crate::session::View::Structured;
-        inst.status = crate::session::Status::Idle;
+        let mut inst = aoe_core::session::Instance::new("t", project.path().to_str().unwrap());
+        inst.view = aoe_core::session::View::Structured;
+        inst.status = aoe_core::session::Status::Idle;
         inst.source_profile = "default".to_string();
         inst.agent_name = Some("claude".to_string());
         inst.agent_model = Some("old-model".to_string());
@@ -445,7 +445,8 @@ mod tests {
         };
         let mut tick = ReconcilerTick::default();
         let running = || async {
-            state.acp_supervisor.worker_state(&id).await == crate::daemon::AcpWorkerState::Running
+            state.acp_supervisor.worker_state(&id).await
+                == aoe_core::daemon::AcpWorkerState::Running
         };
 
         tick.run(&state).await;
@@ -502,13 +503,13 @@ mod tests {
                 })
                 .collect(),
         };
-        crate::acp::option_catalog::record(
+        aoe_core::acp::option_catalog::record(
             "codex",
             &[option(ConfigOptionCategory::ThoughtLevel, &["low", "high"])],
             "2026-07-24T00:00:00Z".to_string(),
         )
         .unwrap();
-        crate::acp::option_catalog::record(
+        aoe_core::acp::option_catalog::record(
             "claude",
             &[option(ConfigOptionCategory::ThoughtLevel, &[])],
             "2026-07-24T00:00:00Z".to_string(),
@@ -520,7 +521,7 @@ mod tests {
             ("codex", "high", StatusCode::NOT_FOUND),
             ("claude", "anything", StatusCode::NOT_FOUND),
         ] {
-            let mut inst = crate::session::Instance::new(agent, "/tmp");
+            let mut inst = aoe_core::session::Instance::new(agent, "/tmp");
             inst.agent_name = Some(agent.to_string());
             let id = inst.id.clone();
             let state = crate::server::test_support::build_test_app_state(vec![inst]);
@@ -553,7 +554,7 @@ mod tests {
             current_value: String::new(),
             options: vec![],
         };
-        crate::acp::option_catalog::record(
+        aoe_core::acp::option_catalog::record(
             "claude",
             &[
                 option(
@@ -566,7 +567,7 @@ mod tests {
         )
         .unwrap();
 
-        let mut inst = crate::session::Instance::new("claude", "/tmp");
+        let mut inst = aoe_core::session::Instance::new("claude", "/tmp");
         inst.agent_name = Some("claude".to_string());
         let id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);

@@ -7,13 +7,13 @@ use tui_input::backend::crossterm::EventHandler;
 use tui_input::Input;
 
 use super::{DialogResult, InfoDialog};
-use crate::session::config::update_app_state;
-use crate::session::projects;
-use crate::session::{Project, ProjectScope};
 use crate::tui::components::hint_buttons::HintButtons;
 use crate::tui::components::hover::{paint_hover_bg, HoverState};
 use crate::tui::components::set_prefixed_input_cursor_position;
 use crate::tui::styles::Theme;
+use aoe_core::session::config::update_app_state;
+use aoe_core::session::projects;
+use aoe_core::session::{Project, ProjectScope};
 
 /// The add form's rows, in Tab order; the last five show only while More options is open.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -99,9 +99,9 @@ impl ProjectsDialog {
             add_default_tool: None,
             tools: Vec::new(),
             add_focused: AddField::Path,
-            more_open: crate::session::config::AppStateConfig::load()
+            more_open: aoe_core::session::config::AppStateConfig::load()
                 .is_ok_and(|state| state.projects_more_options.unwrap_or(false)),
-            globals: crate::session::resolve_config(profile)
+            globals: aoe_core::session::resolve_config(profile)
                 .ok()
                 .map(|config| GlobalDefaults {
                     worktree: config.worktree.enabled,
@@ -144,7 +144,7 @@ impl ProjectsDialog {
         self.close_on_add_cancel = close_on_cancel;
     }
 
-    pub fn with_tools(mut self, tools: &crate::tmux::AvailableTools) -> Self {
+    pub fn with_tools(mut self, tools: &aoe_core::tmux::AvailableTools) -> Self {
         self.tools = tools.for_profile(&self.profile).into_list();
         self
     }
@@ -364,7 +364,7 @@ impl ProjectsDialog {
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
                     .unwrap_or_else(|| "project".to_string());
-                let name = crate::session::projects::unique_name(
+                let name = aoe_core::session::projects::unique_name(
                     &self.profile,
                     self.add_scope,
                     &base_name,
@@ -377,7 +377,7 @@ impl ProjectsDialog {
                         Some(b.to_string())
                     }
                 };
-                let overrides = crate::session::projects::ProjectOverrides {
+                let overrides = aoe_core::session::projects::ProjectOverrides {
                     worktree_enabled: self.add_worktree_override,
                     smart_rename: self.add_smart_rename_override,
                     sandbox_enabled: self.add_sandbox_override,
@@ -549,7 +549,7 @@ impl ProjectsDialog {
     /// block it; a corrupt `state.toml` re-shows the notice and declines to
     /// write, leaving the file for the user to fix.
     fn maybe_warn_non_git(&mut self, project_name: &str) {
-        let state = crate::session::config::AppStateConfig::load().ok();
+        let state = aoe_core::session::config::AppStateConfig::load().ok();
         if state.is_some_and(|s| s.has_seen_non_git_project_warning) {
             return;
         }
@@ -915,8 +915,8 @@ mod tests {
     /// Point HOME/XDG_CONFIG_HOME at `temp` for the test body. The returned
     /// guard holds the process-global env lock and restores the prior env on
     /// Drop, so it must be bound for the whole body.
-    fn isolate_home(temp: &std::path::Path) -> crate::session::test_support::HomeGuard {
-        crate::session::test_support::isolate_home(temp)
+    fn isolate_home(temp: &std::path::Path) -> aoe_core::session::test_support::HomeGuard {
+        aoe_core::session::test_support::isolate_home(temp)
     }
 
     /// Add `dir`: enter add mode, set the path input directly, submit.
@@ -959,7 +959,7 @@ mod tests {
         let first = temp.path().join("first");
         std::fs::create_dir_all(&first).unwrap();
         add_dir(&mut dialog, &first);
-        let state_path = crate::session::config::state_path().expect("state path");
+        let state_path = aoe_core::session::config::state_path().expect("state path");
         assert!(state_path.exists(), "first add should write state.toml");
 
         // Corrupt it so AppStateConfig::load() returns Err.
@@ -998,7 +998,7 @@ mod tests {
         dialog.handle_key(key(KeyCode::Left), None); // None -> Some(false)
         dialog.handle_key(key(KeyCode::Enter), None);
 
-        let saved = crate::session::projects::load_global().expect("load global");
+        let saved = aoe_core::session::projects::load_global().expect("load global");
         let project = saved
             .iter()
             .find(|p| p.name == "boxed")
@@ -1015,7 +1015,9 @@ mod tests {
         let _home = isolate_home(temporary.path());
         let repo = temporary.path().join("policy-repo");
         git2::Repository::init(&repo).unwrap();
-        let registry = crate::session::get_app_dir().unwrap().join("projects.json");
+        let registry = aoe_core::session::get_app_dir()
+            .unwrap()
+            .join("projects.json");
         for automatic in [false, true] {
             for mouse in [false, true] {
                 let mut dialog = if automatic {

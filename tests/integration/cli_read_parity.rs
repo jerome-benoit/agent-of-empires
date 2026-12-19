@@ -7,7 +7,7 @@ use std::process::Command;
 use agent_of_empires::server::test_support::{
     build_test_app_state_with_policy, serve_owner_router_for_test,
 };
-use agent_of_empires::session::{Instance, Status, View};
+use aoe_core::session::{Instance, Status, View};
 
 const PROFILE: &str = "main";
 
@@ -117,7 +117,7 @@ impl Fixture {
         env.bind(&home.join(".config"));
         let app_dir = home
             .join(".config")
-            .join(agent_of_empires::session::APP_DIR_NAME_XDG);
+            .join(aoe_core::session::APP_DIR_NAME_XDG);
         std::fs::create_dir_all(&app_dir).expect("app dir");
         let profile_dir = app_dir.join("profiles").join(PROFILE);
         std::fs::create_dir_all(&profile_dir).expect("profile dir");
@@ -181,7 +181,7 @@ impl Fixture {
         let dir = self
             .path()
             .join(".config")
-            .join(agent_of_empires::session::APP_DIR_NAME_XDG)
+            .join(aoe_core::session::APP_DIR_NAME_XDG)
             .join("profiles")
             .join(BROKEN);
         std::fs::create_dir_all(&dir).expect("the broken profile dir");
@@ -198,14 +198,14 @@ impl Fixture {
     fn global_projects_path(&self) -> PathBuf {
         self.path()
             .join(".config")
-            .join(agent_of_empires::session::APP_DIR_NAME_XDG)
+            .join(aoe_core::session::APP_DIR_NAME_XDG)
             .join("projects.json")
     }
 
     fn app_dir(&self) -> PathBuf {
         self.path()
             .join(".config")
-            .join(agent_of_empires::session::APP_DIR_NAME_XDG)
+            .join(aoe_core::session::APP_DIR_NAME_XDG)
     }
 
     fn sessions_path(&self) -> PathBuf {
@@ -456,19 +456,18 @@ fn row(
     instance.group_path = group_path.to_string();
     instance.agent_session_id = Some(format!("{id}-agent"));
     instance.created_at =
-        agent_of_empires::time::Timestamp::parse_rfc3339("2026-01-02T03:04:05.123456789Z")
+        aoe_core::time::Timestamp::parse_rfc3339("2026-01-02T03:04:05.123456789Z")
             .expect("created_at");
     // Short fractions exercise AutoSi timestamp normalization on both transports.
     if archived {
         instance.archived_at = Some(
-            agent_of_empires::time::Timestamp::parse_rfc3339("2026-02-03T04:05:06.25Z")
+            aoe_core::time::Timestamp::parse_rfc3339("2026-02-03T04:05:06.25Z")
                 .expect("archived_at"),
         );
     }
     if trashed {
         instance.trashed_at = Some(
-            agent_of_empires::time::Timestamp::parse_rfc3339("2026-03-04T05:06:07.5Z")
-                .expect("trashed_at"),
+            aoe_core::time::Timestamp::parse_rfc3339("2026-03-04T05:06:07.5Z").expect("trashed_at"),
         );
     }
     serde_json::to_value(&instance).expect("row serializes")
@@ -477,8 +476,8 @@ fn row(
 /// Probe cached fixture rows as the daemon status watcher does.
 fn daemon_instances() -> Vec<Instance> {
     let mut instances = Vec::new();
-    for profile in agent_of_empires::session::list_profiles().expect("profiles") {
-        let Ok((mut rows, _)) = agent_of_empires::session::Storage::open_unwatched(&profile)
+    for profile in aoe_core::session::list_profiles().expect("profiles") {
+        let Ok((mut rows, _)) = aoe_core::session::Storage::open_unwatched(&profile)
             .and_then(|storage| storage.load_with_groups())
         else {
             continue;
@@ -734,7 +733,7 @@ async fn compare_transports_with(
     compare: impl Fn(&[String], &Run, &Run),
 ) -> Vec<Run> {
     // Normalize caller-prepared data before caching or comparing either transport.
-    tokio::task::spawn_blocking(agent_of_empires::migrations::run_migrations)
+    tokio::task::spawn_blocking(aoe_core::migrations::run_migrations)
         .await
         .expect("the fixture migration task joins")
         .expect("migrate the fixture before publishing its read cache");
@@ -752,7 +751,7 @@ async fn compare_transports_with(
     let mut served: Vec<(Vec<String>, Run)> = Vec::new();
     {
         let socket = xdg_base
-            .join(agent_of_empires::session::APP_DIR_NAME_XDG)
+            .join(aoe_core::session::APP_DIR_NAME_XDG)
             .canonicalize()
             .expect("canonical app dir")
             .join("daemon/api.sock");

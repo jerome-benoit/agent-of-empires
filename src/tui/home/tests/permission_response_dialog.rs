@@ -1,8 +1,8 @@
 use super::*;
-use crate::daemon::PendingApproval;
-use crate::session::Status;
 use crate::tui::approval_poller::{ApprovalResolution, ApprovalResult};
 use crate::tui::home::PermissionResponseTarget;
+use aoe_core::daemon::PendingApproval;
+use aoe_core::session::Status;
 use aoe_plugin_api::agent_integration::{
     AgentIntegrationOption, AgentIntegrationPrompt, AgentIntegrationQuestion,
     AgentIntegrationSnapshot, AgentIntegrationStatus,
@@ -68,13 +68,13 @@ fn a_opens_permission_dialog_only_for_supported_agents() {
 #[serial]
 fn takeover_gives_native_keys_only_to_the_retained_native_command() {
     let dir = tempfile::tempdir().unwrap();
-    let _reload = crate::plugin::ReloadRegistryOnDrop;
-    let _app = crate::session::test_support::isolate_app_dir_at(dir.path());
-    crate::session::test_support::install_agent_plugin(
+    let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+    let _app = aoe_core::session::test_support::isolate_app_dir_at(dir.path());
+    aoe_core::session::test_support::install_agent_plugin(
         "aoe.claude",
         "id = \"aoe.claude\"\nname = \"Claude\"\nversion = \"2.0.0\"\napi_version = 28\n[[agent_integrations]]\ntool = \"claude\"\ncommand = \"claude-next\"\n[agent_integrations.launch]\noneshot_flag = \"-p\"\n",
     );
-    assert!(crate::agents::get_agent("claude").is_none());
+    assert!(aoe_core::agents::get_agent("claude").is_none());
 
     for (command, opens) in [("claude", true), ("claude-next", false)] {
         let mut env = create_test_env_empty();
@@ -105,7 +105,7 @@ fn structured_session_reuses_the_permission_dialog() {
     let mut env = create_test_env_empty();
     let id = add_session_with_tool(&mut env.view, "session-one", "claude");
     env.view
-        .mutate_instance(&id, |inst| inst.view = crate::session::View::Structured);
+        .mutate_instance(&id, |inst| inst.view = aoe_core::session::View::Structured);
     let nonce = test_nonce();
     env.view
         .structured_pending_approvals
@@ -131,7 +131,7 @@ fn choice_list_approval_is_routed_to_the_structured_view() {
     let mut env = create_test_env_empty();
     let id = add_session_with_tool(&mut env.view, "session-one", "claude");
     env.view
-        .mutate_instance(&id, |inst| inst.view = crate::session::View::Structured);
+        .mutate_instance(&id, |inst| inst.view = aoe_core::session::View::Structured);
     let nonce = test_nonce();
     env.view
         .structured_pending_approvals
@@ -182,8 +182,8 @@ fn resolved_structured_approval_clears_a_nonce_reintroduced_by_polling() {
 
 #[test]
 fn approval_choice_maps_to_the_correct_wire_decision() {
-    use crate::acp::protocol::ApprovalDecisionWire;
     use crate::tui::dialogs::PermissionResponseChoice;
+    use aoe_core::acp::protocol::ApprovalDecisionWire;
     let cases = [
         (PermissionResponseChoice::Allow, ApprovalDecisionWire::Allow),
         (
@@ -343,19 +343,21 @@ fn declared_response_reports_missing_or_changed_session() {
         "id = \"acme.reply\"\nname = \"Reply\"\nversion = \"1.0.0\"\napi_version = 21\n[[agent_integrations]]\ntool = \"reply-helper\"\ncommand = \"reply-helper\"\n",
     )
     .unwrap();
-    let registry = std::sync::Arc::new(crate::plugin::registry::PluginRegistry::from_test_plugins(
-        vec![crate::plugin::registry::LoadedPlugin {
-            manifest,
-            enabled: true,
-            trust: aoe_plugin_api::TrustLevel::Community,
-            validation: crate::plugin::registry::ValidationState::Local,
-            source: None,
-            dir: None,
-            manifest_hash: String::new(),
-            granted: true,
-        }],
-    ));
-    let agent = crate::plugin::agent_integration::declared_agent(
+    let registry = std::sync::Arc::new(
+        aoe_core::plugin::registry::PluginRegistry::from_test_plugins(vec![
+            aoe_core::plugin::registry::LoadedPlugin {
+                manifest,
+                enabled: true,
+                trust: aoe_plugin_api::TrustLevel::Community,
+                validation: aoe_core::plugin::registry::ValidationState::Local,
+                source: None,
+                dir: None,
+                manifest_hash: String::new(),
+                granted: true,
+            },
+        ]),
+    );
+    let agent = aoe_core::plugin::agent_integration::declared_agent(
         registry,
         "reply-helper",
         std::iter::empty(),

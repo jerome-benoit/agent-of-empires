@@ -1,13 +1,13 @@
 //! Canonical session projection, including terminal and structured rows.
 use super::*;
-use crate::session::Status;
 use crate::tui::session_feed::{SessionFeed, SessionFeedResult};
+use aoe_core::session::Status;
 
 fn structured_row(env: &mut TestEnv, status: Status) -> String {
     let mut inst = Instance::new("acp-session", "/tmp/repo");
     inst.source_profile = "test".to_string();
     inst.tool = "claude".into();
-    inst.view = crate::session::View::Structured;
+    inst.view = aoe_core::session::View::Structured;
     inst.status = status;
     let id = inst.id.clone();
     env.view.add_instance(inst);
@@ -15,8 +15,8 @@ fn structured_row(env: &mut TestEnv, status: Status) -> String {
     id
 }
 
-fn pending_daemon_approvals() -> Vec<crate::daemon::PendingApproval> {
-    vec![crate::daemon::PendingApproval {
+fn pending_daemon_approvals() -> Vec<aoe_core::daemon::PendingApproval> {
+    vec![aoe_core::daemon::PendingApproval {
         nonce: format!("nonce-{}", uuid::Uuid::new_v4()),
         tool_name: "Bash".to_string(),
         target: "echo hi".to_string(),
@@ -25,7 +25,7 @@ fn pending_daemon_approvals() -> Vec<crate::daemon::PendingApproval> {
     }]
 }
 
-fn update(view: &HomeView, id: &str, status: Status) -> crate::daemon::SessionResponse {
+fn update(view: &HomeView, id: &str, status: Status) -> aoe_core::daemon::SessionResponse {
     daemon_row(
         view.get_instance(id).expect("fixture row"),
         &format!("{status:?}"),
@@ -48,7 +48,7 @@ fn daemon_status_moves_a_structured_row_off_idle() {
     );
 }
 
-fn daemon_row(instance: &Instance, status: &str) -> crate::daemon::SessionResponse {
+fn daemon_row(instance: &Instance, status: &str) -> aoe_core::daemon::SessionResponse {
     let mut row = crate::server::api::sessions::session_response_from_instance(instance);
     row.status = status.into();
     row.last_error = None;
@@ -63,7 +63,7 @@ fn local_row(env: &mut TestEnv, title: &str, path: &str) -> Instance {
     let mut inst = Instance::new(title, path);
     inst.source_profile = "test".to_string();
     inst.tool = "claude".into();
-    inst.view = crate::session::View::Structured;
+    inst.view = aoe_core::session::View::Structured;
     inst.status = Status::Idle;
     env.view.add_instance(inst.clone());
     inst
@@ -92,12 +92,12 @@ pub(super) fn archived_daemon_snapshot(view: &HomeView, id: &str) -> SessionFeed
         unreachable!()
     };
     Arc::make_mut(&mut snapshot).contents.sessions[0].archived_at =
-        Some(crate::time::Timestamp::now().to_rfc3339());
+        Some(aoe_core::time::Timestamp::now().to_rfc3339());
     SessionFeedResult::Snapshot(snapshot)
 }
 
 /// Explicit membership snapshots, including peer-created and removed rows.
-fn snapshot_of(sessions: Vec<crate::daemon::SessionResponse>) -> SessionFeedResult {
+fn snapshot_of(sessions: Vec<aoe_core::daemon::SessionResponse>) -> SessionFeedResult {
     SessionFeedResult::Snapshot(Arc::new(fixture_snapshot(sessions, "test", "test", 1)))
 }
 
@@ -115,13 +115,13 @@ fn session_dialogs_follow_their_original_identity_across_snapshots() {
             let mut env = create_test_env_with_sessions(2);
             for instance in env.view.cloned_instances() {
                 env.view.mutate_instance(&instance.id, |row| {
-                    row.view = crate::session::View::Terminal;
+                    row.view = aoe_core::session::View::Terminal;
                     row.tool = "claude".into();
-                    row.worktree_info = Some(crate::session::WorktreeInfo {
+                    row.worktree_info = Some(aoe_core::session::WorktreeInfo {
                         branch: "fixture".into(),
                         main_repo_path: "/tmp".into(),
                         managed_by_aoe: true,
-                        created_at: crate::time::Timestamp::now(),
+                        created_at: aoe_core::time::Timestamp::now(),
                         base_branch: None,
                     });
                 });
@@ -149,7 +149,7 @@ fn session_dialogs_follow_their_original_identity_across_snapshots() {
             match change {
                 "trash" => {
                     next.contents.sessions[0].trashed_at =
-                        Some(crate::time::Timestamp::now().to_rfc3339());
+                        Some(aoe_core::time::Timestamp::now().to_rfc3339());
                     next.contents.sessions[0].lifecycle_generation += 1;
                 }
                 "purge" => next.contents.sessions.retain(|row| row.id != id),
@@ -189,8 +189,8 @@ fn session_dialogs_follow_their_original_identity_across_snapshots() {
 #[test]
 #[serial]
 fn native_attachment_never_survives_a_cancelled_context() {
-    use crate::daemon::{MutationReceipt, RuntimeCursor, TerminalTarget, TerminalTargetStatus};
-    use crate::session::{AuxiliaryObservation, AuxiliaryTarget, PanePresence};
+    use aoe_core::daemon::{MutationReceipt, RuntimeCursor, TerminalTarget, TerminalTargetStatus};
+    use aoe_core::session::{AuxiliaryObservation, AuxiliaryTarget, PanePresence};
     #[derive(Debug, Clone, Copy)]
     enum Change {
         None,
@@ -226,7 +226,7 @@ fn native_attachment_never_survives_a_cancelled_context() {
             .auxiliary
             .push(AuxiliaryObservation {
                 target: target.clone(),
-                pane: crate::session::PaneObservation {
+                pane: aoe_core::session::PaneObservation {
                     state: PanePresence::Alive,
                     tmux_session: Some("daemon-owned-target".into()),
                     legacy_tool: None,
@@ -327,11 +327,11 @@ fn native_attachment_never_survives_a_cancelled_context() {
 #[test]
 #[serial]
 fn deferred_tool_preview_keeps_its_live_upgrade_and_cancellation_context() {
-    use crate::daemon::{RuntimeCursor, SessionMutation, TerminalTarget, TerminalTargetStatus};
-    use crate::session::{AuxiliaryObservation, AuxiliaryTarget, PaneObservation, PanePresence};
     use crate::tui::home::live_send::LiveSendTarget;
     use crate::tui::home::panes::{NativePane, PaneIntent};
     use crate::tui::session_feed::SessionRequest;
+    use aoe_core::daemon::{RuntimeCursor, SessionMutation, TerminalTarget, TerminalTargetStatus};
+    use aoe_core::session::{AuxiliaryObservation, AuxiliaryTarget, PaneObservation, PanePresence};
     for change in ["none", "selection", "overlay"] {
         let mut env = create_test_env_with_sessions(2);
         let id = env.view.instance_at(0).id.clone();
@@ -462,8 +462,8 @@ fn deferred_tool_preview_keeps_its_live_upgrade_and_cancellation_context() {
 #[test]
 #[serial]
 fn auxiliary_receipt_never_outlives_its_row_generation_or_profile() {
-    use crate::daemon::{MutationReceipt, RuntimeCursor, TerminalTarget, TerminalTargetStatus};
-    use crate::session::{AuxiliaryObservation, AuxiliaryTarget, PaneObservation, PanePresence};
+    use aoe_core::daemon::{MutationReceipt, RuntimeCursor, TerminalTarget, TerminalTargetStatus};
+    use aoe_core::session::{AuxiliaryObservation, AuxiliaryTarget, PaneObservation, PanePresence};
     for (receipt_profile, snapshot_generation) in [("test", 1), ("other", 0)] {
         let mut env = create_test_env_with_sessions(1);
         let id = env.view.instance_at(0).id.clone();
@@ -551,7 +551,7 @@ fn a_snapshot_row_outside_the_local_view_is_not_adopted() {
     assert!(env
         .view
         .session_feed
-        .receipt_applied(&crate::daemon::RuntimeCursor {
+        .receipt_applied(&aoe_core::daemon::RuntimeCursor {
             epoch: "test".into(),
             revision: 1
         }));
@@ -626,7 +626,7 @@ fn active_profile_disappearance_requires_reselection() {
         let (_temp, _guard) = test_home();
         seed_profile("keep", &[]);
         seed_profile("work", &[]);
-        crate::session::set_default_profile("keep").unwrap();
+        aoe_core::session::set_default_profile("keep").unwrap();
         let mut view = test_view(Some("work"));
         let new_session = key(KeyCode::Char('n'));
         view.handle_key(new_session, None);
@@ -636,11 +636,11 @@ fn active_profile_disappearance_requires_reselection() {
             None,
         );
 
-        let path = crate::session::get_profile_dir_path("work").unwrap();
+        let path = aoe_core::session::get_profile_dir_path("work").unwrap();
         if rename {
             std::fs::rename(
                 path,
-                crate::session::get_profile_dir_path("renamed").unwrap(),
+                aoe_core::session::get_profile_dir_path("renamed").unwrap(),
             )
             .unwrap();
         } else {
@@ -704,7 +704,7 @@ fn active_profile_disappearance_requires_reselection() {
 #[serial]
 fn canonical_pin_reorder_keeps_cursor_on_selected_session() {
     let mut env = create_test_env_with_sessions(2);
-    env.view.sort_order = crate::session::config::SortOrder::Name;
+    env.view.sort_order = aoe_core::session::config::SortOrder::Name;
     for instance in env.view.instances.values_mut() {
         instance.status = Status::Stopped;
     }
@@ -730,7 +730,7 @@ fn canonical_pin_reorder_keeps_cursor_on_selected_session() {
         .iter()
         .map(|id| {
             let mut row = daemon_row(env.view.get_instance(id).unwrap(), "Stopped");
-            row.view = crate::session::View::Terminal;
+            row.view = aoe_core::session::View::Terminal;
             if id == &selected {
                 row.pinned_at = Some("2026-09-13T00:00:00Z".into());
             }
@@ -764,8 +764,8 @@ fn canonical_pin_reorder_keeps_cursor_on_selected_session() {
 #[serial]
 fn canonical_status_changes_never_persist_from_the_tui() {
     for view in [
-        crate::session::View::Terminal,
-        crate::session::View::Structured,
+        aoe_core::session::View::Terminal,
+        aoe_core::session::View::Structured,
     ] {
         let mut env = create_test_env_empty();
         let id = structured_row(&mut env, Status::Idle);
@@ -801,7 +801,7 @@ fn daemon_update_clears_cached_approvals_when_a_row_is_sunk() {
         env.view
             .structured_pending_approvals
             .insert(id.clone(), pending_daemon_approvals());
-        let now = crate::time::Timestamp::now();
+        let now = aoe_core::time::Timestamp::now();
         env.view.mutate_instance(&id, |inst| {
             if label == "archived" {
                 inst.archived_at = Some(now);
@@ -828,18 +828,18 @@ fn daemon_update_clears_cached_approvals_when_a_row_is_sunk() {
 #[test]
 #[serial]
 fn terminal_status_converges_in_one_feed_apply_without_a_local_probe() {
-    use crate::session::{AuxiliaryObservation, AuxiliaryTarget, PaneObservation, PanePresence};
+    use aoe_core::session::{AuxiliaryObservation, AuxiliaryTarget, PaneObservation, PanePresence};
     let mut env = create_test_env_with_sessions(1);
     let id = env.view.instance_at(0).id.clone();
-    let mut evidence = crate::session::OperationErrorEvidence::new(
-        crate::session::ErrorEvidenceSource::TmuxObservation,
-        crate::session::ErrorOperation::TerminalObservation,
+    let mut evidence = aoe_core::session::OperationErrorEvidence::new(
+        aoe_core::session::ErrorEvidenceSource::TmuxObservation,
+        aoe_core::session::ErrorOperation::TerminalObservation,
     );
-    evidence.runtime = crate::session::RuntimeEvidence::PaneExited { exit_code: None };
+    evidence.runtime = aoe_core::session::RuntimeEvidence::PaneExited { exit_code: None };
     // Seed the row stale the way a live Running terminal looks before the
     // daemon reports the stop.
     env.view.mutate_instance(&id, |instance| {
-        instance.view = crate::session::View::Terminal;
+        instance.view = aoe_core::session::View::Terminal;
         instance.status = Status::Running;
         instance.last_error.set("stale local probe error");
         instance.pane_dead_observed = false;
@@ -864,7 +864,7 @@ fn terminal_status_converges_in_one_feed_apply_without_a_local_probe() {
         let mut snapshot =
             std::sync::Arc::try_unwrap(snapshot).unwrap_or_else(|snapshot| (*snapshot).clone());
         let row = &mut snapshot.contents.sessions[0];
-        row.view = crate::session::View::Terminal;
+        row.view = aoe_core::session::View::Terminal;
         row.pane_dead_observed = true;
         row.last_error = Some("agent process exited".into());
         row.last_error_evidence = Some(evidence);
@@ -938,13 +938,13 @@ fn daemon_stop_result_lands_stopped_without_a_local_write() {
             .and_then(|inst| inst.last_error.as_deref().map(str::to_owned)),
         Some("stale local probe error".to_string())
     );
-    let submitted = respond(Ok(crate::daemon::RuntimeCursor {
+    let submitted = respond(Ok(aoe_core::daemon::RuntimeCursor {
         epoch: "test".into(),
         revision: 2,
     }));
     assert!(
         submitted.is_some_and(|(target, mutation)| target == id
-            && matches!(mutation, crate::daemon::SessionMutation::Stop)),
+            && matches!(mutation, aoe_core::daemon::SessionMutation::Stop)),
         "stop must submit SessionMutation::Stop for the row"
     );
     assert!(
@@ -1002,10 +1002,10 @@ fn daemon_unreachable_stop_fails_without_a_local_write() {
 #[test]
 #[serial]
 fn restart_attachment_waits_for_its_receipt_and_lifecycle_generation() {
-    use crate::daemon::{
+    use aoe_core::daemon::{
         MutationReceipt, RestartOutcome, RuntimeCursor, TerminalTarget, TerminalTargetStatus,
     };
-    use crate::session::{PaneObservation, PanePresence};
+    use aoe_core::session::{PaneObservation, PanePresence};
 
     for (reflected_status, presence, reflected_generation, target_name, receipt_profile, attach) in [
         (
@@ -1102,7 +1102,7 @@ fn restart_attachment_waits_for_its_receipt_and_lifecycle_generation() {
         let id = env.view.instance_at(0).id.clone();
         env.view.select_session_by_id(&id);
         let mut row = daemon_row(env.view.get_instance(&id).unwrap(), "Running");
-        row.view = crate::session::View::Terminal;
+        row.view = aoe_core::session::View::Terminal;
         row.lifecycle_generation = 4;
         row.agent_pane = PaneObservation {
             state: PanePresence::Alive,
@@ -1195,13 +1195,13 @@ fn live_send_recovery_refuses_a_new_generation_after_settlement() {
 }
 
 fn check_recovery_handoff(replacement: Option<&str>) {
-    use crate::daemon::{RuntimeCursor, TerminalTarget, TerminalTargetStatus};
-    use crate::session::{PaneObservation, PanePresence};
-    use crate::tmux::test_helpers::{
+    use crate::tui::home::live_send::LiveSendTarget;
+    use aoe_core::daemon::{RuntimeCursor, TerminalTarget, TerminalTargetStatus};
+    use aoe_core::session::{PaneObservation, PanePresence};
+    use aoe_core::tmux::test_helpers::{
         only_pane_id, require_tmux, settle_server, wait_for_pane_command, wait_for_pane_shell,
         TmuxTestSession,
     };
-    use crate::tui::home::live_send::LiveSendTarget;
 
     let replace_generation = replacement.is_none();
     require_tmux!();
@@ -1213,19 +1213,19 @@ fn check_recovery_handoff(replacement: Option<&str>) {
     let mut launch = ["new-session", "-d", "-s", name, "cat"]
         .map(String::from)
         .to_vec();
-    crate::tmux::utils::append_pane_base_index_args(&mut launch, name);
+    aoe_core::tmux::utils::append_pane_base_index_args(&mut launch, name);
     settle_server();
-    assert!(crate::tmux::tmux_command()
+    assert!(aoe_core::tmux::tmux_command()
         .args(launch)
         .status()
         .unwrap()
         .success());
     let pane = only_pane_id(name);
     wait_for_pane_command(&pane, "cat");
-    let identity = crate::tmux::test_helpers::observe_test_agent(name, &pane);
+    let identity = aoe_core::tmux::test_helpers::observe_test_agent(name, &pane);
 
     let mut row = daemon_row(env.view.get_instance(&id).unwrap(), "Error");
-    row.view = crate::session::View::Terminal;
+    row.view = aoe_core::session::View::Terminal;
     row.lifecycle_generation = 4;
     row.agent_pane = PaneObservation {
         state: PanePresence::Alive,
@@ -1264,7 +1264,7 @@ fn check_recovery_handoff(replacement: Option<&str>) {
     ));
 
     if let Some(replacement) = replacement {
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["respawn-pane", "-k", "-t", &pane, replacement])
             .status()
             .unwrap()
@@ -1324,7 +1324,7 @@ fn check_recovery_handoff(replacement: Option<&str>) {
 fn canonical_row(
     instance: &Instance,
     overrides: serde_json::Value,
-) -> crate::daemon::SessionResponse {
+) -> aoe_core::daemon::SessionResponse {
     let mut value = serde_json::to_value(
         crate::server::api::sessions::session_response_from_instance(instance),
     )
@@ -1338,7 +1338,7 @@ fn canonical_row(
 
 fn publish_canonical_snapshot(
     env: &mut TestEnv,
-    rows: Vec<crate::daemon::SessionResponse>,
+    rows: Vec<aoe_core::daemon::SessionResponse>,
     ordering: Vec<String>,
     revision: u64,
 ) {
@@ -1367,7 +1367,7 @@ fn canonical_trash_disarms_live_input_without_revoking_peer_authority() {
         );
         let native_lease = env.view.session_feed.native_lease_for_test();
         env.view.select_session_by_id(&id);
-        let tmux_name = crate::tmux::Session::resolve_name(&id, "live");
+        let tmux_name = aoe_core::tmux::Session::resolve_name(&id, "live");
         env.view.live_send = Some(live_send_state(&id, "live", &tmux_name));
         env.view.pending_paste = Some("queued paste".into());
         env.view.preview_capture_target = Some(tmux_name);
@@ -1415,7 +1415,7 @@ fn canonical_revision_reloads_renames_moves_and_view_changes() {
         1,
     );
     env.view.select_session_by_id(&id);
-    let tmux_name = crate::tmux::Session::resolve_name(&id, &instance.title);
+    let tmux_name = aoe_core::tmux::Session::resolve_name(&id, &instance.title);
     env.view.live_send = Some(live_send_state(&id, &instance.title, &tmux_name));
     env.view.pending_paste = Some("rename draft".into());
 
@@ -1423,13 +1423,13 @@ fn canonical_revision_reloads_renames_moves_and_view_changes() {
     renamed.title = "renamed".into();
     renamed.group_path = "moved/group".into();
     renamed.tool = "codex".into();
-    renamed.view = crate::session::View::Terminal;
+    renamed.view = aoe_core::session::View::Terminal;
     renamed.base_branch_override = Some("upstream/main".into());
-    renamed.worktree_info = Some(crate::session::WorktreeInfo {
+    renamed.worktree_info = Some(aoe_core::session::WorktreeInfo {
         branch: "feature".into(),
         main_repo_path: "/tmp/repo".into(),
         managed_by_aoe: true,
-        created_at: crate::time::Timestamp::now(),
+        created_at: aoe_core::time::Timestamp::now(),
         base_branch: Some("main".into()),
     });
     Storage::new_unwatched("test")
@@ -1473,7 +1473,7 @@ fn canonical_revision_reloads_renames_moves_and_view_changes() {
 #[test]
 #[serial]
 fn failed_snapshot_reload_retries_without_publication_and_acknowledges_order_only_on_success() {
-    use crate::daemon::{RuntimeCursor, SessionMutation};
+    use aoe_core::daemon::{RuntimeCursor, SessionMutation};
     for change in ["rename", "add", "remove", "ordering"] {
         let mut env = create_test_env_empty();
         let instance = local_row(&mut env, "alpha", "/tmp/repo");
@@ -1503,7 +1503,7 @@ fn failed_snapshot_reload_retries_without_publication_and_acknowledges_order_onl
         if change == "add" {
             let mut peer = Instance::new("peer", "/tmp/peer");
             peer.source_profile = "test".into();
-            peer.view = crate::session::View::Structured;
+            peer.view = aoe_core::session::View::Structured;
             durable_rows.push(peer);
         }
         if change == "remove" {
@@ -1517,7 +1517,7 @@ fn failed_snapshot_reload_retries_without_publication_and_acknowledges_order_onl
             })
             .unwrap();
         let order = vec![format!("/tmp/repo::retry-{change}")];
-        crate::session::update_workspace_ordering(|ordering| {
+        aoe_core::session::update_workspace_ordering(|ordering| {
             ordering.order = order.clone();
             Ok(())
         })
@@ -1580,13 +1580,13 @@ fn failed_snapshot_reload_retries_without_publication_and_acknowledges_order_onl
 #[test]
 #[serial]
 fn legacy_stop_confirmation_retains_the_original_exact_row_and_pane() {
-    use crate::session::{
+    use aoe_core::session::{
         AuxiliaryObservation, AuxiliaryTarget, LegacyToolIdentity, PaneObservation, PanePresence,
     };
     let mut env = create_test_env_empty();
     env.view.tool_configs.insert(
         "probe".into(),
-        crate::session::config::ToolSessionConfig {
+        aoe_core::session::config::ToolSessionConfig {
             command: "sleep 600".into(),
             ..Default::default()
         },
@@ -1643,7 +1643,7 @@ fn legacy_stop_confirmation_retains_the_original_exact_row_and_pane() {
     env.view.dispatch_confirm_submit("stop_auxiliary");
     let (sent_id, mutation) = respond(Err("captured identity changed".into())).unwrap();
     assert_eq!(sent_id, id);
-    let crate::daemon::SessionMutation::StopAuxiliary(sent) = mutation else {
+    let aoe_core::daemon::SessionMutation::StopAuxiliary(sent) = mutation else {
         panic!("wrong mutation")
     };
     assert_eq!(sent.adoption, captured.adoption);
@@ -1652,11 +1652,11 @@ fn legacy_stop_confirmation_retains_the_original_exact_row_and_pane() {
 #[test]
 #[serial]
 fn legacy_attach_live_send_and_send_require_confirmation_and_keep_its_capture() {
-    use crate::session::{
-        AuxiliaryObservation, AuxiliaryTarget, LegacyToolIdentity, PaneObservation, PanePresence,
-    };
     use crate::tui::home::live_send::LiveSendTarget;
     use crate::tui::home::panes::{NativePane, PaneIntent};
+    use aoe_core::session::{
+        AuxiliaryObservation, AuxiliaryTarget, LegacyToolIdentity, PaneObservation, PanePresence,
+    };
     for intent in 0..3 {
         for cancel in [false, true] {
             let mut env = create_test_env_empty();
@@ -1675,7 +1675,7 @@ fn legacy_attach_live_send_and_send_require_confirmation_and_keep_its_capture() 
                     pane_pid: Some(4242),
                 })),
             };
-            let expected = crate::session::LegacyToolAdoption {
+            let expected = aoe_core::session::LegacyToolAdoption {
                 tmux_session: "captured-tool".into(),
                 identity: pane.legacy_tool.as_ref().unwrap().identity.clone(),
                 server: pane.legacy_tool.as_ref().unwrap().server.clone(),
@@ -1748,10 +1748,10 @@ fn legacy_attach_live_send_and_send_require_confirmation_and_keep_its_capture() 
 #[test]
 #[serial]
 fn cancelled_attach_live_send_and_send_settle_without_a_continuation_in_either_receipt_order() {
-    use crate::daemon::{MutationReceipt, RuntimeCursor, TerminalTarget, TerminalTargetStatus};
-    use crate::session::{AuxiliaryObservation, AuxiliaryTarget, PaneObservation, PanePresence};
     use crate::tui::home::live_send::LiveSendTarget;
     use crate::tui::home::panes::{NativePane, PaneIntent};
+    use aoe_core::daemon::{MutationReceipt, RuntimeCursor, TerminalTarget, TerminalTargetStatus};
+    use aoe_core::session::{AuxiliaryObservation, AuxiliaryTarget, PaneObservation, PanePresence};
     for intent in 0..3 {
         for receipt_first in [false, true] {
             let mut env = create_test_env_with_sessions(1);
@@ -1838,7 +1838,7 @@ fn cancelled_attach_live_send_and_send_settle_without_a_continuation_in_either_r
 #[test]
 #[serial]
 fn recovery_only_stop_never_adopts_current_legacy_replacement() {
-    use crate::session::{
+    use aoe_core::session::{
         AuxiliaryObservation, AuxiliaryTarget, LegacyToolIdentity, PaneObservation, PanePresence,
     };
     for configuration in ["missing", "background", "blank"] {
@@ -1850,7 +1850,7 @@ fn recovery_only_stop_never_adopts_current_legacy_replacement() {
         if configuration != "missing" {
             env.view.tool_configs.insert(
                 "probe".into(),
-                crate::session::config::ToolSessionConfig {
+                aoe_core::session::config::ToolSessionConfig {
                     command: if configuration == "blank" {
                         " \t".into()
                     } else {
@@ -1909,7 +1909,7 @@ fn recovery_only_stop_never_adopts_current_legacy_replacement() {
         );
         env.view.dispatch_confirm_submit("stop_auxiliary");
         let (_, mutation) = respond(Err("original debt retained".into())).unwrap();
-        let crate::daemon::SessionMutation::StopAuxiliary(sent) = mutation else {
+        let aoe_core::daemon::SessionMutation::StopAuxiliary(sent) = mutation else {
             panic!("wrong mutation")
         };
         assert_eq!(sent.target, target);
@@ -2054,7 +2054,7 @@ async fn snooze_shows_only_after_the_canonical_snapshot_follows_the_receipt() {
     let (submitted, mutation) = respond(Ok(cursor.clone())).unwrap();
     assert_eq!(submitted, id);
     assert!(
-        matches!(mutation, crate::daemon::SessionMutation::Snooze(body) if body.minutes == Some(30))
+        matches!(mutation, aoe_core::daemon::SessionMutation::Snooze(body) if body.minutes == Some(30))
     );
 
     env.view.apply_session_feed();
@@ -2145,7 +2145,7 @@ fn trash_transition_discards_diff_and_delayed_base_save() {
         .unwrap()
         .select_branch("review".into());
     env.view.mutate_instance(&id, |inst| {
-        inst.trashed_at = Some(crate::time::Timestamp::now())
+        inst.trashed_at = Some(aoe_core::time::Timestamp::now())
     });
     env.view.drain_pending_diff_override();
     assert!(commands(Err("unexpected diff save".into())).is_none());
@@ -2167,8 +2167,8 @@ fn trash_transition_cancels_auxiliary_stop_confirmation_and_late_submit() {
         assert!(env.view.session_feed.can_submit(&id));
         env.view.pending_stop_auxiliary = Some((
             id.clone(),
-            crate::daemon::StopAuxiliaryBody {
-                target: crate::session::AuxiliaryTarget::Host { index: 0 },
+            aoe_core::daemon::StopAuxiliaryBody {
+                target: aoe_core::session::AuxiliaryTarget::Host { index: 0 },
                 adoption: None,
             },
         ));
@@ -2178,7 +2178,7 @@ fn trash_transition_cancels_auxiliary_stop_confirmation_and_late_submit() {
             "stop_auxiliary",
         ));
         env.view.mutate_instance(&id, |inst| {
-            inst.trashed_at = Some(crate::time::Timestamp::now())
+            inst.trashed_at = Some(aoe_core::time::Timestamp::now())
         });
         if late_submit {
             env.view.dispatch_confirm_submit("stop_auxiliary");
@@ -2215,7 +2215,7 @@ fn trash_confirmation_rejects_a_changed_original_target() {
             match change {
                 "trash" => {
                     next.contents.sessions[0].trashed_at =
-                        Some(crate::time::Timestamp::now().to_rfc3339());
+                        Some(aoe_core::time::Timestamp::now().to_rfc3339());
                     next.contents.sessions[0].lifecycle_generation += 1;
                 }
                 "generation" => next.contents.sessions[0].lifecycle_generation += 1,
@@ -2285,11 +2285,11 @@ fn diff_save_uses_its_own_receipt_and_surfaces_rejection_or_unknown_in_takeover(
             let (_, mutation) = respond(Err("policy changed".into())).unwrap();
             assert!(matches!(
                 mutation,
-                crate::daemon::SessionMutation::DiffBase(_)
+                aoe_core::daemon::SessionMutation::DiffBase(_)
             ));
             env.view.apply_session_feed();
         } else {
-            respond(Ok(crate::daemon::RuntimeCursor {
+            respond(Ok(aoe_core::daemon::RuntimeCursor {
                 epoch: "test".into(),
                 revision: 2,
             }))
@@ -2360,22 +2360,22 @@ async fn degraded_stream_revokes_grants_and_project_writes_while_owner_http_is_h
     use crate::tui::dialogs::ProjectsDialog;
     use axum::{extract::Extension, routing::get, Router};
     let mut env = create_test_env_with_sessions(1);
-    let tmux_socket = tokio::task::spawn_blocking(crate::tmux::native_socket_locator)
+    let tmux_socket = tokio::task::spawn_blocking(aoe_core::tmux::native_socket_locator)
         .await
         .unwrap();
-    let app = crate::session::get_app_dir()
+    let app = aoe_core::session::get_app_dir()
         .unwrap()
         .canonicalize()
         .unwrap();
     let repo = app.join("admission-project");
     git2::Repository::init(&repo).unwrap();
-    crate::session::projects::add(
+    aoe_core::session::projects::add(
         "test",
-        crate::session::ProjectScope::Global,
-        crate::session::Project::new(
+        aoe_core::session::ProjectScope::Global,
+        aoe_core::session::Project::new(
             "seed",
             repo.to_string_lossy(),
-            crate::session::ProjectScope::Global,
+            aoe_core::session::ProjectScope::Global,
         ),
         false,
     )
@@ -2424,11 +2424,11 @@ async fn degraded_stream_revokes_grants_and_project_writes_while_owner_http_is_h
         .with_state(state.clone());
     let socket = app.join("daemon/api.sock");
     let server = crate::server::test_support::serve_owner_router_for_test(&socket, router).await;
-    let endpoint = crate::daemon::local_unix_endpoint(socket.clone(), None);
-    let connection = crate::daemon::RuntimeConnection::connect(&endpoint, Some("test"))
+    let endpoint = aoe_core::daemon::local_unix_endpoint(socket.clone(), None);
+    let connection = aoe_core::daemon::RuntimeConnection::connect(&endpoint, Some("test"))
         .await
         .unwrap();
-    let client = crate::daemon::local_unix_client(socket).unwrap();
+    let client = aoe_core::daemon::local_unix_client(socket).unwrap();
     env.view
         .session_feed
         .connect_prepared("test".into(), Some((connection, client.clone())));
@@ -2453,8 +2453,8 @@ async fn degraded_stream_revokes_grants_and_project_writes_while_owner_http_is_h
     tokio::time::timeout(std::time::Duration::from_secs(2), entered.notified())
         .await
         .expect("control owner HTTP request reaches the held endpoint");
-    *state.canonical_health.write().await = crate::daemon::RuntimeHealth::Degraded {
-        code: crate::daemon::ReloadFailureCode::ProfileData,
+    *state.canonical_health.write().await = aoe_core::daemon::RuntimeHealth::Degraded {
+        code: aoe_core::daemon::ReloadFailureCode::ProfileData,
         profiles: vec!["test".into()],
     };
     let degraded = state
@@ -2484,7 +2484,7 @@ async fn degraded_stream_revokes_grants_and_project_writes_while_owner_http_is_h
         !native_lease.is_valid(),
         "queued native dispatch observes the exact revoked grant"
     );
-    let profile = crate::session::get_profile_dir("test").unwrap();
+    let profile = aoe_core::session::get_profile_dir("test").unwrap();
     let groups = profile.join("groups.json");
     let profile_projects = profile.join("projects.json");
     std::fs::write(&groups, "[]").unwrap();
@@ -2586,18 +2586,18 @@ fn projects_home_dispatch_reads_current_policy_for_keyboard_mouse_and_auto_add()
                     }
                     let mut env = create_test_env_empty();
                     env.view.strict_hotkeys = false;
-                    let repo = crate::session::get_app_dir()
+                    let repo = aoe_core::session::get_app_dir()
                         .unwrap()
                         .join("home-policy-project");
                     git2::Repository::init(&repo).unwrap();
                     if remove {
-                        crate::session::projects::add(
+                        aoe_core::session::projects::add(
                             "test",
-                            crate::session::ProjectScope::Global,
-                            crate::session::Project::new(
+                            aoe_core::session::ProjectScope::Global,
+                            aoe_core::session::Project::new(
                                 "seed",
                                 repo.to_string_lossy(),
-                                crate::session::ProjectScope::Global,
+                                aoe_core::session::ProjectScope::Global,
                             ),
                             false,
                         )
@@ -2636,7 +2636,9 @@ fn projects_home_dispatch_reads_current_policy_for_keyboard_mouse_and_auto_add()
                         env.view.render(frame, frame.area(), theme, None)
                     });
                     let gesture = find(&before, if remove { "d remove" } else { "Enter save" });
-                    let registry = crate::session::get_app_dir().unwrap().join("projects.json");
+                    let registry = aoe_core::session::get_app_dir()
+                        .unwrap()
+                        .join("projects.json");
                     let bytes = std::fs::read(&registry).ok();
                     match policy {
                         "cityhall" => env.view.session_feed.set_cityhall_for_test(true),
@@ -2757,14 +2759,14 @@ fn retained_serve_takeover_owns_keyboard_and_mouse_without_consuming_other_draft
 }
 
 fn observed_legacy_tool(
-    identity: crate::session::LegacyToolIdentity,
-) -> crate::session::LegacyToolObservation {
-    crate::session::LegacyToolObservation {
+    identity: aoe_core::session::LegacyToolIdentity,
+) -> aoe_core::session::LegacyToolObservation {
+    aoe_core::session::LegacyToolObservation {
         identity,
-        server: std::sync::Arc::new(crate::session::TmuxServerIdentity {
+        server: std::sync::Arc::new(aoe_core::session::TmuxServerIdentity {
             socket: "/fixture-tmux.sock".into(),
             pid: 4242,
-            birth: crate::process::ProcessBirthIdentity {
+            birth: aoe_core::process::ProcessBirthIdentity {
                 boot_id: "fixture-boot".into(),
                 start_id: "fixture-server".into(),
             },
@@ -2792,7 +2794,7 @@ fn purge_dialog_rejects_stale_target_on_keyboard_and_mouse() {
                 unreachable!()
             };
             let row = &mut Arc::make_mut(&mut snapshot).contents.sessions[0];
-            row.trashed_at = Some(crate::time::Timestamp::now().to_rfc3339());
+            row.trashed_at = Some(aoe_core::time::Timestamp::now().to_rfc3339());
             row.trash_lifecycle_id = Some(uuid::Uuid::new_v4().to_string());
             row.lifecycle_generation = 7;
             env.view
@@ -2860,8 +2862,9 @@ fn purge_dialog_rejects_stale_target_on_keyboard_and_mouse() {
                     "generation" => row.lifecycle_generation += 1,
                     "timestamp" => {
                         row.trashed_at = Some(
-                            (crate::time::Timestamp::now() + crate::time::Duration::seconds(1))
-                                .to_rfc3339(),
+                            (aoe_core::time::Timestamp::now()
+                                + aoe_core::time::Duration::seconds(1))
+                            .to_rfc3339(),
                         )
                     }
                     "uuid" => row.trash_lifecycle_id = Some(uuid::Uuid::new_v4().to_string()),
@@ -2897,8 +2900,8 @@ fn purge_dialog_rejects_stale_target_on_keyboard_and_mouse() {
 #[test]
 #[serial]
 fn retained_trash_context_menu_keeps_opening_epoch() {
-    use crate::session::{LifecycleOperation, LifecycleReservation};
     use crate::tui::dialogs::{ContextMenuAction, ContextMenuDialog};
+    use aoe_core::session::{LifecycleOperation, LifecycleReservation};
     for replacement in [false, true] {
         let mut env = create_test_env_with_sessions(1);
         let id = env.view.instance_at(0).id.clone();
@@ -2908,7 +2911,7 @@ fn retained_trash_context_menu_keeps_opening_epoch() {
             row.lifecycle_reservation = Some(LifecycleReservation {
                 op: LifecycleOperation::Trash,
                 generation: 4,
-                at: crate::time::Timestamp::now() - crate::time::Duration::hours(1),
+                at: aoe_core::time::Timestamp::now() - aoe_core::time::Duration::hours(1),
                 owner: None,
             });
         });
@@ -2979,9 +2982,9 @@ async fn keyboard_palette_recovery_executes_captured_commands_and_preserves_file
                     LifecycleOperation::Trash,
                     Instance::LIFECYCLE_RESERVATION_TTL,
                     if fresh {
-                        crate::time::Timestamp::now()
+                        aoe_core::time::Timestamp::now()
                     } else {
-                        crate::time::Timestamp::now() - crate::time::Duration::hours(1)
+                        aoe_core::time::Timestamp::now() - aoe_core::time::Duration::hours(1)
                     },
                 )
                 .unwrap();
@@ -2997,9 +3000,9 @@ async fn keyboard_palette_recovery_executes_captured_commands_and_preserves_file
         let epoch = env.view.session_feed.applied_epoch().unwrap().to_owned();
         let storage = Storage::open_unwatched("test").unwrap();
         let registry_before = std::fs::read(storage.sessions_path()).unwrap();
-        let journal_path = crate::session::get_app_dir()
+        let journal_path = aoe_core::session::get_app_dir()
             .unwrap()
-            .join(crate::session::purge_owners::FILE_NAME);
+            .join(aoe_core::session::purge_owners::FILE_NAME);
         let journal_before = std::fs::read(&journal_path).unwrap();
         let mut capture = env.view.session_feed.capture_request_driver_for_test();
         env.view.handle_key(
@@ -3036,8 +3039,8 @@ async fn keyboard_palette_recovery_executes_captured_commands_and_preserves_file
         if fresh {
             assert_eq!(status, axum::http::StatusCode::CONFLICT);
             assert_eq!(
-                headers[crate::daemon::ERROR_CODE_HEADER],
-                crate::daemon::ApiErrorCode::LifecycleLocked.as_str()
+                headers[aoe_core::daemon::ERROR_CODE_HEADER],
+                aoe_core::daemon::ApiErrorCode::LifecycleLocked.as_str()
             );
             captured.finish(Err(value.to_string()));
             env.view.apply_session_feed();
@@ -3057,13 +3060,13 @@ async fn keyboard_palette_recovery_executes_captured_commands_and_preserves_file
         assert!(cursor.revision > 0);
         match &captured.request {
             SessionRequest::Restore => captured.finish(Ok(SessionCommandOutcome::Restored(
-                crate::daemon::MutationReceipt {
+                aoe_core::daemon::MutationReceipt {
                     cursor,
                     outcome: serde_json::from_value(value["outcome"].clone()).unwrap(),
                 },
             ))),
             SessionRequest::Trash { .. } => captured.finish(Ok(SessionCommandOutcome::Trashed(
-                crate::daemon::MutationReceipt {
+                aoe_core::daemon::MutationReceipt {
                     cursor,
                     outcome: serde_json::from_value(value["outcome"].clone()).unwrap(),
                 },
@@ -3091,7 +3094,7 @@ fn purge_cleanup_messages_flash_instead_of_opening_a_modal() {
     let mut notes = Vec::new();
     env.view.record_purge_outcome(
         &id,
-        crate::daemon::PurgeOutcome::Deleted {
+        aoe_core::daemon::PurgeOutcome::Deleted {
             messages: vec!["Branch 'aoe/work' deleted".to_string()],
             cleanup_errors: Vec::new(),
         },
@@ -3105,7 +3108,7 @@ fn purge_cleanup_messages_flash_instead_of_opening_a_modal() {
 
     env.view.record_purge_outcome(
         &id,
-        crate::daemon::PurgeOutcome::Deleted {
+        aoe_core::daemon::PurgeOutcome::Deleted {
             messages: Vec::new(),
             cleanup_errors: vec!["Branch: not fully merged".to_string()],
         },
@@ -3128,8 +3131,8 @@ fn purge_cleanup_messages_flash_instead_of_opening_a_modal() {
 #[test]
 #[serial]
 fn a_settled_sidebar_write_converges_on_the_daemon_value() {
-    use crate::daemon::RuntimeCursor;
-    use crate::session::config::{GroupByMode, SidebarView, SortOrder};
+    use aoe_core::daemon::RuntimeCursor;
+    use aoe_core::session::config::{GroupByMode, SidebarView, SortOrder};
     for same_epoch in [true, false] {
         let mut env = create_test_env_empty();
         let id = structured_row(&mut env, Status::Idle);
@@ -3193,8 +3196,8 @@ fn a_settled_sidebar_write_converges_on_the_daemon_value() {
 #[test]
 #[serial]
 fn a_sidebar_pick_is_not_sent_once_mutations_are_revoked() {
-    use crate::daemon::RuntimeCursor;
-    use crate::session::config::{GroupByMode, SidebarView, SortOrder};
+    use aoe_core::daemon::RuntimeCursor;
+    use aoe_core::session::config::{GroupByMode, SidebarView, SortOrder};
     let mut env = create_test_env_empty();
     let mut reply = env.view.session_feed.sidebar_view_driver_for_test();
     let id = structured_row(&mut env, Status::Idle);
@@ -3234,14 +3237,15 @@ fn a_sidebar_pick_is_not_sent_once_mutations_are_revoked() {
 #[test]
 #[serial]
 fn a_refused_pick_falling_back_is_not_named_as_a_peer_change() {
-    use crate::session::config::{ClientKind, GroupByMode, SidebarView, SortOrder};
+    use aoe_core::session::config::{ClientKind, GroupByMode, SidebarView, SortOrder};
     let mut env = create_test_env_empty();
     let id = structured_row(&mut env, Status::Idle);
     let mut older = Instance::new("alpha", "/tmp/alpha");
     older.source_profile = "test".into();
-    older.created_at =
-        crate::time::Timestamp::from_millis(crate::time::Timestamp::now().as_millis() - 3_600_000)
-            .unwrap();
+    older.created_at = aoe_core::time::Timestamp::from_millis(
+        aoe_core::time::Timestamp::now().as_millis() - 3_600_000,
+    )
+    .unwrap();
     env.view.add_instance(older);
     env.view
         .mutate_instance(&id, |row| row.title = "zulu".into());

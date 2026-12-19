@@ -2,7 +2,7 @@ use super::*;
 use std::sync::mpsc;
 
 fn remove_app_file(name: &str) {
-    if let Ok(app) = crate::session::get_app_dir() {
+    if let Ok(app) = aoe_core::session::get_app_dir() {
         let _ = std::fs::remove_file(app.join(name));
     }
 }
@@ -257,7 +257,7 @@ fn shared_log_context_never_grants_funnel_reset() {
 #[test]
 #[serial_test::serial]
 fn requesting_a_new_passphrase_does_not_overwrite_saved_credentials() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     save_passphrase_to_disk("running daemon phrase");
     let mut jobs = ServeJobs::default();
     let mut view = ServeView::with_state(active_state(ServeMode::Tunnel), jobs.submitter());
@@ -270,7 +270,7 @@ fn requesting_a_new_passphrase_does_not_overwrite_saved_credentials() {
     assert_ne!(view.pending_passphrase, "running daemon phrase");
     assert_eq!(
         std::fs::read_to_string(
-            crate::session::get_app_dir()
+            aoe_core::session::get_app_dir()
                 .unwrap()
                 .join("serve.saved_passphrase")
         )
@@ -282,8 +282,10 @@ fn requesting_a_new_passphrase_does_not_overwrite_saved_credentials() {
 #[test]
 #[serial_test::serial]
 fn a_changed_recheck_shows_its_effects_and_asks_only_after_another_r() {
-    let _home = crate::session::test_support::isolate_app_dir();
-    let token = crate::session::get_app_dir().unwrap().join("serve.token");
+    let _home = aoe_core::session::test_support::isolate_app_dir();
+    let token = aoe_core::session::get_app_dir()
+        .unwrap()
+        .join("serve.token");
     let mut jobs = ServeJobs::default();
     let mut view = ServeView::with_state(active_state(ServeMode::Local), jobs.submitter());
     view.target = Some(crate::cli::serve::tui_control_target().unwrap());
@@ -328,7 +330,7 @@ fn a_changed_recheck_shows_its_effects_and_asks_only_after_another_r() {
 #[test]
 #[serial_test::serial]
 fn held_work_leaves_keys_clicks_ticks_and_render_usable() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     for (held, code) in [
         (Held::Open, None),
         (Held::Picker, None),
@@ -441,7 +443,7 @@ fn held_work_leaves_keys_clicks_ticks_and_render_usable() {
 #[test]
 #[serial_test::serial]
 fn a_key_during_second_restart_assessment_cancels_the_confirmation() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let mut jobs = ServeJobs::default();
     let (submitter, gate) = gated(&mut jobs, Held::Restart);
     let mut view = ServeView::with_state(active_state(ServeMode::Local), submitter);
@@ -463,8 +465,8 @@ fn a_key_during_second_restart_assessment_cancels_the_confirmation() {
 
 struct FunnelFixture {
     root: tempfile::TempDir,
-    _path: crate::session::test_support::EnvGuard,
-    _environment: crate::session::test_support::EnvGuard,
+    _path: aoe_core::session::test_support::EnvGuard,
+    _environment: aoe_core::session::test_support::EnvGuard,
 }
 
 impl FunnelFixture {
@@ -517,8 +519,8 @@ esac
             )
             .unwrap();
         }
-        let path = crate::session::test_support::path_prepended(root.path());
-        let environment = crate::session::test_support::EnvGuard::set(&[(
+        let path = aoe_core::session::test_support::path_prepended(root.path());
+        let environment = aoe_core::session::test_support::EnvGuard::set(&[(
             "AOE_TEST_FUNNEL_ROOT",
             root.path().as_os_str(),
         )]);
@@ -529,17 +531,17 @@ esac
         }
     }
 
-    fn entered(&self) -> crate::process::CapturedProcess {
+    fn entered(&self) -> aoe_core::process::CapturedProcess {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
             if let Some(pid) = std::fs::read_to_string(self.root.path().join("entered"))
                 .ok()
                 .and_then(|raw| raw.trim().parse::<u32>().ok())
             {
-                let birth = crate::process::process_birth_identity(pid)
+                let birth = aoe_core::process::process_birth_identity(pid)
                     .unwrap()
                     .unwrap();
-                return crate::process::CapturedProcess::capture(pid, &birth)
+                return aoe_core::process::CapturedProcess::capture(pid, &birth)
                     .unwrap()
                     .unwrap();
             }
@@ -578,7 +580,7 @@ esac
 #[test]
 #[serial_test::serial]
 fn a_superseded_queued_reset_never_executes() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let fixture = FunnelFixture::new();
     let mut jobs = ServeJobs::default();
     let (submitter, gate) = gated(&mut jobs, Held::Providers);
@@ -614,7 +616,7 @@ fn a_superseded_queued_reset_never_executes() {
 #[test]
 #[serial_test::serial]
 fn an_admitted_reset_finishes_once_after_close_and_reopen() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let fixture = FunnelFixture::new();
     std::fs::write(fixture.root.path().join("spawn-descendant"), "").unwrap();
     let mut jobs = ServeJobs::default();
@@ -628,10 +630,10 @@ fn an_admitted_reset_finishes_once_after_close_and_reopen() {
         .trim()
         .parse()
         .unwrap();
-    let birth = crate::process::process_birth_identity(descendant_pid)
+    let birth = aoe_core::process::process_birth_identity(descendant_pid)
         .unwrap()
         .unwrap();
-    let descendant = crate::process::CapturedProcess::capture(descendant_pid, &birth)
+    let descendant = aoe_core::process::CapturedProcess::capture(descendant_pid, &birth)
         .unwrap()
         .unwrap();
     assert!(!process.exited().unwrap());
@@ -676,7 +678,7 @@ fn an_admitted_reset_finishes_once_after_close_and_reopen() {
 #[test]
 #[serial_test::serial]
 fn a_reset_deadline_reaps_its_process_and_keeps_outcome_uncertain() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let fixture = FunnelFixture::new();
     let mut jobs = ServeJobs::default();
     let mut view = ServeView::with_state(error_state(), jobs.submitter());
@@ -699,7 +701,7 @@ fn a_reset_deadline_reaps_its_process_and_keeps_outcome_uncertain() {
 #[test]
 #[serial_test::serial]
 fn shutdown_cancels_and_reaps_a_retained_probe_without_detaching_its_owner() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let fixture = FunnelFixture::new();
     std::fs::write(fixture.root.path().join("hold-probe"), "").unwrap();
     let mut jobs = ServeJobs::default();
@@ -721,7 +723,7 @@ fn shutdown_cancels_and_reaps_a_retained_probe_without_detaching_its_owner() {
 #[test]
 #[serial_test::serial]
 fn provider_retry_and_refresh_use_fresh_assessments_before_launch() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let fixture = FunnelFixture::new();
     let mut jobs = ServeJobs::default();
     let mut view = ServeView::with_state(error_state(), jobs.submitter());
@@ -789,7 +791,7 @@ impl TestDaemon {
     }
 
     fn publish(&mut self) -> TuiControlTarget {
-        let app = crate::session::get_app_dir().unwrap();
+        let app = aoe_core::session::get_app_dir().unwrap();
         std::fs::write(app.join("serve.pid"), self.child.id().to_string()).unwrap();
         crate::cli::serve::wait_for_test_daemon(&mut self.child)
     }
@@ -812,8 +814,8 @@ impl Drop for TestDaemon {
 #[test]
 #[serial_test::serial]
 fn open_uses_current_credentials_without_saved_default_fallback() {
-    let _home = crate::session::test_support::isolate_app_dir();
-    let app = crate::session::get_app_dir().unwrap();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
+    let app = aoe_core::session::get_app_dir().unwrap();
     let mut daemon = TestDaemon::new();
     daemon.publish();
     std::fs::write(app.join("serve.mode"), "tunnel").unwrap();
@@ -896,8 +898,8 @@ fn open_uses_current_credentials_without_saved_default_fallback() {
 #[serial_test::serial]
 fn open_rejects_replacement_during_a_metadata_read() {
     use super::work::BEFORE_OBSERVATION_RECHECK;
-    let _home = crate::session::test_support::isolate_app_dir();
-    let app = crate::session::get_app_dir().unwrap();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
+    let app = aoe_core::session::get_app_dir().unwrap();
     let mut original = TestDaemon::new();
     original.publish();
     std::fs::write(app.join("serve.mode"), "tunnel").unwrap();
@@ -948,9 +950,9 @@ fn open_rejects_replacement_during_a_metadata_read() {
 #[test]
 #[serial_test::serial]
 fn funnel_reset_rediscovers_repaired_identity_without_replaying_the_mutation() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let fixture = FunnelFixture::new();
-    let pid = crate::session::get_app_dir().unwrap().join("serve.pid");
+    let pid = aoe_core::session::get_app_dir().unwrap().join("serve.pid");
     std::fs::create_dir(&pid).unwrap();
     let mut jobs = ServeJobs::default();
     let mut view = ServeView::with_state(error_state(), jobs.submitter());
@@ -983,7 +985,7 @@ fn funnel_reset_rediscovers_repaired_identity_without_replaying_the_mutation() {
 #[tokio::test]
 #[serial_test::serial]
 async fn stop_retains_the_original_retry_completion() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let _tools = FunnelFixture::new();
     for outcome in ["stopped", "refused", "worker-closed"] {
         let mut original = TestDaemon::new();
@@ -1049,7 +1051,7 @@ async fn stop_retains_the_original_retry_completion() {
 #[tokio::test]
 #[serial_test::serial]
 async fn restart_preserves_a_replacement_before_any_persisted_effect() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let tools = FunnelFixture::new();
     for code in ['R', 'G'] {
         for replacement in ["before-confirmation", "during-assessment", "after-handoff"] {
@@ -1083,7 +1085,7 @@ async fn restart_preserves_a_replacement_before_any_persisted_effect() {
             let request = view
                 .take_launch()
                 .expect("confirmed restart must reach its owner");
-            let transaction = crate::daemon::lifecycle::Transaction::acquire()
+            let transaction = aoe_core::daemon::lifecycle::Transaction::acquire()
                 .await
                 .unwrap();
             if replacement == "after-handoff" {
@@ -1092,7 +1094,7 @@ async fn restart_preserves_a_replacement_before_any_persisted_effect() {
             }
             remove_app_file("serve.last_port");
             save_passphrase_to_disk("fixture future default");
-            let app = crate::session::get_app_dir().unwrap();
+            let app = aoe_core::session::get_app_dir().unwrap();
             let metadata = || {
                 std::fs::read_dir(&app)
                     .unwrap()
@@ -1186,7 +1188,7 @@ async fn restart_preserves_a_replacement_before_any_persisted_effect() {
 #[test]
 #[serial_test::serial]
 fn quitting_retains_an_admitted_direct_stop_until_physical_retirement() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let _tools = FunnelFixture::new();
     let mut daemon = TestDaemon::new();
     let target = daemon.publish();
@@ -1242,7 +1244,7 @@ fn quitting_retains_an_admitted_direct_stop_until_physical_retirement() {
     });
     drop(runtime);
     assert!(daemon.child.try_wait().unwrap().is_some());
-    assert!(!crate::session::get_app_dir()
+    assert!(!aoe_core::session::get_app_dir()
         .unwrap()
         .join("serve.pid")
         .exists());
@@ -1251,9 +1253,9 @@ fn quitting_retains_an_admitted_direct_stop_until_physical_retirement() {
 #[tokio::test]
 #[serial_test::serial]
 async fn launch_control_preserves_observed_absence_after_fresh_start_refusal() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let tools = FunnelFixture::new();
-    let app = crate::session::get_app_dir().unwrap();
+    let app = aoe_core::session::get_app_dir().unwrap();
     std::fs::create_dir_all(app.join("profiles/default")).unwrap();
     for recovery in ['P', 'S', 'R'] {
         let mut jobs = ServeJobs::default();
@@ -1345,8 +1347,8 @@ async fn launch_control_preserves_observed_absence_after_fresh_start_refusal() {
 #[serial_test::serial]
 fn active_rereads_urls_and_funnel_state_and_keeps_the_selection() {
     use crate::server::tunnel::FunnelReach;
-    let _home = crate::session::test_support::isolate_app_dir();
-    let app = crate::session::get_app_dir().unwrap();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
+    let app = aoe_core::session::get_app_dir().unwrap();
     let mut daemon = TestDaemon::new();
     let target = daemon.publish();
     std::fs::write(app.join("serve.mode"), "tailscale").unwrap();
@@ -1486,8 +1488,8 @@ fn active_rereads_urls_and_funnel_state_and_keeps_the_selection() {
 #[test]
 #[serial_test::serial]
 fn funnel_reset_turns_off_only_the_configured_port() {
-    let _home = crate::session::test_support::isolate_app_dir();
-    let config = crate::session::config::config_path().unwrap();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
+    let config = aoe_core::session::config::config_path().unwrap();
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     std::fs::write(&config, "[serve]\nfunnel_port = \"8443\"\n").unwrap();
     let fixture = FunnelFixture::new();
@@ -1535,7 +1537,7 @@ fn reset_reply() -> JobResult {
 #[test]
 #[serial_test::serial]
 fn a_restart_and_a_new_passphrase_confirm_only_with_enter() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let arm = |code: char, mode: ServeMode| {
         let mut jobs = ServeJobs::default();
         let (submitter, gate) = gated(&mut jobs, Held::Restart);
@@ -1680,7 +1682,7 @@ fn a_restart_and_a_new_passphrase_confirm_only_with_enter() {
 #[test]
 #[serial_test::serial]
 fn a_funnel_reset_confirms_only_with_enter() {
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     for repeat_events in [false, true] {
         let mut jobs = ServeJobs::default();
         let (submitter, gate) = gated(&mut jobs, Held::Reset);

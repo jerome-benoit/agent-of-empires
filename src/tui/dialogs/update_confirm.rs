@@ -8,7 +8,7 @@ use super::DialogResult;
 use crate::tui::components::buttons::render_yes_no;
 use crate::tui::components::hover::HoverState;
 use crate::tui::styles::Theme;
-use crate::update::install::InstallMethod;
+use aoe_core::update::install::InstallMethod;
 
 pub struct UpdateConfirmDialog {
     prompt_block: String,
@@ -29,7 +29,7 @@ impl UpdateConfirmDialog {
         method: InstallMethod,
         needs_sudo: bool,
     ) -> Self {
-        let prompt_block = crate::update::install::format_prompt_block(
+        let prompt_block = aoe_core::update::install::format_prompt_block(
             &current_version,
             &latest_version,
             &method,

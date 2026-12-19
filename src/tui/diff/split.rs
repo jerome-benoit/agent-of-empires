@@ -1,6 +1,6 @@
 //! Pair a hunk's unified line list into side-by-side rows.
 
-use crate::git::diff::{DiffHunk, DiffLine};
+use aoe_core::git::diff::{DiffHunk, DiffLine};
 use similar::ChangeTag;
 
 /// One row of a split diff. `left` is the old side, `right` the new side;

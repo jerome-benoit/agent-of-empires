@@ -9,10 +9,10 @@ use ratatui::Frame;
 use unicode_width::UnicodeWidthStr;
 
 use super::RemoteHomeState;
-use crate::plugin::ui_state::Tone;
 use crate::tui::components::{fixed_width, truncate_to_width};
 use crate::tui::plugin_ui;
 use crate::tui::styles::{has_min_contrast, Theme};
+use aoe_core::plugin::ui_state::Tone;
 
 const SELECTED_ROW_CONTRAST_RATIO: f32 = 3.0;
 

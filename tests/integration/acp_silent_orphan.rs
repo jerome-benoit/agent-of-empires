@@ -14,8 +14,8 @@
 
 use std::time::{Duration, Instant};
 
-use agent_of_empires::acp::acp_client::AcpClient;
-use agent_of_empires::acp::state::{AcpSessionId, Event};
+use aoe_core::acp::acp_client::AcpClient;
+use aoe_core::acp::state::{AcpSessionId, Event};
 use serial_test::serial;
 
 use crate::common::{shim_ready, spawn_runner_with_shim};

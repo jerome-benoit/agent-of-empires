@@ -280,11 +280,11 @@ pub enum Commands {
     /// agent subprocess and outlives the daemon so workers survive
     /// `aoe serve --stop`. Hidden from help.
     #[command(name = "__acp-runner", hide = true)]
-    AcpRunner(Box<crate::process::runner::AcpRunnerArgs>),
+    AcpRunner(Box<aoe_core::process::runner::AcpRunnerArgs>),
 
     /// Internal: own the native Prime daemon and its frontend.
     #[command(name = "__prime-agent", hide = true)]
-    PrimeRunner(crate::process::prime::PrimeRunnerArgs),
+    PrimeRunner(aoe_core::process::prime::PrimeRunnerArgs),
 
     /// Internal: extract Claude's `session_id` from a hook stdin payload
     /// and write it to the sidecar file. Spawned by the host-side

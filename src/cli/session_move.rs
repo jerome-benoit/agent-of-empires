@@ -4,10 +4,10 @@ use anyhow::{bail, Result};
 use clap::Args;
 
 use crate::cli::daemon_start::require_daemon;
-use crate::daemon::{
+use aoe_core::daemon::{
     AcpWorkerState, RenameSessionBody, RuntimeHealth, SessionResponse, RUNTIME_PROTOCOL_VERSION,
 };
-use crate::session::{PanePresence, Status};
+use aoe_core::session::{PanePresence, Status};
 
 #[derive(Args)]
 pub struct MoveArgs {
@@ -159,7 +159,7 @@ fn refuse_if_active(row: &SessionResponse) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::PaneObservation;
+    use aoe_core::session::PaneObservation;
 
     fn row(id: &str, title: &str, profile: &str) -> SessionResponse {
         let mut row: SessionResponse = serde_json::from_value(serde_json::json!({ "id": id }))

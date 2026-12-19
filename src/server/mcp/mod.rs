@@ -30,8 +30,8 @@ use super::api::sessions::{
 };
 use super::auth::{AuthenticatedCallerSession, ScopedMcpCaller};
 use super::state::AppState;
-use crate::daemon::SessionResponse;
-use crate::session::SessionScope;
+use aoe_core::daemon::SessionResponse;
+use aoe_core::session::SessionScope;
 
 mod control;
 mod reach;

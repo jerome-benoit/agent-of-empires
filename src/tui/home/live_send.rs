@@ -191,7 +191,7 @@ pub(super) struct LiveSendChords {
 
 impl LiveSendChords {
     /// The chords plus what was dropped or replaced while parsing them, without logging.
-    pub(super) fn parse(config: &crate::session::Config) -> (Self, Vec<String>) {
+    pub(super) fn parse(config: &aoe_core::session::Config) -> (Self, Vec<String>) {
         let mut problems = Vec::new();
         let chords = Self {
             exit: exit_chords(&config.session.live_send_exit_chord, &mut problems),
@@ -201,7 +201,7 @@ impl LiveSendChords {
     }
 
     /// [`Self::parse`], logging its problems. For the paths that apply config.
-    pub(super) fn from_config(config: &crate::session::Config) -> Self {
+    pub(super) fn from_config(config: &aoe_core::session::Config) -> Self {
         let (chords, problems) = Self::parse(config);
         for problem in problems {
             tracing::warn!(target: "tui.live_send", problem = %problem, "live-send chord config");
@@ -420,9 +420,9 @@ impl TmuxAction {
 }
 
 fn warn_input_failure(action: &TmuxAction, error: &anyhow::Error, context: &'static str) {
-    let reason = if error.is::<crate::tmux::InputTargetChanged>() {
+    let reason = if error.is::<aoe_core::tmux::InputTargetChanged>() {
         "pane guard refused input"
-    } else if error.is::<crate::session::LifecycleReservationError>() {
+    } else if error.is::<aoe_core::session::LifecycleReservationError>() {
         "input authorization expired"
     } else {
         "tmux did not confirm delivery"
@@ -504,7 +504,7 @@ pub(super) enum WorkerMsg {
 }
 
 struct PinnedAgentPane {
-    identity: std::sync::Arc<crate::daemon::AgentPaneIdentity>,
+    identity: std::sync::Arc<aoe_core::daemon::AgentPaneIdentity>,
     lost: std::sync::atomic::AtomicBool,
 }
 
@@ -512,7 +512,7 @@ impl PinnedAgentPane {
     /// Retry a missed heartbeat once before notifying the UI. This does not authorize input.
     fn confirm_loss(
         &self,
-        mut probe: impl FnMut(&crate::daemon::AgentPaneIdentity) -> bool,
+        mut probe: impl FnMut(&aoe_core::daemon::AgentPaneIdentity) -> bool,
     ) -> bool {
         if probe(&self.identity) || probe(&self.identity) {
             return false;
@@ -531,10 +531,10 @@ impl ShellWatch {
     /// that was a shell all along never counts.
     fn program_replaced(
         &mut self,
-        session: &crate::tmux::Session,
-        receipt: &crate::session::LegacyToolObservation,
+        session: &aoe_core::tmux::Session,
+        receipt: &aoe_core::session::LegacyToolObservation,
     ) -> bool {
-        let deadline = crate::tmux::TmuxCommandDeadline::new();
+        let deadline = aoe_core::tmux::TmuxCommandDeadline::new();
         let pane = &receipt.identity.pane_id;
         match session.pane_process_is_shell(pane, &deadline) {
             Ok(Some(false)) => *self = Self(Some(pane.clone()), 0),
@@ -550,7 +550,7 @@ impl ShellWatch {
 pub(in crate::tui) struct LiveSendWorker {
     tx: Sender<WorkerMsg>,
     pinned_pane: Option<std::sync::Arc<PinnedAgentPane>>,
-    input_receipt: Option<std::sync::Arc<crate::session::LegacyToolObservation>>,
+    input_receipt: Option<std::sync::Arc<aoe_core::session::LegacyToolObservation>>,
     /// Set (sticky) by the worker when the size-owner lock is seen held by another
     /// surface. The UI loop polls it and exits live mode; the worker never steals back
     /// after entry, so a web "take over" wins instead of ping-ponging.
@@ -568,7 +568,7 @@ impl LiveSendWorker {
         tmux_name: String,
         capture_wake: Option<LiveCaptureWake>,
         lease: crate::tui::session_feed::NativeLease,
-        pinned_pane: Option<crate::daemon::AgentPaneIdentity>,
+        pinned_pane: Option<aoe_core::daemon::AgentPaneIdentity>,
         watch_shell: bool,
     ) -> Self {
         Self::spawn_for_pane(
@@ -585,8 +585,8 @@ impl LiveSendWorker {
         tmux_name: String,
         capture_wake: Option<LiveCaptureWake>,
         lease: crate::tui::session_feed::NativeLease,
-        pinned_pane: Option<crate::daemon::AgentPaneIdentity>,
-        input_receipt: Option<crate::session::LegacyToolObservation>,
+        pinned_pane: Option<aoe_core::daemon::AgentPaneIdentity>,
+        input_receipt: Option<aoe_core::session::LegacyToolObservation>,
         watch_shell: bool,
     ) -> Self {
         let (tx, rx) = channel::<WorkerMsg>();
@@ -631,7 +631,7 @@ impl LiveSendWorker {
             if !lease.is_valid() {
                 return;
             }
-            let session = crate::tmux::Session::from_name(&tmux_name);
+            let session = aoe_core::tmux::Session::from_name(&tmux_name);
             let observe = || {
                 match input_pane.as_ref() {
                     Some(pin) => session.observe_input_pane(&pin.identity.pane_id),
@@ -675,7 +675,7 @@ impl LiveSendWorker {
                 }
                 still_owner
             };
-            let mark_target_lost = |pane: Option<&crate::session::LegacyToolObservation>,
+            let mark_target_lost = |pane: Option<&aoe_core::session::LegacyToolObservation>,
                                     saw_program: bool| {
                 if let Some(pin) = &input_pane {
                     pin.lost.store(true, Ordering::Relaxed);
@@ -688,7 +688,7 @@ impl LiveSendWorker {
                                 && session
                                     .pane_process_is_shell(
                                         id,
-                                        &crate::tmux::TmuxCommandDeadline::new(),
+                                        &aoe_core::tmux::TmuxCommandDeadline::new(),
                                     )
                                     .is_ok_and(|shell| shell == Some(true))
                         })
@@ -699,7 +699,7 @@ impl LiveSendWorker {
                     thread_pane_lost.store(true, Ordering::Relaxed);
                 }
             };
-            let target_lost = |pane: Option<&crate::session::LegacyToolObservation>,
+            let target_lost = |pane: Option<&aoe_core::session::LegacyToolObservation>,
                                watch: Option<&ShellWatch>| {
                 if pane.is_some_and(|receipt| input_target_lost(&session, receipt)) {
                     mark_target_lost(pane, watch.is_some_and(|watch| watch.0.is_some()));
@@ -726,7 +726,7 @@ impl LiveSendWorker {
                 if !lease.is_valid() {
                     break;
                 }
-                match rx.recv_timeout(crate::tmux::SIZE_OWNER_HEARTBEAT) {
+                match rx.recv_timeout(aoe_core::tmux::SIZE_OWNER_HEARTBEAT) {
                     Ok(first) => {
                         let mut batch = vec![first];
                         while let Ok(msg) = rx.try_recv() {
@@ -752,7 +752,7 @@ impl LiveSendWorker {
                                 // fight a takeover the entry race makes indistinguishable
                                 // from a missing pane, and would never flag the loss.
                                 owned = session
-                                    .claim_size_owner(&owner_id, crate::tmux::SIZE_OWNER_TTL);
+                                    .claim_size_owner(&owner_id, aoe_core::tmux::SIZE_OWNER_TTL);
                                 if !owned {
                                     match session.has_active_size_owner() {
                                         Some(true) => {
@@ -808,7 +808,8 @@ impl LiveSendWorker {
                             }
                         }
 
-                        if last_owner_maintenance.elapsed() >= crate::tmux::SIZE_OWNER_HEARTBEAT {
+                        if last_owner_maintenance.elapsed() >= aoe_core::tmux::SIZE_OWNER_HEARTBEAT
+                        {
                             if target_lost(observed.as_ref(), shell_watch.as_ref()) {
                                 break;
                             }
@@ -831,10 +832,10 @@ impl LiveSendWorker {
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
                 // Detect a replaced foreground process even when nobody types.
-                if last_pin_check.elapsed() >= crate::tmux::SIZE_OWNER_HEARTBEAT {
+                if last_pin_check.elapsed() >= aoe_core::tmux::SIZE_OWNER_HEARTBEAT {
                     if let Some(pane) = &input_pane {
                         if pane.confirm_loss(|identity| {
-                            let deadline = crate::tmux::TmuxCommandDeadline::new();
+                            let deadline = aoe_core::tmux::TmuxCommandDeadline::new();
                             session
                                 .matches_agent_pane(identity, &deadline)
                                 .unwrap_or(true)
@@ -877,7 +878,7 @@ impl LiveSendWorker {
 
     pub(super) fn input_receipt(
         &self,
-    ) -> Option<&std::sync::Arc<crate::session::LegacyToolObservation>> {
+    ) -> Option<&std::sync::Arc<aoe_core::session::LegacyToolObservation>> {
         self.input_receipt.as_ref()
     }
 
@@ -887,7 +888,7 @@ impl LiveSendWorker {
 
     pub(super) fn pinned_identity(
         &self,
-    ) -> Option<&std::sync::Arc<crate::daemon::AgentPaneIdentity>> {
+    ) -> Option<&std::sync::Arc<aoe_core::daemon::AgentPaneIdentity>> {
         self.pinned_pane.as_ref().map(|pane| &pane.identity)
     }
 
@@ -1016,7 +1017,7 @@ enum AuthoritativeRefreshAction {
 
 fn authoritative_refresh_action(
     due: bool,
-    result: Option<crate::tmux::vt::VtRefreshResult>,
+    result: Option<aoe_core::tmux::vt::VtRefreshResult>,
 ) -> AuthoritativeRefreshAction {
     match (due, result) {
         (false, _) => AuthoritativeRefreshAction::None,
@@ -1025,13 +1026,13 @@ fn authoritative_refresh_action(
         (
             true,
             Some(
-                crate::tmux::vt::VtRefreshResult::Busy
-                | crate::tmux::vt::VtRefreshResult::Refreshed,
+                aoe_core::tmux::vt::VtRefreshResult::Busy
+                | aoe_core::tmux::vt::VtRefreshResult::Refreshed,
             ),
         ) => AuthoritativeRefreshAction::Schedule(AUTHORITATIVE_CAPTURE_INTERVAL),
         // A failed snapshot does not prove the pipe channel died. Keep sampling
         // its live grid and retry self-heal at the shorter re-arm cadence.
-        (true, Some(crate::tmux::vt::VtRefreshResult::Failed) | None) => {
+        (true, Some(aoe_core::tmux::vt::VtRefreshResult::Failed) | None) => {
             AuthoritativeRefreshAction::Schedule(VT_REARM_INTERVAL)
         }
     }
@@ -1193,8 +1194,9 @@ pub(in crate::tui) struct CaptureFrame {
     /// The capture_lines budget this capture was produced under.
     pub(in crate::tui) budget: usize,
     pub(in crate::tui) content: String,
-    pub(in crate::tui) cursor: Option<crate::tmux::PaneCursor>,
-    pub(in crate::tui) input_receipt: Option<std::sync::Arc<crate::session::LegacyToolObservation>>,
+    pub(in crate::tui) cursor: Option<aoe_core::tmux::PaneCursor>,
+    pub(in crate::tui) input_receipt:
+        Option<std::sync::Arc<aoe_core::session::LegacyToolObservation>>,
 }
 
 #[derive(Debug)]
@@ -1209,8 +1211,8 @@ struct ClipboardFrame {
 #[derive(Default)]
 struct CaptureTarget {
     session: String,
-    pane: Option<std::sync::Arc<crate::daemon::AgentPaneIdentity>>,
-    receipt: Option<std::sync::Arc<crate::session::LegacyToolObservation>>,
+    pane: Option<std::sync::Arc<aoe_core::daemon::AgentPaneIdentity>>,
+    receipt: Option<std::sync::Arc<aoe_core::session::LegacyToolObservation>>,
     generation: u64,
 }
 
@@ -1241,8 +1243,8 @@ fn lock_capture_target(
 
 fn frame_needs_publish(
     content_changed: bool,
-    last_cursor: Option<crate::tmux::PaneCursor>,
-    cursor: Option<crate::tmux::PaneCursor>,
+    last_cursor: Option<aoe_core::tmux::PaneCursor>,
+    cursor: Option<aoe_core::tmux::PaneCursor>,
     budget_changed: bool,
 ) -> bool {
     content_changed || last_cursor != cursor || budget_changed
@@ -1327,8 +1329,8 @@ const PANE_COUNT_PROBE_MS: u64 = 1_000;
 
 /// Use the composite preview only for an unzoomed split window.
 /// Missing or malformed observations retain the single-pane transport.
-fn probe_pane_count(name: &str, deadline: &crate::tmux::TmuxCommandDeadline) -> u16 {
-    let mut command = crate::tmux::tmux_command();
+fn probe_pane_count(name: &str, deadline: &aoe_core::tmux::TmuxCommandDeadline) -> u16 {
+    let mut command = aoe_core::tmux::tmux_command();
     command.args([
         "display-message",
         "-p",
@@ -1359,9 +1361,9 @@ fn capture_composited(
     name: &str,
     lines: usize,
     forward_empty: bool,
-    deadline: &crate::tmux::TmuxCommandDeadline,
-) -> (Option<String>, Option<crate::tmux::PaneCursor>) {
-    let session = crate::tmux::Session::from_name(name);
+    deadline: &aoe_core::tmux::TmuxCommandDeadline,
+) -> (Option<String>, Option<aoe_core::tmux::PaneCursor>) {
+    let session = aoe_core::tmux::Session::from_name(name);
     match session.capture_window_composited_with_cursor_with_deadline(lines, deadline) {
         Ok((content, cursor)) => (Some(content), cursor),
         Err(_) if forward_empty => (Some(String::new()), None),
@@ -1386,24 +1388,24 @@ const COMPOSITE_LAYOUT_MS: u64 = 300;
 /// stamped only on success, the failing fork would repeat every frame while the preview
 /// composited a ghost of the closed pane.
 struct CompositeCaptureState<'a> {
-    layout: &'a mut Option<(std::time::Instant, crate::tmux::composite::WindowLayout)>,
+    layout: &'a mut Option<(std::time::Instant, aoe_core::tmux::composite::WindowLayout)>,
     last_pane_probe: &'a mut Option<std::time::Instant>,
     used_grid: &'a mut bool,
 }
 fn capture_composited_over_grid(
     name: &str,
-    channel: &crate::tmux::vt::VtChannel,
+    channel: &aoe_core::tmux::vt::VtChannel,
     state: CompositeCaptureState<'_>,
     pane_count: u16,
     lines: usize,
     forward_empty: bool,
-    deadline: &crate::tmux::TmuxCommandDeadline,
-) -> (Option<String>, Option<crate::tmux::PaneCursor>) {
+    deadline: &aoe_core::tmux::TmuxCommandDeadline,
+) -> (Option<String>, Option<aoe_core::tmux::PaneCursor>) {
     let stale = state.layout.as_ref().is_none_or(|(at, _)| {
         at.elapsed() >= std::time::Duration::from_millis(COMPOSITE_LAYOUT_MS)
     });
     if stale {
-        match crate::tmux::Session::from_name(name)
+        match aoe_core::tmux::Session::from_name(name)
             .capture_window_layout_with_deadline(pane_count, deadline)
         {
             Some(layout) => *state.layout = Some((std::time::Instant::now(), layout)),
@@ -1464,13 +1466,13 @@ fn capture_via_tmux(
     target: &CaptureTarget,
     lines: usize,
     forward_empty: bool,
-    deadline: &crate::tmux::TmuxCommandDeadline,
-) -> (Option<String>, Option<crate::tmux::PaneCursor>) {
-    let session = crate::tmux::Session::from_name(&target.session);
+    deadline: &aoe_core::tmux::TmuxCommandDeadline,
+) -> (Option<String>, Option<aoe_core::tmux::PaneCursor>) {
+    let session = aoe_core::tmux::Session::from_name(&target.session);
     if let Some(receipt) = &target.receipt {
         return match session.capture_bound_window_with_deadline(lines, receipt, false, deadline) {
             Ok(capture) => (Some(capture.content), capture.cursor),
-            Err(error) if error.is::<crate::tmux::InputTargetChanged>() => {
+            Err(error) if error.is::<aoe_core::tmux::InputTargetChanged>() => {
                 (Some(String::new()), None)
             }
             Err(_) => (None, None),
@@ -1485,8 +1487,8 @@ fn capture_via_tmux(
 
 #[cfg(unix)]
 fn shutdown_vt_source(
-    source: &mut Option<std::sync::Arc<crate::tmux::vt::VtChannel>>,
-    deadline: &crate::tmux::TmuxCommandDeadline,
+    source: &mut Option<std::sync::Arc<aoe_core::tmux::vt::VtChannel>>,
+    deadline: &aoe_core::tmux::TmuxCommandDeadline,
 ) {
     let Some(source) = source.take() else {
         return;
@@ -1498,8 +1500,8 @@ fn shutdown_vt_source(
 
 #[cfg(unix)]
 fn shutdown_osc52_source(
-    source: &mut Option<std::sync::Arc<crate::tmux::vt::Osc52Channel>>,
-    deadline: &crate::tmux::TmuxCommandDeadline,
+    source: &mut Option<std::sync::Arc<aoe_core::tmux::vt::Osc52Channel>>,
+    deadline: &aoe_core::tmux::TmuxCommandDeadline,
 ) {
     let Some(source) = source.take() else {
         return;
@@ -1509,7 +1511,7 @@ fn shutdown_osc52_source(
     }
 }
 #[cfg(test)]
-type TestCapture = Box<dyn FnMut() -> (Option<String>, Option<crate::tmux::PaneCursor>) + Send>;
+type TestCapture = Box<dyn FnMut() -> (Option<String>, Option<aoe_core::tmux::PaneCursor>) + Send>;
 
 impl LiveCaptureWorker {
     pub(in crate::tui) fn spawn(wake: std::sync::Arc<tokio::sync::Notify>) -> Self {
@@ -1525,7 +1527,7 @@ impl LiveCaptureWorker {
     #[cfg(test)]
     pub(in crate::tui) fn spawn_with_capture_for_test(
         wake: std::sync::Arc<tokio::sync::Notify>,
-        capture: impl FnMut() -> (Option<String>, Option<crate::tmux::PaneCursor>) + Send + 'static,
+        capture: impl FnMut() -> (Option<String>, Option<aoe_core::tmux::PaneCursor>) + Send + 'static,
     ) -> (Self, std::sync::mpsc::Receiver<(u64, usize)>) {
         let (tx, rx) = std::sync::mpsc::channel();
         (
@@ -1590,9 +1592,9 @@ impl LiveCaptureWorker {
             // depth, viewport resize over a quiet pane) must republish even when the bytes
             // are identical, or consumers waiting for a deeper capture stall forever.
             let mut last_published_budget: usize = 0;
-            let mut last_published_cursor: Option<crate::tmux::PaneCursor> = None;
+            let mut last_published_cursor: Option<aoe_core::tmux::PaneCursor> = None;
             let mut last_input_receipt = None;
-            let mut fallback_receipt: Option<crate::session::LegacyToolObservation> = None;
+            let mut fallback_receipt: Option<aoe_core::session::LegacyToolObservation> = None;
             // When the frame that is currently in the mailbox (or the last
             // one consumed) was published, for the inter-publish floor.
             let mut last_published_at: Option<std::time::Instant> = None;
@@ -1602,7 +1604,7 @@ impl LiveCaptureWorker {
             let mut pending_since: Option<std::time::Instant> = None;
             // Fall back to capture if VT output is disabled or cannot arm.
             #[cfg(unix)]
-            let mut vt_source: Option<std::sync::Arc<crate::tmux::vt::VtChannel>> = None;
+            let mut vt_source: Option<std::sync::Arc<aoe_core::tmux::vt::VtChannel>> = None;
             #[cfg(unix)]
             let mut vt_source_lease: Option<
                 crate::tui::session_feed::NativeInputLease,
@@ -1612,7 +1614,7 @@ impl LiveCaptureWorker {
             // grid or seed.
             #[cfg(unix)]
             let mut osc52_source: Option<
-                std::sync::Arc<crate::tmux::vt::Osc52Channel>,
+                std::sync::Arc<aoe_core::tmux::vt::Osc52Channel>,
             > = None;
             #[cfg(unix)]
             let mut osc52_seen = 0;
@@ -1629,10 +1631,10 @@ impl LiveCaptureWorker {
             #[cfg(unix)]
             let mut arm_after: Option<std::time::Instant> = None;
             #[cfg(unix)]
-            let mut pending_vt_arm: Option<PendingArm<crate::tmux::vt::VtChannel>> = None;
+            let mut pending_vt_arm: Option<PendingArm<aoe_core::tmux::vt::VtChannel>> = None;
             #[cfg(unix)]
             let mut pending_osc52_arm: Option<
-                PendingArm<crate::tmux::vt::Osc52Channel>,
+                PendingArm<aoe_core::tmux::vt::Osc52Channel>,
             > = None;
             // When the current target was first seen, until its first frame
             // publishes; traces the retarget-to-first-frame interval.
@@ -1648,7 +1650,7 @@ impl LiveCaptureWorker {
             // change, since the cached rectangles then describe a layout that is gone.
             let mut composite_layout: Option<(
                 std::time::Instant,
-                crate::tmux::composite::WindowLayout,
+                aoe_core::tmux::composite::WindowLayout,
             )> = None;
             while !stop_flag.load(Ordering::Relaxed) {
                 cycles_cell.fetch_add(1, Ordering::Relaxed);
@@ -1665,7 +1667,7 @@ impl LiveCaptureWorker {
                 // mid-fork retarget is caught by the still_current recheck and a frame that
                 // slips past still carries the old generation for the consumer to drop.
                 let generation_now = target.generation;
-                let command_deadline = crate::tmux::TmuxCommandDeadline::new();
+                let command_deadline = aoe_core::tmux::TmuxCommandDeadline::new();
                 #[cfg(unix)]
                 let vt_lease_now = vt_lease_cell.lock().ok().and_then(|lease| lease.clone());
                 #[cfg(unix)]
@@ -1796,8 +1798,11 @@ impl LiveCaptureWorker {
                         last_pane_probe = Some(std::time::Instant::now());
                         let seen = probe_pane_count(name, &command_deadline);
                         if fallback_receipt.as_ref().is_some_and(|receipt| {
-                            crate::tmux::utils::first_pane_id_with_deadline(name, &command_deadline)
-                                .is_some_and(|pane| pane != receipt.identity.pane_id)
+                            aoe_core::tmux::utils::first_pane_id_with_deadline(
+                                name,
+                                &command_deadline,
+                            )
+                            .is_some_and(|pane| pane != receipt.identity.pane_id)
                         }) {
                             fallback_receipt = None;
                         }
@@ -1840,8 +1845,8 @@ impl LiveCaptureWorker {
                             nudge_thread.clone(),
                             None,
                             |name| {
-                                let deadline = crate::tmux::TmuxCommandDeadline::new();
-                                crate::tmux::vt::Osc52Channel::acquire_with_deadline(
+                                let deadline = aoe_core::tmux::TmuxCommandDeadline::new();
+                                aoe_core::tmux::vt::Osc52Channel::acquire_with_deadline(
                                     name, &deadline,
                                 )
                             },
@@ -1875,7 +1880,7 @@ impl LiveCaptureWorker {
                     #[cfg(not(test))]
                     let capture_override: Option<(
                         Option<String>,
-                        Option<crate::tmux::PaneCursor>,
+                        Option<aoe_core::tmux::PaneCursor>,
                     )> = None;
                     #[cfg(unix)]
                     let using_grid = vt_enabled && vt_source.is_some();
@@ -1884,7 +1889,7 @@ impl LiveCaptureWorker {
                     let passive = !live_cell.load(Ordering::Relaxed) && !scripted_capture;
                     let cached_capture = if passive && !using_grid {
                         fallback_receipt.as_ref().map(|receipt| {
-                            crate::tmux::Session::from_name(name)
+                            aoe_core::tmux::Session::from_name(name)
                                 .capture_bound_window_with_deadline(
                                     lines,
                                     receipt,
@@ -1934,8 +1939,9 @@ impl LiveCaptureWorker {
                                     let observation = vt_arm_test_support::hold(name);
                                     let channel = lease
                                         .with_valid_effect(|| {
-                                            let deadline = crate::tmux::TmuxCommandDeadline::new();
-                                            crate::tmux::vt::VtChannel::acquire_with_deadline(
+                                            let deadline =
+                                                aoe_core::tmux::TmuxCommandDeadline::new();
+                                            aoe_core::tmux::vt::VtChannel::acquire_with_deadline(
                                                 name, &deadline,
                                             )
                                         })
@@ -1969,10 +1975,10 @@ impl LiveCaptureWorker {
                             Some(source)
                                 if !authoritative_refresh_is_quiet(source.chunk_timing()) =>
                             {
-                                crate::tmux::vt::VtRefreshResult::Busy
+                                aoe_core::tmux::vt::VtRefreshResult::Busy
                             }
                             Some(source) => source.refresh_authoritatively(&command_deadline),
-                            None => crate::tmux::vt::VtRefreshResult::Failed,
+                            None => aoe_core::tmux::vt::VtRefreshResult::Failed,
                         });
                         match authoritative_refresh_action(authoritative_due, refresh_result) {
                             AuthoritativeRefreshAction::None => {}
@@ -2053,7 +2059,7 @@ impl LiveCaptureWorker {
                         .and_then(|source| source.input_receipt());
                     #[cfg(not(unix))]
                     let grid_receipt: Option<
-                        &crate::session::LegacyToolObservation,
+                        &aoe_core::session::LegacyToolObservation,
                     > = None;
                     let input_receipt = if passive && cursor_now.is_some_and(|c| c.alternate_on) {
                         if let Some(receipt) = grid_receipt {
@@ -2062,15 +2068,16 @@ impl LiveCaptureWorker {
                             fallback_receipt.clone()
                         } else {
                             if !using_grid && fallback_receipt.is_none() {
-                                fallback_receipt = crate::tmux::utils::first_pane_id_with_deadline(
-                                    name,
-                                    &command_deadline,
-                                )
-                                .and_then(|pane| {
-                                    crate::tmux::Session::from_name(name)
-                                        .observe_input_pane(&pane)
-                                        .ok()
-                                });
+                                fallback_receipt =
+                                    aoe_core::tmux::utils::first_pane_id_with_deadline(
+                                        name,
+                                        &command_deadline,
+                                    )
+                                    .and_then(|pane| {
+                                        aoe_core::tmux::Session::from_name(name)
+                                            .observe_input_pane(&pane)
+                                            .ok()
+                                    });
                             }
                             None
                         }
@@ -2147,7 +2154,7 @@ impl LiveCaptureWorker {
                                     if tracing::enabled!(
                                         target: "tui.preview_links",
                                         tracing::Level::DEBUG
-                                    ) && crate::tmux::osc8::has_hyperlink(content.as_bytes())
+                                    ) && aoe_core::tmux::osc8::has_hyperlink(content.as_bytes())
                                     {
                                         tracing::debug!(
                                             target: "tui.preview_links",
@@ -2277,7 +2284,7 @@ impl LiveCaptureWorker {
             }
             #[cfg(unix)]
             {
-                let deadline = crate::tmux::TmuxCommandDeadline::new();
+                let deadline = aoe_core::tmux::TmuxCommandDeadline::new();
                 shutdown_vt_source(&mut vt_source, &deadline);
                 shutdown_osc52_source(&mut osc52_source, &deadline);
             }
@@ -2389,7 +2396,7 @@ impl LiveCaptureWorker {
     pub(in crate::tui) fn set_target(
         &mut self,
         session: &str,
-        pane: Option<&std::sync::Arc<crate::daemon::AgentPaneIdentity>>,
+        pane: Option<&std::sync::Arc<aoe_core::daemon::AgentPaneIdentity>>,
     ) -> bool {
         self.set_bound_target(session, pane, None)
     }
@@ -2397,8 +2404,8 @@ impl LiveCaptureWorker {
     pub(in crate::tui) fn set_bound_target(
         &mut self,
         session: &str,
-        pane: Option<&std::sync::Arc<crate::daemon::AgentPaneIdentity>>,
-        receipt: Option<&std::sync::Arc<crate::session::LegacyToolObservation>>,
+        pane: Option<&std::sync::Arc<aoe_core::daemon::AgentPaneIdentity>>,
+        receipt: Option<&std::sync::Arc<aoe_core::session::LegacyToolObservation>>,
     ) -> bool {
         if self.target.session == session
             && self.target.pane.as_ref() == pane
@@ -2505,7 +2512,7 @@ impl LiveCaptureWorker {
 }
 
 struct PinnedWindowSizing<'a> {
-    pane: &'a crate::daemon::AgentPaneIdentity,
+    pane: &'a aoe_core::daemon::AgentPaneIdentity,
     resized_windows: Vec<u32>,
 }
 
@@ -2520,11 +2527,11 @@ enum ResizeDispatchResult {
 /// Walk one drained batch and execute it as one-shot tmux subprocesses: coalescing merges
 /// literal runs into one send-keys call, while named keys and resizes dispatch singly.
 fn dispatch_batch(
-    session: &crate::tmux::Session,
+    session: &aoe_core::tmux::Session,
     resize_owner: &str,
     batch: Vec<WorkerMsg>,
     lease: &crate::tui::session_feed::NativeLease,
-    input_pane: Option<&crate::session::LegacyToolObservation>,
+    input_pane: Option<&aoe_core::session::LegacyToolObservation>,
     mut pinned: Option<&mut PinnedWindowSizing<'_>>,
 ) -> ResizeDispatchResult {
     let mut actions = coalesce(batch).into_iter();
@@ -2569,32 +2576,33 @@ fn dispatch_batch(
 }
 
 fn input_target_lost(
-    session: &crate::tmux::Session,
-    pane: &crate::session::LegacyToolObservation,
+    session: &aoe_core::tmux::Session,
+    pane: &aoe_core::session::LegacyToolObservation,
 ) -> bool {
     let probe = || match session.observe_input_pane(&pane.identity.pane_id) {
         Ok(current) => Some(current != *pane),
-        Err(error) if error.is::<crate::tmux::InputTargetChanged>() => Some(true),
+        Err(error) if error.is::<aoe_core::tmux::InputTargetChanged>() => Some(true),
         Err(_) => None,
     };
     probe().or_else(probe) == Some(true)
 }
 
-fn capture_input_pane(tmux_name: &str) -> anyhow::Result<crate::session::LegacyToolObservation> {
-    let session = crate::tmux::Session::from_name(tmux_name);
-    let pane = session.live_pane_target_with_deadline(&crate::tmux::TmuxCommandDeadline::new())?;
+fn capture_input_pane(tmux_name: &str) -> anyhow::Result<aoe_core::session::LegacyToolObservation> {
+    let session = aoe_core::tmux::Session::from_name(tmux_name);
+    let pane =
+        session.live_pane_target_with_deadline(&aoe_core::tmux::TmuxCommandDeadline::new())?;
     session.observe_input_pane(&pane)
 }
 
 fn dispatch_input(
-    session: &crate::tmux::Session,
+    session: &aoe_core::tmux::Session,
     action: &TmuxAction,
-    pane: Option<&crate::session::LegacyToolObservation>,
+    pane: Option<&aoe_core::session::LegacyToolObservation>,
     resize_owner: Option<&str>,
     pinned: Option<&mut PinnedWindowSizing<'_>>,
     lease_valid: impl Fn() -> bool,
 ) -> anyhow::Result<()> {
-    use crate::tmux::InputPane;
+    use aoe_core::tmux::InputPane;
     if let TmuxAction::Resize { cols, rows } = action {
         let owner =
             resize_owner.ok_or_else(|| anyhow::anyhow!("live-send resize has no owner token"))?;
@@ -2615,7 +2623,7 @@ fn dispatch_input(
         return Ok(());
     }
 
-    let receipt = pane.ok_or(crate::session::LifecycleReservationError::Superseded)?;
+    let receipt = pane.ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
     let pane = match pinned {
         Some(pin) => InputPane::Agent(session, pin.pane, receipt),
         None => InputPane::Observed(receipt),
@@ -2623,7 +2631,7 @@ fn dispatch_input(
     let authorize = || {
         anyhow::ensure!(
             lease_valid(),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         Ok(())
     };
@@ -2660,7 +2668,7 @@ impl Drop for OneshotSlot {
 /// Bound concurrent forks so excess input cannot pile up threads.
 pub(super) fn send_key_oneshot(
     tmux_name: &str,
-    receipt: std::sync::Arc<crate::session::LegacyToolObservation>,
+    receipt: std::sync::Arc<aoe_core::session::LegacyToolObservation>,
     key: TmuxKey,
     lease: crate::tui::session_feed::NativeInputLease,
 ) -> bool {
@@ -2673,7 +2681,7 @@ pub(super) fn send_key_oneshot(
         INFLIGHT_ONESHOT.fetch_sub(1, Ordering::AcqRel);
         return false;
     }
-    let session = crate::tmux::Session::from_name(tmux_name);
+    let session = aoe_core::tmux::Session::from_name(tmux_name);
     let action = match key {
         TmuxKey::Literal(s) => TmuxAction::Literal(s),
         TmuxKey::Named(name) => TmuxAction::Named(name),
@@ -2846,13 +2854,13 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn live_send_drops_a_queued_batch_when_its_pane_is_respawned() -> anyhow::Result<()> {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        let guard = crate::tmux::test_helpers::TmuxTestSession::new("live-send-scope");
-        let session = crate::tmux::Session::from_name(guard.name());
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let guard = aoe_core::tmux::test_helpers::TmuxTestSession::new("live-send-scope");
+        let session = aoe_core::tmux::Session::from_name(guard.name());
         session.create("/tmp", Some("cat"), "default")?;
         let original = capture_input_pane(guard.name())?;
         let worker = LiveSendWorker::spawn(
@@ -2868,7 +2876,7 @@ mod tests {
             || matches!(session.size_owner(), Some((id, _)) if id.starts_with("tui-")),
         );
         let target = &original.identity.pane_id;
-        let output = crate::tmux::tmux_command()
+        let output = aoe_core::tmux::tmux_command()
             .args(["respawn-pane", "-k", "-t", target, "exec cat"])
             .output()?;
         anyhow::ensure!(output.status.success(), "{:?}", output.stderr);
@@ -2943,15 +2951,15 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn live_dispatch_delivers_named_keys_and_repeats_to_the_bound_pane() -> anyhow::Result<()> {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let dir = tempfile::tempdir()?;
         let sink = dir.path().join("input");
-        let guard = crate::tmux::test_helpers::TmuxTestSession::new("live-send-named-keys");
-        let session = crate::tmux::Session::from_name(guard.name());
+        let guard = aoe_core::tmux::test_helpers::TmuxTestSession::new("live-send-named-keys");
+        let session = aoe_core::tmux::Session::from_name(guard.name());
         let command = format!(
             "stty raw -echo; printf 'wire-ready'; head -c 11 > '{}'; printf 'wire-done'; exec sleep 30",
             sink.display()
@@ -2987,7 +2995,7 @@ mod tests {
         let lease = crate::tui::session_feed::NativeLease::valid_for_test();
         assert_eq!(
             dispatch_batch(
-                &crate::tmux::Session::from_name("missing-native-session"),
+                &aoe_core::tmux::Session::from_name("missing-native-session"),
                 "owner",
                 vec![
                     WorkerMsg::Send(TmuxKey::Literal("not admitted".into())),
@@ -3008,7 +3016,7 @@ mod tests {
         lease.cancel_continuation();
         assert_eq!(
             dispatch_batch(
-                &crate::tmux::Session::from_name("missing-native-session"),
+                &aoe_core::tmux::Session::from_name("missing-native-session"),
                 "owner",
                 vec![WorkerMsg::Resize { cols: 80, rows: 24 }],
                 &lease,
@@ -3432,7 +3440,7 @@ mod tests {
         assert!(worker.set_target("a", None));
         let before = worker.current_generation_for_test();
         assert!(!worker.set_target("a", None));
-        let pin = std::sync::Arc::new(crate::tmux::test_helpers::test_agent_identity("%1"));
+        let pin = std::sync::Arc::new(aoe_core::tmux::test_helpers::test_agent_identity("%1"));
         assert!(worker.set_target("a", Some(&pin)));
         assert!(worker.set_target("a", None));
         assert!(!worker.capture_identity_is_current("a", before));
@@ -3501,7 +3509,7 @@ mod tests {
         });
         assert!(unwind.is_err());
         worker.set_capture_lines(10);
-        let pin = std::sync::Arc::new(crate::tmux::test_helpers::test_agent_identity("%2"));
+        let pin = std::sync::Arc::new(aoe_core::tmux::test_helpers::test_agent_identity("%2"));
         worker.set_target("session", Some(&pin));
         wait_for_capture_cycle(&worker, &done, 10);
         let frame = worker.take_latest().expect("new pane preview");
@@ -3511,7 +3519,7 @@ mod tests {
     }
 
     fn tmux_available() -> bool {
-        crate::tmux::tmux_command()
+        aoe_core::tmux::tmux_command()
             .arg("-V")
             .output()
             .map(|o| o.status.success())
@@ -3532,20 +3540,20 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn passive_preview_input_cannot_retarget_after_the_frame() -> anyhow::Result<()> {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        let guard = crate::tmux::test_helpers::TmuxTestSession::new("passive-frame-receipt");
-        let session = crate::tmux::Session::from_name(guard.name());
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let guard = aoe_core::tmux::test_helpers::TmuxTestSession::new("passive-frame-receipt");
+        let session = aoe_core::tmux::Session::from_name(guard.name());
         session.create("/tmp", Some("exec cat"), "default")?;
         let receipt = std::sync::Arc::new(capture_input_pane(guard.name())?);
         let pane = &receipt.identity.pane_id;
-        let other = crate::tmux::test_helpers::split_pane(guard.name(), "exec cat");
+        let other = aoe_core::tmux::test_helpers::split_pane(guard.name(), "exec cat");
         let window = format!("={}:7", guard.name());
         let tmux = |args: &[&str]| -> anyhow::Result<String> {
-            let out = crate::tmux::tmux_command().args(args).output()?;
+            let out = aoe_core::tmux::tmux_command().args(args).output()?;
             anyhow::ensure!(out.status.success(), "{args:?}: {:?}", out.stderr);
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())
         };
@@ -3586,13 +3594,13 @@ mod tests {
     #[serial_test::serial]
     fn live_preview_uses_the_same_ensure_receipt_as_input_after_a_window_move() -> anyhow::Result<()>
     {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        let guard = crate::tmux::test_helpers::TmuxTestSession::new("live-bound-preview");
-        let session = crate::tmux::Session::from_name(guard.name());
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let guard = aoe_core::tmux::test_helpers::TmuxTestSession::new("live-bound-preview");
+        let session = aoe_core::tmux::Session::from_name(guard.name());
         session.create(
             "/tmp",
             Some("printf 'BOUND_PREVIEW\\n'; exec cat"),
@@ -3600,12 +3608,12 @@ mod tests {
         )?;
         let original = capture_input_pane(guard.name())?;
         let original_id = &original.identity.pane_id;
-        let _other = crate::tmux::test_helpers::split_pane(
+        let _other = aoe_core::tmux::test_helpers::split_pane(
             guard.name(),
             "printf 'WRONG_PREVIEW\\n'; exec cat",
         );
         let window = format!("={}:7", guard.name());
-        let output = crate::tmux::tmux_command()
+        let output = aoe_core::tmux::tmux_command()
             .args(["break-pane", "-d", "-s", original_id, "-t", &window])
             .output()?;
         anyhow::ensure!(output.status.success(), "{:?}", output.stderr);
@@ -3629,8 +3637,13 @@ mod tests {
             "bound input in the bound frame",
             std::time::Duration::from_secs(5),
             || {
-                let frame =
-                    capture_via_tmux(&target, 20, true, &crate::tmux::TmuxCommandDeadline::new()).0;
+                let frame = capture_via_tmux(
+                    &target,
+                    20,
+                    true,
+                    &aoe_core::tmux::TmuxCommandDeadline::new(),
+                )
+                .0;
                 frame.is_some_and(|frame| {
                     frame.contains("BOUND_PREVIEW")
                         && frame.contains("FRESH_INPUT")
@@ -3644,16 +3657,16 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn pinned_preview_keeps_the_last_frame_on_timeout_and_clears_a_missing_pane() {
-        use crate::tmux::test_helpers::{
+        use aoe_core::tmux::test_helpers::{
             only_pane_id, require_tmux, settle_server, split_pane, wait_for_pane_command,
             TmuxTestSession,
         };
-        use crate::tmux::TmuxCommandDeadline;
+        use aoe_core::tmux::TmuxCommandDeadline;
 
         require_tmux!();
         settle_server();
         let fixture = TmuxTestSession::new("aoe_test_pin_preview");
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["new-session", "-d", "-s", fixture.name(), "cat"])
             .status()
             .unwrap()
@@ -3663,7 +3676,9 @@ mod tests {
         wait_for_pane_command(&pane, "cat");
         let target = CaptureTarget {
             session: fixture.name().into(),
-            pane: Some(crate::tmux::test_helpers::observe_test_agent(fixture.name(), &pane).into()),
+            pane: Some(
+                aoe_core::tmux::test_helpers::observe_test_agent(fixture.name(), &pane).into(),
+            ),
             ..Default::default()
         };
         let capture = |deadline| capture_via_tmux(&target, 10, true, &deadline).0;
@@ -3674,7 +3689,7 @@ mod tests {
             capture(TmuxCommandDeadline::until(std::time::Instant::now())),
             None
         );
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["kill-pane", "-t", &pane])
             .status()
             .unwrap()
@@ -3686,19 +3701,19 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn a_pane_that_is_a_shell_never_counts_as_replaced() {
-        use crate::tmux::test_helpers::{
+        use aoe_core::tmux::test_helpers::{
             only_pane_id, require_tmux, settle_server, TmuxTestSession,
         };
         require_tmux!();
         settle_server();
         let tmux = |args: &[&str]| {
-            let status = crate::tmux::tmux_command().args(args).status().unwrap();
+            let status = aoe_core::tmux::tmux_command().args(args).status().unwrap();
             assert!(status.success(), "{args:?}");
         };
         let shell = TmuxTestSession::new("aoe_test_live_shell");
         tmux(&["new-session", "-d", "-s", shell.name(), "sh"]);
         let pane = only_pane_id(shell.name());
-        let session = crate::tmux::Session::from_name(shell.name());
+        let session = aoe_core::tmux::Session::from_name(shell.name());
         let receipt = session.observe_input_pane(&pane).unwrap();
         let mut watch = ShellWatch::default();
         // At the prompt, while a command runs, and after it.
@@ -3709,7 +3724,7 @@ mod tests {
         ] {
             tmux(&[&["send-keys", "-t", pane.as_str()], keys].concat());
             wait_until(keys[0], std::time::Duration::from_secs(5), || {
-                let deadline = crate::tmux::TmuxCommandDeadline::new();
+                let deadline = aoe_core::tmux::TmuxCommandDeadline::new();
                 session
                     .pane_process_is_shell(&pane, &deadline)
                     .is_ok_and(|is_shell| is_shell == expected)
@@ -3721,7 +3736,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn recovered_live_send_worker_keeps_every_input_on_the_receipt_pane() {
-        use crate::tmux::test_helpers::{
+        use aoe_core::tmux::test_helpers::{
             only_pane_id, require_tmux, settle_server, split_pane, wait_for_pane_command,
             TmuxTestSession,
         };
@@ -3729,7 +3744,7 @@ mod tests {
         settle_server();
         let fixture = TmuxTestSession::new("aoe_test_live_pin");
         let name = fixture.name();
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["new-session", "-d", "-s", name, "cat"])
             .status()
             .unwrap()
@@ -3738,10 +3753,10 @@ mod tests {
         let pinned = split_pane(name, "exec cat");
         wait_for_pane_command(&first, "cat");
         wait_for_pane_command(&pinned, "cat");
-        let session = crate::tmux::Session::from_name(name);
+        let session = aoe_core::tmux::Session::from_name(name);
         for selector in [name, "%", ":^", ""] {
             assert!(session
-                .agent_pane_identity(selector, &crate::tmux::TmuxCommandDeadline::new())
+                .agent_pane_identity(selector, &aoe_core::tmux::TmuxCommandDeadline::new())
                 .unwrap()
                 .is_none());
         }
@@ -3753,7 +3768,9 @@ mod tests {
                 nudge: wake.clone(),
             }),
             crate::tui::session_feed::NativeLease::valid_for_test(),
-            Some(crate::tmux::test_helpers::observe_test_agent(name, &pinned)),
+            Some(aoe_core::tmux::test_helpers::observe_test_agent(
+                name, &pinned,
+            )),
             false,
         );
         let send = |key| {
@@ -3763,8 +3780,8 @@ mod tests {
             wait_for_capture_wake(&wake, &mut after, std::time::Duration::from_secs(5));
             assert_ne!(before, after, "input worker did not finish its dispatch");
         };
-        let first_width = crate::tmux::test_helpers::pane_field(&first, "#{window_width}");
-        assert!(crate::tmux::tmux_command()
+        let first_width = aoe_core::tmux::test_helpers::pane_field(&first, "#{window_width}");
+        assert!(aoe_core::tmux::tmux_command()
             .args(["break-pane", "-d", "-s", &pinned])
             .status()
             .unwrap()
@@ -3773,10 +3790,10 @@ mod tests {
         wait_until(
             "pinned window resized",
             std::time::Duration::from_secs(5),
-            || crate::tmux::test_helpers::pane_field(&pinned, "#{window_width}") == "101",
+            || aoe_core::tmux::test_helpers::pane_field(&pinned, "#{window_width}") == "101",
         );
         assert_eq!(
-            crate::tmux::test_helpers::pane_field(&first, "#{window_width}"),
+            aoe_core::tmux::test_helpers::pane_field(&first, "#{window_width}"),
             first_width
         );
         for key in [
@@ -3799,7 +3816,7 @@ mod tests {
         wait_until("pinned input", std::time::Duration::from_secs(5), || {
             capture(&pinned).contains("marker;;xyyztail")
         });
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["kill-pane", "-t", &pinned])
             .status()
             .unwrap()
@@ -3812,7 +3829,7 @@ mod tests {
             || worker.pane_lost(),
         );
         // An ordinary write fences the observation of the still-live replacement.
-        crate::tmux::InputPane::Resolved(&first)
+        aoe_core::tmux::InputPane::Resolved(&first)
             .send_literal("fence")
             .unwrap();
         wait_until(
@@ -3830,7 +3847,7 @@ mod tests {
         let action = TmuxAction::Resize { cols: 80, rows: 24 };
         assert!(
             dispatch_input(
-                &crate::tmux::Session::from_name(name),
+                &aoe_core::tmux::Session::from_name(name),
                 &action,
                 None,
                 Some("test-owner"),
@@ -3866,7 +3883,7 @@ mod tests {
     }
 
     fn pane_width(name: &str) -> u16 {
-        let out = crate::tmux::tmux_command()
+        let out = aoe_core::tmux::tmux_command()
             .args([
                 "display-message",
                 "-p",
@@ -3883,7 +3900,7 @@ mod tests {
             .unwrap_or(0)
     }
 
-    fn create_live_send_fixture(name: &str) -> crate::tmux::Session {
+    fn create_live_send_fixture(name: &str) -> aoe_core::tmux::Session {
         let mut args: Vec<String> = [
             "new-session",
             "-d",
@@ -3898,8 +3915,8 @@ mod tests {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        crate::tmux::utils::append_pane_base_index_args(&mut args, name);
-        let output = crate::tmux::tmux_command()
+        aoe_core::tmux::utils::append_pane_base_index_args(&mut args, name);
+        let output = aoe_core::tmux::tmux_command()
             .args(&args)
             .output()
             .expect("tmux new-session");
@@ -3913,7 +3930,7 @@ mod tests {
             "input consumer ready",
             std::time::Duration::from_secs(5),
             || {
-                let output = crate::tmux::tmux_command()
+                let output = aoe_core::tmux::tmux_command()
                     .args(["capture-pane", "-p", "-t", &target])
                     .output()
                     .expect("capture consumer readiness");
@@ -3921,8 +3938,8 @@ mod tests {
                     && String::from_utf8_lossy(&output.stdout).contains("INPUT-READY")
             },
         );
-        crate::tmux::refresh_session_cache();
-        crate::tmux::Session::from_name(name)
+        aoe_core::tmux::refresh_session_cache();
+        aoe_core::tmux::Session::from_name(name)
     }
 
     // Losing size ownership drops queued resizes, not keys.
@@ -3931,10 +3948,10 @@ mod tests {
     #[serial_test::serial]
     fn worker_flags_lock_loss_and_drops_resize_after_external_steal() {
         if !tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
-        let guard = crate::tmux::test_helpers::TmuxTestSession::new("aoe_test_livelock_steal");
+        let guard = aoe_core::tmux::test_helpers::TmuxTestSession::new("aoe_test_livelock_steal");
         let session = create_live_send_fixture(guard.name());
 
         let worker = LiveSendWorker::spawn(
@@ -3972,7 +3989,7 @@ mod tests {
             "post-resize input reached the pane",
             std::time::Duration::from_secs(5),
             || {
-                let output = crate::tmux::tmux_command()
+                let output = aoe_core::tmux::tmux_command()
                     .args(["capture-pane", "-p", "-t", &target])
                     .output()
                     .expect("capture ordered input");
@@ -3994,10 +4011,10 @@ mod tests {
     #[serial_test::serial]
     fn worker_defers_to_live_owner_when_entry_steal_found_no_session() {
         if !tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
-        let guard = crate::tmux::test_helpers::TmuxTestSession::new("aoe_test_livelock_late");
+        let guard = aoe_core::tmux::test_helpers::TmuxTestSession::new("aoe_test_livelock_late");
         // A failed resize acknowledges that the worker observed the absent session.
         let worker = LiveSendWorker::spawn(
             guard.name().to_string(),
@@ -4037,7 +4054,7 @@ mod tests {
             "post-resize input reached the pane",
             std::time::Duration::from_secs(5),
             || {
-                let output = crate::tmux::tmux_command()
+                let output = aoe_core::tmux::tmux_command()
                     .args(["capture-pane", "-p", "-t", &target])
                     .output()
                     .expect("capture ordered input");
@@ -4057,10 +4074,10 @@ mod tests {
     #[serial_test::serial]
     fn worker_claims_vacant_lock_when_session_appears_late() {
         if !tmux_available() {
-            crate::test_require::skip_or_fail("tmux not available");
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
-        let guard = crate::tmux::test_helpers::TmuxTestSession::new("aoe_test_livelock_vacant");
+        let guard = aoe_core::tmux::test_helpers::TmuxTestSession::new("aoe_test_livelock_vacant");
         let worker = LiveSendWorker::spawn(
             guard.name().to_string(),
             None,
@@ -4083,7 +4100,7 @@ mod tests {
             "first batch delivered after pane admission",
             std::time::Duration::from_secs(5),
             || {
-                let output = crate::tmux::tmux_command()
+                let output = aoe_core::tmux::tmux_command()
                     .args(["capture-pane", "-p", "-t", &target])
                     .output()
                     .expect("capture admitted input");
@@ -4110,7 +4127,7 @@ mod tests {
     fn queued_resize_batch_does_not_dispatch_after_its_native_lease_is_revoked() {
         let lease = crate::tui::session_feed::NativeLease::valid_for_test();
         let queued = vec![WorkerMsg::Resize { cols: 80, rows: 24 }];
-        let missing_target = crate::tmux::Session::from_name(&format!(
+        let missing_target = aoe_core::tmux::Session::from_name(&format!(
             "aoe_absent_lease_probe_{}",
             uuid::Uuid::new_v4()
         ));

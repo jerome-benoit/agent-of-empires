@@ -41,7 +41,7 @@ async fn global_servers_are_writable_and_other_layers_are_not() {
     .unwrap();
     let app = build_router_for_test(build_test_app_state(Vec::new()));
     let mcp_json = || {
-        let app_dir = agent_of_empires::session::get_app_dir().unwrap();
+        let app_dir = aoe_core::session::get_app_dir().unwrap();
         std::fs::read_to_string(app_dir.join("mcp.json")).unwrap_or_default()
     };
 

@@ -9,12 +9,12 @@ use std::{
     },
 };
 
-use crate::daemon::{
+use aoe_core::daemon::{
     CreateSessionBody, CreationProgress, EnsureToolBody, MutationReceipt, RuntimeEvent,
     StartSessionBody, TerminalSize, TerminalTarget,
 };
-use crate::daemon::{RuntimeConnection, RuntimeCursor, RuntimeSnapshot, SessionMutation};
-use crate::session::AuxiliaryTarget;
+use aoe_core::daemon::{RuntimeConnection, RuntimeCursor, RuntimeSnapshot, SessionMutation};
+use aoe_core::session::AuxiliaryTarget;
 
 #[derive(Debug, Clone)]
 pub(crate) enum SessionFeedResult {
@@ -29,9 +29,9 @@ pub(crate) enum SessionFeedResult {
 }
 
 fn classify_connect_failure(error: &anyhow::Error) -> SessionFeedResult {
-    use crate::daemon::OutdatedDaemonRemedy as Remedy;
     use crate::tui::dialogs::DaemonAttention;
-    let Some(skew) = error.downcast_ref::<crate::daemon::PinnedProtocolSkew>() else {
+    use aoe_core::daemon::OutdatedDaemonRemedy as Remedy;
+    let Some(skew) = error.downcast_ref::<aoe_core::daemon::PinnedProtocolSkew>() else {
         return SessionFeedResult::Unavailable(error.to_string());
     };
     let attention = match skew.remedy {
@@ -75,8 +75,8 @@ fn compare_versions(daemon: Option<&str>, app: &str) -> Option<VersionOrder> {
 
 /// `pid` is the peer-verified Daemon; without one no restart is offered.
 fn version_mismatch(daemon: Option<&str>, pid: Option<u32>) -> Option<VersionMismatch> {
-    use crate::daemon::OutdatedDaemonRemedy as Remedy;
     use crate::tui::dialogs::{DaemonAttention, SkewRemedy};
+    use aoe_core::daemon::OutdatedDaemonRemedy as Remedy;
     let app = env!("CARGO_PKG_VERSION");
     let remedy = match compare_versions(daemon, app)? {
         VersionOrder::Newer => SkewRemedy::Newer,
@@ -100,7 +100,7 @@ fn version_mismatch(daemon: Option<&str>, pid: Option<u32>) -> Option<VersionMis
 /// The Daemon's version and pid from one peer-verified probe. Without a verified peer the
 /// handshake version is all there is, and there is no pid.
 async fn pinned_daemon(
-    client: &crate::daemon::DaemonClient,
+    client: &aoe_core::daemon::DaemonClient,
     handshake_version: Option<String>,
 ) -> (Option<String>, Option<u32>) {
     if client.unix_path().is_none() {
@@ -127,17 +127,17 @@ pub(crate) enum SidebarSource {
 
 const COMMAND_CAPACITY: usize = 32;
 
-pub(crate) type Prepared = (RuntimeConnection, crate::daemon::DaemonClient);
+pub(crate) type Prepared = (RuntimeConnection, aoe_core::daemon::DaemonClient);
 
 /// Opens the runtime feed and command client on a reached Daemon. `profile` is empty in
 /// all-profiles mode.
 pub(crate) async fn prepare(
-    endpoint: crate::daemon::DaemonEndpoint,
+    endpoint: aoe_core::daemon::DaemonEndpoint,
     profile: &str,
 ) -> anyhow::Result<Prepared> {
     let connection =
         RuntimeConnection::connect(&endpoint, (!profile.is_empty()).then_some(profile)).await?;
-    let client = crate::acp::client::HttpClient::new(endpoint)?
+    let client = aoe_core::acp::client::HttpClient::new(endpoint)?
         .daemon_client()
         .await?;
     Ok((connection, client))
@@ -146,18 +146,18 @@ pub(crate) async fn prepare(
 pub(crate) enum SessionRequest {
     Mutation(SessionMutation),
     Trash {
-        body: crate::daemon::TrashSessionBody,
+        body: aoe_core::daemon::TrashSessionBody,
         expected_epoch: String,
     },
-    Purge(crate::daemon::DeleteSessionBody),
+    Purge(aoe_core::daemon::DeleteSessionBody),
     Restore,
-    Rename(crate::daemon::RenameSessionBody),
-    SetWorktreeName(crate::daemon::SetWorktreeNameBody),
-    AttachProject(crate::daemon::AttachProjectBody),
+    Rename(aoe_core::daemon::RenameSessionBody),
+    SetWorktreeName(aoe_core::daemon::SetWorktreeNameBody),
+    AttachProject(aoe_core::daemon::AttachProjectBody),
     EnsureAuxiliary {
         target: AuxiliaryTarget,
         size: Option<TerminalSize>,
-        adoption: Option<crate::session::LegacyToolAdoption>,
+        adoption: Option<aoe_core::session::LegacyToolAdoption>,
     },
     EnsureAgent {
         size: Option<TerminalSize>,
@@ -170,28 +170,28 @@ pub(crate) enum SessionRequest {
 }
 
 pub(crate) enum SessionCommandOutcome {
-    Trashed(MutationReceipt<crate::daemon::TrashOutcome>),
-    Purged(MutationReceipt<crate::daemon::PurgeOutcome>),
-    Restored(MutationReceipt<crate::daemon::RestoreOutcome>),
-    Renamed(MutationReceipt<crate::daemon::RenameOutcome>),
-    WorktreeEdited(MutationReceipt<crate::daemon::WorktreeEditOutcome>),
-    ProjectAttached(MutationReceipt<crate::daemon::AttachProjectOutcome>),
+    Trashed(MutationReceipt<aoe_core::daemon::TrashOutcome>),
+    Purged(MutationReceipt<aoe_core::daemon::PurgeOutcome>),
+    Restored(MutationReceipt<aoe_core::daemon::RestoreOutcome>),
+    Renamed(MutationReceipt<aoe_core::daemon::RenameOutcome>),
+    WorktreeEdited(MutationReceipt<aoe_core::daemon::WorktreeEditOutcome>),
+    ProjectAttached(MutationReceipt<aoe_core::daemon::AttachProjectOutcome>),
 }
 
 #[derive(Debug)]
 enum CommandReply {
     Mutation(RuntimeCursor),
     Terminal(MutationReceipt<TerminalTarget>),
-    Restart(MutationReceipt<crate::daemon::RestartOutcome>),
-    Created(Box<MutationReceipt<crate::daemon::SessionResponse>>),
-    Trash(MutationReceipt<crate::daemon::TrashOutcome>),
-    Purge(MutationReceipt<crate::daemon::PurgeOutcome>),
-    Restore(MutationReceipt<crate::daemon::RestoreOutcome>),
-    Rename(MutationReceipt<crate::daemon::RenameOutcome>),
+    Restart(MutationReceipt<aoe_core::daemon::RestartOutcome>),
+    Created(Box<MutationReceipt<aoe_core::daemon::SessionResponse>>),
+    Trash(MutationReceipt<aoe_core::daemon::TrashOutcome>),
+    Purge(MutationReceipt<aoe_core::daemon::PurgeOutcome>),
+    Restore(MutationReceipt<aoe_core::daemon::RestoreOutcome>),
+    Rename(MutationReceipt<aoe_core::daemon::RenameOutcome>),
     SmartRename(MutationReceipt<()>),
-    WorktreeName(MutationReceipt<crate::daemon::WorktreeEditOutcome>),
-    AttachProject(MutationReceipt<crate::daemon::AttachProjectOutcome>),
-    Namespace(MutationReceipt<crate::daemon::NamespaceOutcome>),
+    WorktreeName(MutationReceipt<aoe_core::daemon::WorktreeEditOutcome>),
+    AttachProject(MutationReceipt<aoe_core::daemon::AttachProjectOutcome>),
+    Namespace(MutationReceipt<aoe_core::daemon::NamespaceOutcome>),
     CommittedFailure {
         cursor: RuntimeCursor,
         failure: CommandFailure,
@@ -231,10 +231,10 @@ impl CommandFailure {
     /// Classify a creation before any HTTP request was submitted. Only local
     /// client construction and definitive non-timeout 4xx responses prove a
     /// refusal; every transport/server/2xx-decoding failure is indeterminate.
-    fn creation(error: crate::daemon::DaemonClientError) -> Self {
+    fn creation(error: aoe_core::daemon::DaemonClientError) -> Self {
         let hook_text = match &error {
-            crate::daemon::DaemonClientError::Status {
-                code: Some(crate::daemon::ApiErrorCode::CreateHookFailed),
+            aoe_core::daemon::DaemonClientError::Status {
+                code: Some(aoe_core::daemon::ApiErrorCode::CreateHookFailed),
                 body,
                 ..
             } => Some(body.clone()),
@@ -253,17 +253,17 @@ impl CommandFailure {
     /// is the only server response that proves it was refused. Timeouts,
     /// transport failures, 5xx, receipt mismatches, and malformed 2xx bodies
     /// all leave the outcome unknown.
-    fn submitted(error: crate::daemon::DaemonClientError) -> Self {
+    fn submitted(error: aoe_core::daemon::DaemonClientError) -> Self {
         Self::classify(error, true)
     }
 
-    fn classify(error: crate::daemon::DaemonClientError, submitted: bool) -> Self {
-        use crate::daemon::DaemonClientError;
+    fn classify(error: aoe_core::daemon::DaemonClientError, submitted: bool) -> Self {
+        use aoe_core::daemon::DaemonClientError;
         let rejected = match &error {
             DaemonClientError::Status { status, code, .. } => {
                 status.is_client_error()
                     && *status != reqwest::StatusCode::REQUEST_TIMEOUT
-                    && *code != Some(crate::daemon::ApiErrorCode::CreateOutcomeUnknown)
+                    && *code != Some(aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown)
             }
             DaemonClientError::PinSelection(_)
             | DaemonClientError::SetBaseRefused(_)
@@ -377,25 +377,25 @@ pub(crate) struct NativePreparation {
 pub(crate) struct PreparedTerminal {
     pub tmux_name: String,
     pub recovery: Option<RecoveryPane>,
-    pub input_pane: Option<crate::session::LegacyToolObservation>,
+    pub input_pane: Option<aoe_core::session::LegacyToolObservation>,
 }
 
 pub(crate) struct RecoveryPane {
     pub generation: u64,
-    pub identity: crate::daemon::AgentPaneIdentity,
+    pub identity: aoe_core::daemon::AgentPaneIdentity,
 }
 
 enum CommandRequest {
     Session { id: String, request: SessionRequest },
     Create(Box<CreateSessionBody>),
-    Namespace(crate::daemon::NamespaceMutation),
-    SidebarView(crate::daemon::SidebarViewPatch),
-    WorkspaceOrdering(crate::daemon::WorkspaceOrderingPatch),
+    Namespace(aoe_core::daemon::NamespaceMutation),
+    SidebarView(aoe_core::daemon::SidebarViewPatch),
+    WorkspaceOrdering(aoe_core::daemon::WorkspaceOrderingPatch),
 }
 
 /// A pick queued behind the write in flight, bound to the lease it was admitted under.
 struct QueuedSidebarView {
-    patch: crate::daemon::SidebarViewPatch,
+    patch: aoe_core::daemon::SidebarViewPatch,
     grant: Arc<AtomicU64>,
     lease: u64,
 }
@@ -468,8 +468,8 @@ impl CapturedRequest {
 #[cfg(test)]
 #[derive(Debug)]
 pub(crate) enum ViewWrite {
-    Ordering(crate::daemon::WorkspaceOrderingPatch),
-    SidebarView(crate::daemon::SidebarViewPatch),
+    Ordering(aoe_core::daemon::WorkspaceOrderingPatch),
+    SidebarView(aoe_core::daemon::SidebarViewPatch),
 }
 #[cfg(test)]
 pub(crate) struct HeldReply(tokio::sync::oneshot::Sender<Result<CommandReply, CommandFailure>>);
@@ -506,7 +506,7 @@ struct PendingNamespace {
     grant: Arc<AtomicU64>,
     lease: u64,
     result: tokio::sync::oneshot::Receiver<Result<CommandReply, CommandFailure>>,
-    reply: Option<MutationReceipt<crate::daemon::NamespaceOutcome>>,
+    reply: Option<MutationReceipt<aoe_core::daemon::NamespaceOutcome>>,
 }
 
 struct PendingTerminal {
@@ -604,7 +604,7 @@ struct PendingCreation {
     grant: Arc<AtomicU64>,
     lease: u64,
     result: tokio::sync::oneshot::Receiver<Result<CommandReply, CommandFailure>>,
-    receipt: Option<Box<MutationReceipt<crate::daemon::SessionResponse>>>,
+    receipt: Option<Box<MutationReceipt<aoe_core::daemon::SessionResponse>>>,
 }
 
 /// Statuses that permit attachment without a separate confirmation that the pane survived.
@@ -632,11 +632,12 @@ fn set_grant(grant: &AtomicU64, allowed: bool) {
 }
 
 async fn run_namespace(
-    client: &crate::daemon::DaemonClient,
-    request: crate::daemon::NamespaceMutation,
+    client: &aoe_core::daemon::DaemonClient,
+    request: aoe_core::daemon::NamespaceMutation,
     epoch: &str,
-) -> Result<MutationReceipt<crate::daemon::NamespaceOutcome>, crate::daemon::DaemonClientError> {
-    use crate::daemon::{NamespaceMutation as N, NamespaceOutcome as O};
+) -> Result<MutationReceipt<aoe_core::daemon::NamespaceOutcome>, aoe_core::daemon::DaemonClientError>
+{
+    use aoe_core::daemon::{NamespaceMutation as N, NamespaceOutcome as O};
     match request {
         N::CreateGroup(body) => {
             client
@@ -694,7 +695,7 @@ async fn run_namespace(
 }
 
 async fn run_command_writer(
-    client: crate::daemon::DaemonClient,
+    client: aoe_core::daemon::DaemonClient,
     epoch: String,
     grant: Arc<AtomicU64>,
     mut requests: tokio::sync::mpsc::Receiver<SessionCommand>,
@@ -735,7 +736,7 @@ async fn run_command_writer(
             let epoch = epoch.clone();
             creations.spawn(async move {
                 let outcome = client
-                    .create_session(&body, &epoch, crate::daemon::PromptOrigin::Tui)
+                    .create_session(&body, &epoch, aoe_core::daemon::PromptOrigin::Tui)
                     .await
                     .map(|receipt| CommandReply::Created(Box::new(receipt)))
                     .map_err(CommandFailure::creation);
@@ -764,9 +765,9 @@ async fn run_command_writer(
             let client = client.clone();
             let epoch = epoch.clone();
             let grant = grant.clone();
-            preparations.spawn(crate::task_util::supervise(
+            preparations.spawn(aoe_core::task_util::supervise(
                 "tui.session_preparation",
-                crate::task_util::PanicPolicy::Log,
+                aoe_core::task_util::PanicPolicy::Log,
                 async move {
                     run_queued_command(&client, &epoch, &grant, request).await;
                 },
@@ -780,7 +781,7 @@ async fn run_command_writer(
 }
 
 async fn run_queued_command(
-    client: &crate::daemon::DaemonClient,
+    client: &aoe_core::daemon::DaemonClient,
     epoch: &str,
     grant: &AtomicU64,
     request: SessionCommand,
@@ -914,7 +915,7 @@ async fn run_queued_command(
                         }
                         Err(error) => {
                             let mut cursor = cursor;
-                            if let crate::daemon::DaemonClientError::Committed {
+                            if let aoe_core::daemon::DaemonClientError::Committed {
                                 cursor: committed,
                                 ..
                             } = &error
@@ -922,12 +923,12 @@ async fn run_queued_command(
                                 cursor.revision = cursor.revision.max(committed.revision);
                             }
                             let mut failure = match error {
-                                error @ crate::daemon::DaemonClientError::Committed {
+                                error @ aoe_core::daemon::DaemonClientError::Committed {
                                     code:
-                                        crate::daemon::ApiErrorCode::ManagedResumeRefused(_)
-                                        | crate::daemon::ApiErrorCode::SandboxMigrationDeferred
-                                        | crate::daemon::ApiErrorCode::LaunchIndeterminate
-                                        | crate::daemon::ApiErrorCode::SandboxMigrationFailed,
+                                        aoe_core::daemon::ApiErrorCode::ManagedResumeRefused(_)
+                                        | aoe_core::daemon::ApiErrorCode::SandboxMigrationDeferred
+                                        | aoe_core::daemon::ApiErrorCode::LaunchIndeterminate
+                                        | aoe_core::daemon::ApiErrorCode::SandboxMigrationFailed,
                                     ..
                                 } => CommandFailure::Rejected(error.to_string()),
                                 error => CommandFailure::submitted(error),
@@ -954,18 +955,19 @@ async fn run_queued_command(
             },
         }
         .or_else(|error| match error {
-            error @ crate::daemon::DaemonClientError::Committed { .. } => {
+            error @ aoe_core::daemon::DaemonClientError::Committed { .. } => {
                 let message = error.to_string();
-                let crate::daemon::DaemonClientError::Committed { cursor, code, .. } = error else {
+                let aoe_core::daemon::DaemonClientError::Committed { cursor, code, .. } = error
+                else {
                     unreachable!();
                 };
                 let failure = if matches!(
                     code,
-                    crate::daemon::ApiErrorCode::PurgeFailed
-                        | crate::daemon::ApiErrorCode::ManagedResumeRefused(_)
-                        | crate::daemon::ApiErrorCode::SandboxMigrationDeferred
-                        | crate::daemon::ApiErrorCode::LaunchIndeterminate
-                        | crate::daemon::ApiErrorCode::SandboxMigrationFailed
+                    aoe_core::daemon::ApiErrorCode::PurgeFailed
+                        | aoe_core::daemon::ApiErrorCode::ManagedResumeRefused(_)
+                        | aoe_core::daemon::ApiErrorCode::SandboxMigrationDeferred
+                        | aoe_core::daemon::ApiErrorCode::LaunchIndeterminate
+                        | aoe_core::daemon::ApiErrorCode::SandboxMigrationFailed
                 ) {
                     CommandFailure::Rejected(message)
                 } else {
@@ -981,7 +983,7 @@ async fn run_queued_command(
 
 #[derive(Clone)]
 struct QuitCancellationHandle {
-    client: crate::daemon::DaemonClient,
+    client: aoe_core::daemon::DaemonClient,
     epoch: String,
     grant: Arc<AtomicU64>,
 }
@@ -993,10 +995,10 @@ pub struct SessionFeed {
     /// overwrite an unapplied canonical snapshot.
     progress: tokio::sync::watch::Sender<Option<Vec<CreationProgress>>>,
     progress_receiver: tokio::sync::watch::Receiver<Option<Vec<CreationProgress>>>,
-    diagnostics: tokio::sync::watch::Sender<Vec<crate::daemon::OwnerLoadDiagnostic>>,
-    diagnostics_receiver: tokio::sync::watch::Receiver<Vec<crate::daemon::OwnerLoadDiagnostic>>,
-    sandbox_progress: tokio::sync::watch::Sender<Vec<crate::daemon::SandboxProgress>>,
-    sandbox_progress_receiver: tokio::sync::watch::Receiver<Vec<crate::daemon::SandboxProgress>>,
+    diagnostics: tokio::sync::watch::Sender<Vec<aoe_core::daemon::OwnerLoadDiagnostic>>,
+    diagnostics_receiver: tokio::sync::watch::Receiver<Vec<aoe_core::daemon::OwnerLoadDiagnostic>>,
+    sandbox_progress: tokio::sync::watch::Sender<Vec<aoe_core::daemon::SandboxProgress>>,
+    sandbox_progress_receiver: tokio::sync::watch::Receiver<Vec<aoe_core::daemon::SandboxProgress>>,
     quit_control: tokio::sync::watch::Sender<Option<QuitCancellationHandle>>,
     task: Option<tokio::task::JoinHandle<()>>,
     grant: Arc<AtomicU64>,
@@ -1219,7 +1221,9 @@ impl SessionFeed {
         ))
     }
 
-    pub(crate) fn take_diagnostics(&mut self) -> Option<Vec<crate::daemon::OwnerLoadDiagnostic>> {
+    pub(crate) fn take_diagnostics(
+        &mut self,
+    ) -> Option<Vec<aoe_core::daemon::OwnerLoadDiagnostic>> {
         self.diagnostics_receiver
             .has_changed()
             .unwrap_or(false)
@@ -1362,7 +1366,7 @@ impl SessionFeed {
 
     pub(crate) fn submit_namespace(
         &mut self,
-        mutation: crate::daemon::NamespaceMutation,
+        mutation: aoe_core::daemon::NamespaceMutation,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(self.can_submit_namespace(), "Namespace change waits for current canonical state and resolution of all pending or indeterminate changes; no change submitted");
         let grant = self.grant.clone();
@@ -1434,9 +1438,9 @@ impl SessionFeed {
     /// from before the write.
     pub(crate) fn submit_sidebar_view(
         &mut self,
-        mut patch: crate::daemon::SidebarViewPatch,
+        mut patch: aoe_core::daemon::SidebarViewPatch,
     ) -> anyhow::Result<()> {
-        patch.client = Some(crate::session::config::ClientKind::Tui);
+        patch.client = Some(aoe_core::session::config::ClientKind::Tui);
         let lease = self.admitted_lease()?;
         if self.pending_sidebar_view.is_none() {
             self.pending_sidebar_view =
@@ -1450,7 +1454,7 @@ impl SessionFeed {
             .filter(|queued| Arc::ptr_eq(&queued.grant, &self.grant) && queued.lease == lease)
             .map_or_else(Default::default, |queued| queued.patch);
         self.queued_sidebar_view = Some(QueuedSidebarView {
-            patch: crate::daemon::SidebarViewPatch {
+            patch: aoe_core::daemon::SidebarViewPatch {
                 group_by: patch.group_by.or(queued.group_by),
                 sort: patch.sort.or(queued.sort),
                 client: patch.client,
@@ -1465,7 +1469,7 @@ impl SessionFeed {
     /// Replace the shared Custom order of rows, of Repository headers, or both.
     pub(crate) fn submit_workspace_ordering(
         &mut self,
-        patch: crate::daemon::WorkspaceOrderingPatch,
+        patch: aoe_core::daemon::WorkspaceOrderingPatch,
     ) -> anyhow::Result<()> {
         let lease = self.admitted_lease()?;
         self.pending_ordering =
@@ -1570,7 +1574,7 @@ impl SessionFeed {
 
     pub(crate) fn drain_namespace_result(
         &mut self,
-    ) -> Option<Result<MutationReceipt<crate::daemon::NamespaceOutcome>, CommandFailure>> {
+    ) -> Option<Result<MutationReceipt<aoe_core::daemon::NamespaceOutcome>, CommandFailure>> {
         let pending = self.pending_namespace.as_mut()?;
         // A definitive pre-submission refusal remains known even if its lease changed.
         let failure = if pending.reply.is_none() {
@@ -1628,7 +1632,7 @@ impl SessionFeed {
         self.enqueue(
             id.clone(),
             SessionRequest::Mutation(SessionMutation::DiffBase(
-                crate::daemon::UpdateDiffBaseBody {
+                aoe_core::daemon::UpdateDiffBaseBody {
                     base_branch,
                     repo: None,
                     expected_generation: None,
@@ -1862,7 +1866,7 @@ impl SessionFeed {
         &mut self,
     ) -> Vec<(
         String,
-        Result<MutationReceipt<crate::daemon::SessionResponse>, CommandFailure>,
+        Result<MutationReceipt<aoe_core::daemon::SessionResponse>, CommandFailure>,
     )> {
         let mut settled = Vec::new();
         let applied = self.applied.as_ref();
@@ -1957,7 +1961,7 @@ impl SessionFeed {
             self.applied_session(&id).map(|row| AgentPreparationOrigin {
                 generation: row.lifecycle_generation,
                 live_error: row.status == "Error"
-                    && row.agent_pane.state == crate::session::PanePresence::Alive,
+                    && row.agent_pane.state == aoe_core::session::PanePresence::Alive,
             })
         };
         let lease = NativeLease {
@@ -1993,7 +1997,7 @@ impl SessionFeed {
     pub(crate) fn restart_agent(
         &mut self,
         id: String,
-        body: crate::daemon::RestartSessionBody,
+        body: aoe_core::daemon::RestartSessionBody,
     ) -> anyhow::Result<NativePreparation> {
         let generation = self.native_grant.load(Ordering::SeqCst);
         anyhow::ensure!(generation & 1 == 1, "Native interaction is unavailable");
@@ -2037,7 +2041,7 @@ impl SessionFeed {
         id: String,
         target: AuxiliaryTarget,
         size: Option<(u16, u16)>,
-        adoption: Option<crate::session::LegacyToolAdoption>,
+        adoption: Option<aoe_core::session::LegacyToolAdoption>,
     ) -> anyhow::Result<NativePreparation> {
         anyhow::ensure!(
             adoption.is_none() || matches!(&target, AuxiliaryTarget::Tool { .. }),
@@ -2207,7 +2211,7 @@ impl SessionFeed {
         })
     }
 
-    pub(crate) fn applied_session(&self, id: &str) -> Option<&crate::daemon::SessionResponse> {
+    pub(crate) fn applied_session(&self, id: &str) -> Option<&aoe_core::daemon::SessionResponse> {
         self.applied
             .as_ref()?
             .contents
@@ -2228,7 +2232,7 @@ impl SessionFeed {
 
     pub(crate) fn applied_profile_missing(&self, name: &str) -> bool {
         self.applied.as_ref().is_some_and(|snapshot| {
-            snapshot.contents.health == crate::daemon::RuntimeHealth::Healthy
+            snapshot.contents.health == aoe_core::daemon::RuntimeHealth::Healthy
                 && !snapshot
                     .contents
                     .profiles
@@ -2338,7 +2342,7 @@ impl SessionFeed {
                                     None => match reply {
                                         CommandReply::Restart(receipt) => row.lifecycle_generation == receipt.outcome.lifecycle_generation
                                             && row.profile == receipt.outcome.profile
-                                            && row.agent_pane.state == crate::session::PanePresence::Alive
+                                            && row.agent_pane.state == aoe_core::session::PanePresence::Alive
                                             && receipt.outcome.target.as_ref().is_some_and(|target|
                                                 row.agent_pane.tmux_session.as_deref() == Some(target.tmux_session.as_str()))
                                             && status_allows_attachment(row.status.as_str()),
@@ -2348,7 +2352,7 @@ impl SessionFeed {
                                                 && row.profile == receipt.outcome.profile;
                                             // Recovery checks fence reuse of a running agent, not a
                                             // new launch performed by this Ensure request.
-                                            let recovering = matches!(receipt.outcome.status, crate::daemon::TerminalTargetStatus::Alive)
+                                            let recovering = matches!(receipt.outcome.status, aoe_core::daemon::TerminalTargetStatus::Alive)
                                                 && (row.status == "Error"
                                                     || agent_origin.as_ref().is_some_and(|origin| origin.live_error));
                                             recovery_generation = recovering.then_some(receipt.outcome.lifecycle_generation);
@@ -2358,15 +2362,15 @@ impl SessionFeed {
                                                 || agent_origin.as_ref().is_some_and(|origin|
                                                     origin.generation == receipt.outcome.lifecycle_generation);
                                             let pane_ok = match row.agent_pane.state {
-                                                crate::session::PanePresence::Alive => {
+                                                aoe_core::session::PanePresence::Alive => {
                                                     row.agent_pane.tmux_session.as_deref()
                                                         == Some(receipt.outcome.tmux_session.as_str())
                                                 }
-                                                crate::session::PanePresence::Absent
-                                                | crate::session::PanePresence::Unknown => {
+                                                aoe_core::session::PanePresence::Absent
+                                                | aoe_core::session::PanePresence::Unknown => {
                                                     !recovering && row.status == "Starting"
                                                 }
-                                                crate::session::PanePresence::Dead => false,
+                                                aoe_core::session::PanePresence::Dead => false,
                                             };
                                             identity_matches && status_ok && pane_ok && origin_matches
                                         }
@@ -2378,7 +2382,7 @@ impl SessionFeed {
                                         .find(|observation| observation.target == *target)
                                         .map(|observation| &observation.pane)
                                         .is_some_and(|pane| {
-                                            pane.state == crate::session::PanePresence::Alive
+                                            pane.state == aoe_core::session::PanePresence::Alive
                                                 && pane.legacy_tool.is_none()
                                                 && matches!(reply, CommandReply::Terminal(receipt)
                                                     if row.lifecycle_generation == receipt.outcome.lifecycle_generation
@@ -2553,7 +2557,7 @@ impl SessionFeed {
     #[cfg(test)]
     pub(crate) fn legacy_tool_driver_for_test(
         &mut self,
-    ) -> impl FnMut(&crate::session::LegacyToolAdoption) {
+    ) -> impl FnMut(&aoe_core::session::LegacyToolAdoption) {
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<SessionCommand>(COMMAND_CAPACITY);
         self.commands = Some(sender);
         set_grant(&self.grant, true);
@@ -2581,8 +2585,8 @@ impl SessionFeed {
     pub(crate) fn restart_driver_for_test(
         &mut self,
     ) -> impl FnMut(
-        Result<MutationReceipt<crate::daemon::RestartOutcome>, String>,
-    ) -> Option<(String, crate::daemon::RestartSessionBody)> {
+        Result<MutationReceipt<aoe_core::daemon::RestartOutcome>, String>,
+    ) -> Option<(String, aoe_core::daemon::RestartSessionBody)> {
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<SessionCommand>(COMMAND_CAPACITY);
         self.commands = Some(sender);
         set_grant(&self.grant, true);
@@ -2646,7 +2650,7 @@ impl SessionFeed {
     #[cfg(test)]
     pub(crate) fn creation_receipt_driver_for_test(
         &mut self,
-    ) -> impl FnMut(MutationReceipt<crate::daemon::SessionResponse>) -> String {
+    ) -> impl FnMut(MutationReceipt<aoe_core::daemon::SessionResponse>) -> String {
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<SessionCommand>(COMMAND_CAPACITY);
         self.commands = Some(sender);
         set_grant(&self.grant, true);
@@ -2805,8 +2809,8 @@ impl SessionFeed {
     pub(crate) fn namespace_driver_for_test(
         &mut self,
     ) -> impl FnMut(
-        Result<MutationReceipt<crate::daemon::NamespaceOutcome>, String>,
-    ) -> Option<crate::daemon::NamespaceMutation> {
+        Result<MutationReceipt<aoe_core::daemon::NamespaceOutcome>, String>,
+    ) -> Option<aoe_core::daemon::NamespaceMutation> {
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<SessionCommand>(COMMAND_CAPACITY);
         self.commands = Some(sender);
         set_grant(&self.grant, true);
@@ -2832,7 +2836,7 @@ impl SessionFeed {
     #[cfg(test)]
     pub(crate) fn namespace_capture_for_test(
         &mut self,
-    ) -> impl FnMut() -> Option<(crate::daemon::NamespaceMutation, HeldReply)> {
+    ) -> impl FnMut() -> Option<(aoe_core::daemon::NamespaceMutation, HeldReply)> {
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<SessionCommand>(COMMAND_CAPACITY);
         self.commands = Some(sender);
         set_grant(&self.grant, true);
@@ -2849,7 +2853,8 @@ impl SessionFeed {
     #[cfg(test)]
     pub(crate) fn sidebar_view_driver_for_test(
         &mut self,
-    ) -> impl FnMut(Result<RuntimeCursor, String>) -> Option<crate::daemon::SidebarViewPatch> {
+    ) -> impl FnMut(Result<RuntimeCursor, String>) -> Option<aoe_core::daemon::SidebarViewPatch>
+    {
         let (sender, mut receiver) = tokio::sync::mpsc::channel::<SessionCommand>(COMMAND_CAPACITY);
         self.commands = Some(sender);
         set_grant(&self.grant, true);
@@ -2967,7 +2972,7 @@ mod tests {
 
     #[test]
     fn submitted_mutations_only_report_definitive_4xx_as_rejected() {
-        use crate::daemon::DaemonClientError;
+        use aoe_core::daemon::DaemonClientError;
         for error in [
             DaemonClientError::Timeout,
             DaemonClientError::Transport,
@@ -3072,7 +3077,7 @@ mod tests {
                 false,
             ),
             (
-                SessionRequest::Purge(crate::daemon::DeleteSessionBody::default()),
+                SessionRequest::Purge(aoe_core::daemon::DeleteSessionBody::default()),
                 "purge_failed",
                 true,
             ),
@@ -3100,16 +3105,16 @@ mod tests {
                         axum::http::StatusCode::CONFLICT
                     },
                     [
-                        (crate::daemon::ERROR_CODE_HEADER, code),
-                        (crate::daemon::RUNTIME_EPOCH_HEADER, "test"),
-                        (crate::daemon::RUNTIME_REVISION_HEADER, "2"),
+                        (aoe_core::daemon::ERROR_CODE_HEADER, code),
+                        (aoe_core::daemon::RUNTIME_EPOCH_HEADER, "test"),
+                        (aoe_core::daemon::RUNTIME_REVISION_HEADER, "2"),
                     ],
                     "private refusal detail",
                 )
                     .into_response()
             });
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let client = crate::daemon::DaemonClient::new(
+            let client = aoe_core::daemon::DaemonClient::new(
                 &format!("http://{}", listener.local_addr().unwrap()),
                 Some("private-token"),
             )
@@ -3160,7 +3165,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let requests: [fn() -> SessionRequest; 7] = [
             || SessionRequest::Trash {
-                body: crate::daemon::TrashSessionBody {
+                body: aoe_core::daemon::TrashSessionBody {
                     kill_pane: true,
                     expected_generation: None,
                     expected_profile: None,
@@ -3168,29 +3173,31 @@ mod tests {
                 expected_epoch: "test".into(),
             },
             || SessionRequest::Restore,
-            || SessionRequest::Purge(crate::daemon::DeleteSessionBody::default()),
+            || SessionRequest::Purge(aoe_core::daemon::DeleteSessionBody::default()),
             || {
                 SessionRequest::Mutation(SessionMutation::Archive(
-                    crate::daemon::UpdateArchiveBody {
+                    aoe_core::daemon::UpdateArchiveBody {
                         archived: true,
                         kill_pane: true,
                     },
                 ))
             },
             || {
-                SessionRequest::Mutation(SessionMutation::Snooze(crate::daemon::UpdateSnoozeBody {
-                    minutes: Some(30),
-                    use_default: false,
-                }))
+                SessionRequest::Mutation(SessionMutation::Snooze(
+                    aoe_core::daemon::UpdateSnoozeBody {
+                        minutes: Some(30),
+                        use_default: false,
+                    },
+                ))
             },
             || {
-                SessionRequest::Mutation(SessionMutation::Unread(crate::daemon::UpdateUnreadBody {
-                    unread: true,
-                }))
+                SessionRequest::Mutation(SessionMutation::Unread(
+                    aoe_core::daemon::UpdateUnreadBody { unread: true },
+                ))
             },
             || {
                 SessionRequest::Mutation(SessionMutation::Pin(
-                    crate::daemon::UpdatePinBody::Unscoped { pinned: true },
+                    aoe_core::daemon::UpdatePinBody::Unscoped { pinned: true },
                 ))
             },
         ];
@@ -3205,14 +3212,14 @@ mod tests {
                 }
             });
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let client = crate::daemon::DaemonClient::new(
+            let client = aoe_core::daemon::DaemonClient::new(
                 &format!("http://{}", listener.local_addr().unwrap()),
                 None,
             )
             .unwrap();
             let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
             let (mut feed, commands) = feed_with_native_lane();
-            let mut instance = crate::session::Instance::new("before", "/tmp/unknown");
+            let mut instance = aoe_core::session::Instance::new("before", "/tmp/unknown");
             instance.id = "row".into();
             instance.source_profile = "test".into();
             let row = crate::server::api::sessions::session_response_from_instance(&instance);
@@ -3303,7 +3310,7 @@ mod tests {
                 feed.publish_for_test(SessionFeedResult::Snapshot(initial.clone()));
                 feed.mark_snapshot_applied(initial);
                 let engagement = if unread {
-                    SessionMutation::Unread(crate::daemon::UpdateUnreadBody { unread: false })
+                    SessionMutation::Unread(aoe_core::daemon::UpdateUnreadBody { unread: false })
                 } else {
                     SessionMutation::Access
                 };
@@ -3386,7 +3393,7 @@ mod tests {
                         },
                         outcome: TerminalTarget {
                             tmux_session: "native-owned".into(),
-                            status: crate::daemon::TerminalTargetStatus::Exists,
+                            status: aoe_core::daemon::TerminalTargetStatus::Exists,
                             agent_process_confirmed: false,
                             agent_pane_id: None,
                             agent_pane_identity: None,
@@ -3514,7 +3521,7 @@ mod tests {
     fn native_deferral_does_not_bypass_other_pending_or_queued_commands() {
         for parent in [
             SessionMutation::Stop,
-            SessionMutation::Unread(crate::daemon::UpdateUnreadBody { unread: true }),
+            SessionMutation::Unread(aoe_core::daemon::UpdateUnreadBody { unread: true }),
         ] {
             let (mut feed, mut requests) = feed_with_native_lane();
             let current = native_identity_snapshot(1);
@@ -3568,9 +3575,9 @@ mod tests {
                 epoch: epoch.into(),
                 revision,
             },
-            contents: crate::daemon::RuntimeContents {
-                health: crate::daemon::RuntimeHealth::Healthy,
-                capabilities: crate::daemon::RuntimeCapabilities {
+            contents: aoe_core::daemon::RuntimeContents {
+                health: aoe_core::daemon::RuntimeHealth::Healthy,
+                capabilities: aoe_core::daemon::RuntimeCapabilities {
                     mutations: true,
                     native_interaction: true,
                 },
@@ -3646,7 +3653,7 @@ mod tests {
             let mut preparation = feed
                 .restart_agent(
                     "native".into(),
-                    crate::daemon::RestartSessionBody::default(),
+                    aoe_core::daemon::RestartSessionBody::default(),
                 )
                 .unwrap();
             preparation.lease.cancel_continuation();
@@ -3725,8 +3732,8 @@ mod tests {
                         seen.lock().unwrap().take().unwrap().send(id).unwrap();
                         (
                             [
-                                (crate::daemon::RUNTIME_EPOCH_HEADER, "test"),
-                                (crate::daemon::RUNTIME_REVISION_HEADER, "3"),
+                                (aoe_core::daemon::RUNTIME_EPOCH_HEADER, "test"),
+                                (aoe_core::daemon::RUNTIME_REVISION_HEADER, "3"),
                             ],
                             "",
                         )
@@ -3735,7 +3742,7 @@ mod tests {
             }),
         );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let client = crate::daemon::DaemonClient::new(
+        let client = aoe_core::daemon::DaemonClient::new(
             &format!("http://{}", listener.local_addr().unwrap()),
             None,
         )
@@ -3812,8 +3819,8 @@ mod tests {
                             }
                             (
                                 [
-                                    (crate::daemon::RUNTIME_EPOCH_HEADER, "test"),
-                                    (crate::daemon::RUNTIME_REVISION_HEADER, "2"),
+                                    (aoe_core::daemon::RUNTIME_EPOCH_HEADER, "test"),
+                                    (aoe_core::daemon::RUNTIME_REVISION_HEADER, "2"),
                                 ],
                                 "",
                             )
@@ -3824,7 +3831,7 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = crate::daemon::DaemonClient::new(&format!("http://{addr}"), None).unwrap();
+        let client = aoe_core::daemon::DaemonClient::new(&format!("http://{addr}"), None).unwrap();
         let (requests, receiver) = tokio::sync::mpsc::channel(COMMAND_CAPACITY);
         let writer = tokio::spawn(run_command_writer(
             client,
@@ -3839,7 +3846,7 @@ mod tests {
         requests
             .send(SessionCommand {
                 request: CommandRequest::Create({
-                    let mut body: Box<crate::daemon::CreateSessionBody> = Box::new(body);
+                    let mut body: Box<aoe_core::daemon::CreateSessionBody> = Box::new(body);
                     body.idempotency_key = Some("stub".into());
                     body
                 }),
@@ -3922,16 +3929,18 @@ mod tests {
                 axum::routing::patch(|| async {
                     (
                         [
-                            (crate::daemon::RUNTIME_EPOCH_HEADER, "test"),
-                            (crate::daemon::RUNTIME_REVISION_HEADER, "2"),
+                            (aoe_core::daemon::RUNTIME_EPOCH_HEADER, "test"),
+                            (aoe_core::daemon::RUNTIME_REVISION_HEADER, "2"),
                         ],
                         axum::Json(serde_json::json!({"outcome": {"warnings": []}})),
                     )
                 }),
             );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
-        let client =
-            crate::daemon::DaemonClient::new(&format!("http://{}", listener.local_addr()?), None)?;
+        let client = aoe_core::daemon::DaemonClient::new(
+            &format!("http://{}", listener.local_addr()?),
+            None,
+        )?;
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let (requests, receiver) = tokio::sync::mpsc::channel(COMMAND_CAPACITY);
         let writer = tokio::spawn(run_command_writer(
@@ -3958,7 +3967,7 @@ mod tests {
         };
         let mut attach = send(
             "attaching",
-            SessionRequest::AttachProject(crate::daemon::AttachProjectBody {
+            SessionRequest::AttachProject(aoe_core::daemon::AttachProjectBody {
                 project: "frontend".into(),
                 attach_existing_branch: false,
                 expected_profile: None,
@@ -3968,7 +3977,7 @@ mod tests {
         timeout(deadline, attach_seen).await??;
         let rename = send(
             "other",
-            SessionRequest::Rename(crate::daemon::RenameSessionBody {
+            SessionRequest::Rename(aoe_core::daemon::RenameSessionBody {
                 title: Some("New title".into()),
                 group: None,
                 profile: None,
@@ -4069,8 +4078,8 @@ mod tests {
                                 }
                                 (
                                     [
-                                        (crate::daemon::RUNTIME_EPOCH_HEADER, "test"),
-                                        (crate::daemon::RUNTIME_REVISION_HEADER, "2"),
+                                        (aoe_core::daemon::RUNTIME_EPOCH_HEADER, "test"),
+                                        (aoe_core::daemon::RUNTIME_REVISION_HEADER, "2"),
                                     ],
                                     "",
                                 )
@@ -4090,9 +4099,9 @@ mod tests {
                                     return (
                                         ensure_status,
                                         [
-                                            (crate::daemon::ERROR_CODE_HEADER, code),
-                                            (crate::daemon::RUNTIME_EPOCH_HEADER, "test"),
-                                            (crate::daemon::RUNTIME_REVISION_HEADER, revision),
+                                            (aoe_core::daemon::ERROR_CODE_HEADER, code),
+                                            (aoe_core::daemon::RUNTIME_EPOCH_HEADER, "test"),
+                                            (aoe_core::daemon::RUNTIME_REVISION_HEADER, revision),
                                         ],
                                         "private pane refusal detail",
                                     )
@@ -4100,7 +4109,7 @@ mod tests {
                                 }
                                 (
                                     ensure_status,
-                                    [(crate::daemon::ERROR_CODE_HEADER, "resume_failed")],
+                                    [(aoe_core::daemon::ERROR_CODE_HEADER, "resume_failed")],
                                     "pane preparation refused",
                                 )
                                     .into_response()
@@ -4109,7 +4118,7 @@ mod tests {
                     }),
                 );
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let client = crate::daemon::DaemonClient::new(
+            let client = aoe_core::daemon::DaemonClient::new(
                 &format!("http://{}", listener.local_addr().unwrap()),
                 None,
             )
@@ -4176,11 +4185,11 @@ mod tests {
 
     #[test]
     fn connect_failures_classify_by_what_can_fix_them() {
-        use crate::daemon::{
+        use crate::tui::dialogs::DaemonAttention as A;
+        use aoe_core::daemon::{
             DaemonIncarnation, LocalRuntimeError as E, OutdatedDaemonRemedy as R,
             PinnedProtocolSkew, RuntimeConnectionError,
         };
-        use crate::tui::dialogs::DaemonAttention as A;
         let daemon = DaemonIncarnation::sample("old");
         let skew = |remedy| -> anyhow::Error {
             PinnedProtocolSkew {
@@ -4320,8 +4329,8 @@ mod tests {
 
     #[test]
     fn ensure_agent_accepts_a_matching_live_pane_after_a_request_error() {
-        use crate::daemon::TerminalTargetStatus::{Alive as Existing, Restarted};
-        use crate::session::PanePresence::{Absent, Alive, Dead};
+        use aoe_core::daemon::TerminalTargetStatus::{Alive as Existing, Restarted};
+        use aoe_core::session::PanePresence::{Absent, Alive, Dead};
         let same = Some("agent-4");
         let other = Some("another-agent");
         let error = ("Error", "Error");
@@ -4423,14 +4432,15 @@ mod tests {
             let (selected_status, applied_status) = statuses;
             let (receipt_generation, generation) = generations;
             let (receipt_status, (agent_process_confirmed, agent_pane_id)) = receipt;
-            let row: crate::daemon::SessionResponse = serde_json::from_value(serde_json::json!({
-                "id": "session",
-                "profile": "test",
-                "lifecycle_generation": 4,
-                "status": selected_status,
-                "agent_pane": {"state": "alive", "tmux_session": "agent-4"},
-            }))
-            .unwrap();
+            let row: aoe_core::daemon::SessionResponse =
+                serde_json::from_value(serde_json::json!({
+                    "id": "session",
+                    "profile": "test",
+                    "lifecycle_generation": 4,
+                    "status": selected_status,
+                    "agent_pane": {"state": "alive", "tmux_session": "agent-4"},
+                }))
+                .unwrap();
             let mut initial = snapshot("test", 1);
             Arc::make_mut(&mut initial).contents.sessions.push(row);
             let mut feed =
@@ -4456,7 +4466,7 @@ mod tests {
                         input_pane: None,
                         agent_pane_identity: agent_pane_id
                             .filter(|_| agent_process_confirmed)
-                            .map(crate::tmux::test_helpers::test_agent_identity),
+                            .map(aoe_core::tmux::test_helpers::test_agent_identity),
                         lifecycle_generation: receipt_generation,
                         profile: "test".into(),
                     },
@@ -4488,7 +4498,7 @@ mod tests {
 
     #[test]
     fn native_preparation_requires_current_permission_and_an_applied_live_target() {
-        use crate::session::PanePresence;
+        use aoe_core::session::PanePresence;
         #[derive(Debug, Clone, Copy)]
         enum Invalidation {
             None,
@@ -4517,14 +4527,15 @@ mod tests {
                 tool_name: "shell".into(),
             };
             let mut initial = snapshot("test", 1);
-            let row: crate::daemon::SessionResponse = serde_json::from_value(serde_json::json!({
-                "id": "session", "profile": "test", "lifecycle_generation": 4,
-                "auxiliary": [{
-                    "target": target, "state": "alive",
-                    "tmux_session": "daemon-owned-target"
-                }]
-            }))
-            .unwrap();
+            let row: aoe_core::daemon::SessionResponse =
+                serde_json::from_value(serde_json::json!({
+                    "id": "session", "profile": "test", "lifecycle_generation": 4,
+                    "auxiliary": [{
+                        "target": target, "state": "alive",
+                        "tmux_session": "daemon-owned-target"
+                    }]
+                }))
+                .unwrap();
             Arc::make_mut(&mut initial).contents.sessions.push(row);
             let mut feed =
                 SessionFeed::seeded_for_test(SessionFeedResult::Snapshot(initial.clone()));
@@ -4579,7 +4590,7 @@ mod tests {
                 },
                 outcome: TerminalTarget {
                     tmux_session: "daemon-owned-target".into(),
-                    status: crate::daemon::TerminalTargetStatus::Exists,
+                    status: aoe_core::daemon::TerminalTargetStatus::Exists,
                     agent_process_confirmed: false,
                     agent_pane_id: None,
                     agent_pane_identity: None,

@@ -15,7 +15,7 @@ use serde::Serialize;
 use super::{cityhall_block_non_structured, session_not_found};
 use crate::server::api::find_instance;
 use crate::server::AppState;
-use crate::session::Instance;
+use aoe_core::session::Instance;
 
 /// Which process owns the agent: the persisted half of what `Instance.view` names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -121,7 +121,7 @@ fn surfaces_for(instance: &Instance) -> SurfacesResponse {
     };
     let pane = if runtime == Runtime::Pane {
         PaneFeed {
-            transcript: crate::plugin::agent_integration::transcript_provided(instance),
+            transcript: aoe_core::plugin::agent_integration::transcript_provided(instance),
         }
     } else {
         PaneFeed::default()

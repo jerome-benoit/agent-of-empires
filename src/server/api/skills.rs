@@ -11,7 +11,7 @@ use serde_json::json;
 
 use super::mutation_guard::ElevatedMutationGuard;
 use super::{api_error, AppState};
-use crate::session::skills_model::{self, SkillError, SkillProvenance};
+use aoe_core::session::skills_model::{self, SkillError, SkillProvenance};
 
 fn skill_error(error: SkillError) -> Response {
     match error {
@@ -99,7 +99,7 @@ pub async fn read_skill(
         let home = dirs::home_dir().ok_or_else(|| {
             SkillError::Io(anyhow::anyhow!("could not resolve home dir for skills"))
         })?;
-        let app_dir = crate::session::get_app_dir().map_err(SkillError::Io)?;
+        let app_dir = aoe_core::session::get_app_dir().map_err(SkillError::Io)?;
         skills_model::read_skill(&home, &app_dir, &provenance, &directory)
     })
     .await;
@@ -124,7 +124,7 @@ pub async fn create_skill(
     let directory = body.directory;
     let response_directory = directory.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let app_dir = crate::session::get_app_dir().map_err(SkillError::Io)?;
+        let app_dir = aoe_core::session::get_app_dir().map_err(SkillError::Io)?;
         skills_model::create_skill(&app_dir, &directory, body.description.as_deref())
     })
     .await;
@@ -147,7 +147,7 @@ pub async fn edit_skill(
         let home = dirs::home_dir().ok_or_else(|| {
             SkillError::Io(anyhow::anyhow!("could not resolve home dir for skills"))
         })?;
-        let app_dir = crate::session::get_app_dir().map_err(SkillError::Io)?;
+        let app_dir = aoe_core::session::get_app_dir().map_err(SkillError::Io)?;
         skills_model::edit_skill(&home, &app_dir, &directory, &body.content)
     })
     .await;
@@ -164,7 +164,7 @@ pub async fn delete_skill(
         let home = dirs::home_dir().ok_or_else(|| {
             SkillError::Io(anyhow::anyhow!("could not resolve home dir for skills"))
         })?;
-        let app_dir = crate::session::get_app_dir().map_err(SkillError::Io)?;
+        let app_dir = aoe_core::session::get_app_dir().map_err(SkillError::Io)?;
         skills_model::delete_skill(&home, &app_dir, &directory)
     })
     .await;
@@ -192,7 +192,7 @@ pub async fn adopt_skill(
         let home = dirs::home_dir().ok_or_else(|| {
             SkillError::Io(anyhow::anyhow!("could not resolve home dir for skills"))
         })?;
-        let app_dir = crate::session::get_app_dir().map_err(SkillError::Io)?;
+        let app_dir = aoe_core::session::get_app_dir().map_err(SkillError::Io)?;
         skills_model::adopt_skill(
             &home,
             &app_dir,
@@ -261,7 +261,7 @@ pub async fn sync_skills(
         let home = dirs::home_dir().ok_or_else(|| {
             SkillError::Io(anyhow::anyhow!("could not resolve home dir for skills"))
         })?;
-        let app_dir = crate::session::get_app_dir().map_err(SkillError::Io)?;
+        let app_dir = aoe_core::session::get_app_dir().map_err(SkillError::Io)?;
         let options = skills_model::SyncOptions {
             replace: body.replace.into_iter().collect(),
             only: body.directories.into_iter().collect(),

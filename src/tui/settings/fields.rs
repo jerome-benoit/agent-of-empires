@@ -11,12 +11,12 @@
 
 use serde_json::{json, Value};
 
-use crate::session::config::settings_schema::{
+use crate::tui::styles::available_themes;
+use aoe_core::session::config::settings_schema::{
     clear_path, merge_json, FieldDescriptor, ValidationKind, WidgetKind,
 };
-use crate::session::{validate_snooze_duration, Config, ProfileConfig};
-use crate::sound::{volume_from_option, volume_options, volume_to_index};
-use crate::tui::styles::available_themes;
+use aoe_core::session::{validate_snooze_duration, Config, ProfileConfig};
+use aoe_core::sound::{volume_from_option, volume_options, volume_to_index};
 
 use super::SettingsScope;
 
@@ -45,7 +45,9 @@ impl SettingsCategory {
     pub const WEB_TERMINAL: Self = Self("web-terminal");
     pub const WORKTREES: Self = Self("worktrees");
 
-    pub(super) fn from_page(page: &crate::session::config::settings_schema::SettingsPage) -> Self {
+    pub(super) fn from_page(
+        page: &aoe_core::session::config::settings_schema::SettingsPage,
+    ) -> Self {
         Self(page.id)
     }
 
@@ -54,12 +56,12 @@ impl SettingsCategory {
     }
 
     pub fn label(self) -> &'static str {
-        crate::session::config::settings_schema::settings_page(self.0)
+        aoe_core::session::config::settings_schema::settings_page(self.0)
             .map_or(self.0, |page| page.label)
     }
 
     fn web_notice(self) -> Option<&'static str> {
-        crate::session::config::settings_schema::settings_page(self.0)
+        aoe_core::session::config::settings_schema::settings_page(self.0)
             .and_then(|page| page.web_notice)
     }
 }
@@ -105,7 +107,7 @@ pub enum FieldKind {
     /// Host environment list (`Config.environment`, root-level).
     HostEnvironment,
     /// One per-target logging-level row, carrying the index into
-    /// [`crate::logging::KNOWN_SUB_TARGETS`].
+    /// [`aoe_core::logging::KNOWN_SUB_TARGETS`].
     LoggingTarget(usize),
     /// A `[keybinds]` action, by name; read-only.
     Keybind(String),
@@ -309,7 +311,7 @@ impl SettingField {
 }
 
 /// Validate a `FieldValue` against the schema rule, reusing the same
-/// [`crate::session::config::settings_schema::validate_value`] the server applies.
+/// [`aoe_core::session::config::settings_schema::validate_value`] the server applies.
 fn validate_field_value(kind: &ValidationKind, value: &FieldValue) -> Result<(), String> {
     let json = field_value_to_json_for_validation(value);
     // A cleared optional field projects to null, which means "unset" and is
@@ -318,7 +320,7 @@ fn validate_field_value(kind: &ValidationKind, value: &FieldValue) -> Result<(),
     if json.is_null() {
         return Ok(());
     }
-    crate::session::config::settings_schema::validate_value(kind, &json).map_err(|e| e.reason)
+    aoe_core::session::config::settings_schema::validate_value(kind, &json).map_err(|e| e.reason)
 }
 
 /// JSON projection of a `FieldValue` for validation. Selects pass their label,
@@ -367,7 +369,7 @@ fn unset_display(section: &str, field: &str) -> Option<String> {
     (section == "sandbox" && field == "default_image").then(|| {
         format!(
             "automatic ({})",
-            crate::containers::sandbox_image::automatic_sandbox_image_short()
+            aoe_core::containers::sandbox_image::automatic_sandbox_image_short()
         )
     })
 }
@@ -488,21 +490,21 @@ fn json_to_list(current: &Value) -> Vec<String> {
 
 /// Render from the last availability snapshot without waiting for background probes.
 fn installed_oneshot_agents() -> Vec<String> {
-    let defs: Vec<&crate::agents::AgentDef<'_>> = crate::agents::oneshot_capable_names()
+    let defs: Vec<&aoe_core::agents::AgentDef<'_>> = aoe_core::agents::oneshot_capable_names()
         .into_iter()
-        .filter_map(crate::agents::get_agent)
+        .filter_map(aoe_core::agents::get_agent)
         .collect();
-    let available = crate::tmux::agent_availability_snapshot(&defs);
+    let available = aoe_core::tmux::agent_availability_snapshot(&defs);
     let mut names: Vec<String> = defs
         .iter()
         .filter(|d| available.contains(d.name))
         .map(|d| d.name.to_string())
         .collect();
-    let config = crate::session::Config::load_or_warn();
-    let registry = crate::plugin::registry();
-    for plugin in crate::plugin::agent_integration::catalog(
+    let config = aoe_core::session::Config::load_or_warn();
+    let registry = aoe_core::plugin::registry();
+    for plugin in aoe_core::plugin::agent_integration::catalog(
         &registry,
-        crate::agents::builtin_tool_names(),
+        aoe_core::agents::builtin_tool_names(),
         config
             .session
             .custom_agents
@@ -524,7 +526,7 @@ fn installed_oneshot_agents() -> Vec<String> {
                         .is_some()
             })
         });
-        if has_oneshot && crate::tmux::plugin_command_on_path(plugin.command) {
+        if has_oneshot && aoe_core::tmux::plugin_command_on_path(plugin.command) {
             names.push(plugin.tool.to_owned());
         }
     }
@@ -541,10 +543,10 @@ fn custom_value_from_json(id: &str, current: &Value) -> FieldValue {
             FieldValue::Select { selected, options }
         }
         "default-tool" => {
-            let mut agents: Vec<_> = crate::agents::listed_agents().collect();
+            let mut agents: Vec<_> = aoe_core::agents::listed_agents().collect();
             let name = current.as_str();
             // A taken-over native identity stays selectable so the stored default survives.
-            if let Some(native) = name.and_then(crate::agents::native_definition) {
+            if let Some(native) = name.and_then(aoe_core::agents::native_definition) {
                 if !agents.iter().any(|agent| agent.name == native.name) {
                     agents.push(native);
                 }
@@ -687,7 +689,7 @@ fn custom_value_to_json(id: &str, value: &FieldValue) -> Value {
                 .get(*selected)
                 .filter(|_| *selected > 0)
                 .and_then(|label| {
-                    crate::agents::native_agents().find(|agent| agent.display_name == label)
+                    aoe_core::agents::native_agents().find(|agent| agent.display_name == label)
                 });
             name.map_or(Value::Null, |agent| json!(agent.name))
         }
@@ -767,7 +769,7 @@ pub fn build_fields_for_category(
     if category == SettingsCategory::TUI_KEYS_AND_LIVE_SEND {
         // `[keybinds]` is global, but the hotkey mode, leader and exit chord it is checked
         // against can come from the profile, as they do for the running home view.
-        return build_keybind_rows(&crate::session::merge_configs(base.clone(), overrides));
+        return build_keybind_rows(&aoe_core::session::merge_configs(base.clone(), overrides));
     }
 
     let mut primary: Vec<SettingField> = Vec::new();
@@ -789,10 +791,10 @@ pub fn build_fields_for_category(
         });
     }
 
-    for desc in crate::session::config::settings_schema::runtime_schema()
+    for desc in aoe_core::session::config::settings_schema::runtime_schema()
         .into_iter()
         .filter(|d| {
-            crate::session::config::settings_schema::tui_page_for_descriptor(d)
+            aoe_core::session::config::settings_schema::tui_page_for_descriptor(d)
                 == Some(category.id())
         })
         // Global-only fields (e.g. the theme) are not profile-overridable, so
@@ -806,7 +808,7 @@ pub fn build_fields_for_category(
         // offering the rest here would write a value nothing reads.
         .filter(|d| {
             scope != SettingsScope::Repo
-                || crate::session::config::repo_config::repo_may_override_field(
+                || aoe_core::session::config::repo_config::repo_may_override_field(
                     &d.section, &d.field,
                 )
         })
@@ -898,8 +900,9 @@ fn build_schema_row(
     // path (`plugins.<id>.settings.<field>`) and fall back to the manifest's
     // declared default when unset; core fields read their `section.field` leaf,
     // which always exists via the struct Default.
-    let current = match crate::session::config::settings_schema::section_plugin_id(&desc.section) {
-        Some(id) => crate::session::config::settings_schema::plugin_storage_value(
+    let current = match aoe_core::session::config::settings_schema::section_plugin_id(&desc.section)
+    {
+        Some(id) => aoe_core::session::config::settings_schema::plugin_storage_value(
             ctx.effective_json,
             id,
             &desc.field,
@@ -1123,7 +1126,7 @@ fn build_logging_target_rows(category: SettingsCategory, ctx: &BuildCtx) -> Vec<
         .effective_json
         .get("logging")
         .and_then(|l| l.get("targets"));
-    crate::logging::KNOWN_SUB_TARGETS
+    aoe_core::logging::KNOWN_SUB_TARGETS
         .iter()
         .enumerate()
         .map(|(i, target)| {
@@ -1204,7 +1207,7 @@ pub fn apply_field_to_config(
         SettingsScope::Global => {
             // Plugin settings are global-only and persist under
             // `plugins.<id>.settings`; core fields write their `section.field`.
-            match crate::session::config::settings_schema::section_plugin_id(&section) {
+            match aoe_core::session::config::settings_schema::section_plugin_id(&section) {
                 Some(id) => set_config_plugin_path(global, id, &sub, leaf),
                 None => set_config_path(global, &section, &sub, leaf),
             }
@@ -1223,7 +1226,7 @@ fn set_config_plugin_path(config: &mut Config, plugin_id: &str, field: &str, lea
     let mut j = serde_json::to_value(&*config).unwrap_or_else(|_| json!({}));
     merge_json(
         &mut j,
-        &crate::session::config::settings_schema::plugin_storage_leaf(plugin_id, field, leaf),
+        &aoe_core::session::config::settings_schema::plugin_storage_leaf(plugin_id, field, leaf),
     );
     if let Ok(updated) = serde_json::from_value(j) {
         *config = updated;
@@ -1262,7 +1265,7 @@ fn apply_root_field(
 
 /// Mutate one per-target logging level on the global config.
 fn apply_logging_target(global: &mut Config, idx: usize, value: &FieldValue) {
-    let Some(target) = crate::logging::KNOWN_SUB_TARGETS.get(idx) else {
+    let Some(target) = aoe_core::logging::KNOWN_SUB_TARGETS.get(idx) else {
         return;
     };
     if let FieldValue::Select { selected, options } = value {
@@ -1351,8 +1354,8 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn smart_rename_picker_retains_a_configured_agent_until_discovery_finishes() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let memo = crate::tmux::AgentAvailabilityGuard::capture();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let memo = aoe_core::tmux::AgentAvailabilityGuard::capture();
         memo.seed("claude", false);
         let value = custom_value_from_json("smart-rename-agent", &json!("claude"));
         assert_eq!(
@@ -1530,7 +1533,7 @@ mod tests {
 
         // A global change never promotes an inheriting profile row.
         let mut global = Config::default();
-        global.updates.update_check_mode = crate::session::config::UpdateCheckMode::Off;
+        global.updates.update_check_mode = aoe_core::session::config::UpdateCheckMode::Off;
         let fields = build_fields_for_category(
             SettingsCategory::UPDATES,
             SettingsScope::Profile,
@@ -1570,7 +1573,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn clearing_an_optional_profile_value_inherits_and_saves() {
-        let _app = crate::session::test_support::isolate_app_dir();
+        let _app = aoe_core::session::test_support::isolate_app_dir();
         for (category, section, name) in [
             (SettingsCategory::SANDBOX, "sandbox", "default_image"),
             (SettingsCategory::SANDBOX, "sandbox", "cpu_limit"),
@@ -1586,14 +1589,14 @@ mod tests {
             f.value = FieldValue::OptionalText(None);
             apply_field_to_config(&f, SettingsScope::Profile, &mut global, &mut profile);
 
-            crate::session::config::profile_config::save_profile_config("work", &profile)
+            aoe_core::session::config::profile_config::save_profile_config("work", &profile)
                 .unwrap_or_else(|e| panic!("{section}.{name}: {e}"));
             assert!(
                 !has_override_path(&profile, section, name),
                 "{section}.{name}"
             );
             let saved =
-                crate::session::config::profile_config::load_profile_config("work").unwrap();
+                aoe_core::session::config::profile_config::load_profile_config("work").unwrap();
             assert_eq!(saved.overrides.get(section), profile.overrides.get(section));
         }
     }
@@ -1603,15 +1606,15 @@ mod tests {
     fn default_tool_keeps_a_taken_over_agent_selected() {
         let dir = tempfile::tempdir().unwrap();
         // Declared first so it reloads after the app directory is restored.
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
-        let _app = crate::session::test_support::isolate_app_dir_at(dir.path());
-        crate::session::test_support::install_agent_plugin(
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+        let _app = aoe_core::session::test_support::isolate_app_dir_at(dir.path());
+        aoe_core::session::test_support::install_agent_plugin(
             "aoe.claude",
             "id = \"aoe.claude\"\nname = \"Claude\"\nversion = \"2.0.0\"\n\
              api_version = 28\n[[agent_integrations]]\ntool = \"claude\"\n\
              command = \"claude-next\"\n[agent_integrations.launch]\noneshot_flag = \"-p\"\n",
         );
-        assert!(crate::agents::get_agent("claude").is_none());
+        assert!(aoe_core::agents::get_agent("claude").is_none());
 
         let value = custom_value_from_json("default-tool", &json!("claude"));
         let FieldValue::Select { selected, options } = &value else {

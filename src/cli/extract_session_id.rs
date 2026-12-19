@@ -11,7 +11,7 @@ const MAX_ANCESTORS: usize = 64;
 #[derive(Args)]
 pub struct ExtractSessionIdArgs {
     #[arg(long, value_enum, default_value = "session-id")]
-    field: crate::agents::HookIdentityField,
+    field: aoe_core::agents::HookIdentityField,
     /// Binary of the agent whose hook fired this. Refused when the pane runs a different agent.
     #[arg(long)]
     agent: Option<String>,
@@ -21,7 +21,7 @@ pub async fn run(args: ExtractSessionIdArgs) -> Result<()> {
     let Ok(instance_id) = std::env::var("AOE_INSTANCE_ID") else {
         return Ok(());
     };
-    if let Err(e) = crate::session::validate_instance_id(&instance_id) {
+    if let Err(e) = aoe_core::session::validate_instance_id(&instance_id) {
         tracing::debug!(
             target: "hooks.session_id",
             "rejecting unsafe AOE_INSTANCE_ID: {e}"
@@ -45,7 +45,7 @@ pub async fn run(args: ExtractSessionIdArgs) -> Result<()> {
         );
         return Ok(());
     }
-    let source = match std::env::var(crate::hooks::SESSION_SOURCE_ENV) {
+    let source = match std::env::var(aoe_core::hooks::SESSION_SOURCE_ENV) {
         Ok(source) => Some(source),
         Err(std::env::VarError::NotPresent) => None,
         Err(std::env::VarError::NotUnicode(_)) => return Ok(()),
@@ -70,7 +70,7 @@ fn publisher_is_pane_agent(publisher: Option<&str>, pane_agent: Option<&str>) ->
     match (publisher, pane_agent.filter(|agent| !agent.is_empty())) {
         (Some(publisher), Some(pane_agent)) => {
             publisher == pane_agent
-                || crate::agents::retired_binaries(publisher).contains(&pane_agent)
+                || aoe_core::agents::retired_binaries(publisher).contains(&pane_agent)
         }
         _ => true,
     }
@@ -90,13 +90,13 @@ fn fired_by_pane_agent() -> bool {
     let program = std::env::var("AOE_AGENT_PROGRAM")
         .ok()
         .filter(|program| !program.is_empty());
-    let mut names = crate::agents::binary_family(&agent_bin);
+    let mut names = aoe_core::agents::binary_family(&agent_bin);
     names.extend(program.as_deref());
     walk_reaches_single_agent(
         std::os::unix::process::parent_id(),
         agent_pid,
         &names,
-        crate::process::parent_and_argv0,
+        aoe_core::process::parent_and_argv0,
     )
 }
 
@@ -235,12 +235,12 @@ fn read_hermes_identity<R: Read>(stdin: R) -> Result<serde_json::Value> {
 fn run_inner<R: Read>(
     stdin: R,
     instance_id: &str,
-    field: crate::agents::HookIdentityField,
+    field: aoe_core::agents::HookIdentityField,
     source: Option<&str>,
 ) -> Result<()> {
     let value = if matches!(
         field,
-        crate::agents::HookIdentityField::HermesForegroundSessionId
+        aoe_core::agents::HookIdentityField::HermesForegroundSessionId
     ) {
         read_hermes_identity(stdin)?
     } else {
@@ -249,30 +249,30 @@ fn run_inner<R: Read>(
         serde_json::from_str(&buf)?
     };
     let sid = match field {
-        crate::agents::HookIdentityField::SessionId => value
+        aoe_core::agents::HookIdentityField::SessionId => value
             .get("session_id")
             .and_then(|v| v.as_str())
             .ok_or_else(|| anyhow!("payload has no top-level string session_id"))?,
-        crate::agents::HookIdentityField::ConversationIdOrSessionId => value
+        aoe_core::agents::HookIdentityField::ConversationIdOrSessionId => value
             .get("conversation_id")
             .and_then(|v| v.as_str())
             .or_else(|| value.get("session_id").and_then(|v| v.as_str()))
             .ok_or_else(|| {
                 anyhow!("payload has no top-level string conversation_id or session_id")
             })?,
-        crate::agents::HookIdentityField::RootConversationId => value
+        aoe_core::agents::HookIdentityField::RootConversationId => value
             .get("rootConversationId")
             .and_then(|v| v.as_str())
             .ok_or_else(|| anyhow!("payload has no top-level string rootConversationId"))?,
-        crate::agents::HookIdentityField::HermesForegroundSessionId => {
+        aoe_core::agents::HookIdentityField::HermesForegroundSessionId => {
             hermes_foreground_session_id(&value)
                 .ok_or_else(|| anyhow!("payload is not from the Hermes foreground agent"))?
         }
     };
-    if !crate::session::capture::is_valid_session_id(sid) {
+    if !aoe_core::session::capture::is_valid_session_id(sid) {
         return Err(anyhow!("payload contains an unsafe native session id"));
     }
-    crate::hooks::write_session_id_via_guard(instance_id, sid, source)
+    aoe_core::hooks::write_session_id_via_guard(instance_id, sid, source)
 }
 
 /// The CLI or TUI foreground agent reports `platform: cli` or `tui` and a `YYYYMMDD_HHMMSS_<hex>`
@@ -297,13 +297,13 @@ fn hermes_foreground_session_id(value: &serde_json::Value) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hooks::test_support::BaseGuard;
+    use aoe_core::hooks::test_support::BaseGuard;
 
     #[test]
     #[serial_test::serial(hook_base)]
     fn hermes_large_history_replaces_existing_identity() {
         let (_g, base, _tmp) = BaseGuard::ready();
-        let field = crate::agents::HookIdentityField::HermesForegroundSessionId;
+        let field = aoe_core::agents::HookIdentityField::HermesForegroundSessionId;
         let old = "20261001_231100_a1b2c3";
         let new = "20261002_231100_d4e5f6";
         let source = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -352,7 +352,7 @@ mod tests {
         run_inner(
             payload.as_bytes(),
             instance_id,
-            crate::agents::HookIdentityField::SessionId,
+            aoe_core::agents::HookIdentityField::SessionId,
             None,
         )
     }
@@ -424,10 +424,10 @@ mod tests {
     fn a_renamed_outer_agent_still_counts_on_the_walk() {
         type Chain = &'static [(u32, u32, &'static str)];
         let renamed: &[&str] = &["codex", "company-codex"];
-        let cursor = crate::agents::binary_family("cursor-agent");
+        let cursor = aoe_core::agents::binary_family("cursor-agent");
         assert_eq!(cursor, ["cursor-agent", "agent"]);
-        assert_eq!(crate::agents::binary_family("agent"), cursor);
-        assert_eq!(crate::agents::binary_family("codex"), ["codex"]);
+        assert_eq!(aoe_core::agents::binary_family("agent"), cursor);
+        assert_eq!(aoe_core::agents::binary_family("codex"), ["codex"]);
         let cases: [(&str, &[&str], u32, Chain, bool); 6] = [
             (
                 "the renamed outer agent publishes",
@@ -572,7 +572,7 @@ mod tests {
     fn conversation_identity_prefers_conversation_id_and_falls_back() {
         let (_g, base, _tmp) = BaseGuard::ready();
         let conversation = "conversation_opaque.123";
-        let field = crate::agents::HookIdentityField::ConversationIdOrSessionId;
+        let field = aoe_core::agents::HookIdentityField::ConversationIdOrSessionId;
 
         let payload = format!(r#"{{"conversation_id":"{conversation}","session_id":"{OTHER}"}}"#);
         run_inner(payload.as_bytes(), "conversation_preferred", field, None).unwrap();
@@ -594,7 +594,7 @@ mod tests {
     #[serial_test::serial(hook_base)]
     fn root_conversation_identity_reads_only_the_root() {
         let (_g, base, _tmp) = BaseGuard::ready();
-        let field = crate::agents::HookIdentityField::RootConversationId;
+        let field = aoe_core::agents::HookIdentityField::RootConversationId;
         let subagent = format!(r#"{{"conversationId":"child-1","rootConversationId":"{OTHER}"}}"#);
         run_inner(subagent.as_bytes(), "root_from_subagent", field, None).unwrap();
         assert_eq!(
@@ -614,7 +614,7 @@ mod tests {
     fn hermes_identity_accepts_only_the_cli_foreground_agent() {
         let (_g, base, _tmp) = BaseGuard::ready();
         const FOREGROUND: &str = "20261001_231100_a1b2c3";
-        let field = crate::agents::HookIdentityField::HermesForegroundSessionId;
+        let field = aoe_core::agents::HookIdentityField::HermesForegroundSessionId;
         for (name, sid, platform, accepted) in [
             ("hermes_foreground", FOREGROUND, Some("cli"), true),
             ("hermes_subagent", FOREGROUND, Some("subagent"), false),
@@ -690,7 +690,7 @@ mod tests {
         run_inner(
             payload.as_bytes(),
             "sourced",
-            crate::agents::HookIdentityField::SessionId,
+            aoe_core::agents::HookIdentityField::SessionId,
             Some(source),
         )
         .unwrap();
@@ -712,7 +712,7 @@ mod tests {
         let err = run_inner(
             payload.as_bytes(),
             "bad_source",
-            crate::agents::HookIdentityField::SessionId,
+            aoe_core::agents::HookIdentityField::SessionId,
             Some("not-a-uuid"),
         )
         .unwrap_err();

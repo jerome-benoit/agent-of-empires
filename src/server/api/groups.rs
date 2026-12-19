@@ -11,12 +11,12 @@ use axum::{
 };
 
 use super::AppState;
-use crate::daemon::{
+use crate::server::session_store::NativeSessionStore;
+use aoe_core::daemon::{
     ApiErrorCode, CollapseGroupBody, CreateGroupBody, GroupLocation, HideGroupBody, MoveGroupBody,
     RuntimeHealth,
 };
-use crate::server::session_store::NativeSessionStore;
-use crate::session::{GroupMovePlan, GroupTree, Instance, SessionStore, Status};
+use aoe_core::session::{GroupMovePlan, GroupTree, Instance, SessionStore, Status};
 
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
@@ -81,7 +81,7 @@ fn check_row(row: &Instance, cityhall: bool) -> Result<()> {
         check_structured(row)?;
     }
     if matches!(row.status, Status::Creating | Status::Deleting)
-        || row.has_fresh_lifecycle_reservation(crate::time::Timestamp::now())
+        || row.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now())
     {
         return Err(reject(StatusCode::CONFLICT, "Session lifecycle is busy"));
     }
@@ -117,7 +117,7 @@ async fn failure(state: &AppState, error: anyhow::Error) -> Response {
         }
         return response;
     }
-    if error.is::<crate::session::ProfileMoveRejected>() {
+    if error.is::<aoe_core::session::ProfileMoveRejected>() {
         return (
             StatusCode::CONFLICT,
             Json(serde_json::json!({"message": error.to_string()})),
@@ -221,7 +221,7 @@ pub async fn move_group(
     }
     let cityhall = state.cityhall_mode;
     let committed = tokio::task::spawn_blocking(move || -> Result<()> {
-        let _identity = crate::session::acquire_session_identity_lock()?;
+        let _identity = aoe_core::session::acquire_session_identity_lock()?;
         source.check_available()?;
         let mut lifecycle_guards = Vec::with_capacity(ids.len());
         for id in &ids {
@@ -250,7 +250,7 @@ pub async fn move_group(
                 |existing, candidates| {
                     for (index, row) in candidates.iter().enumerate() {
                         check_row(row, cityhall)?;
-                        if crate::session::is_duplicate_session(
+                        if aoe_core::session::is_duplicate_session(
                             existing.iter().chain(candidates[..index].iter()),
                             &row.title,
                             &row.project_path,
@@ -317,7 +317,7 @@ pub async fn move_group(
 }
 
 pub(super) fn validate_location(location: &GroupLocation) -> Result<(), Response> {
-    if location.path.is_empty() || crate::session::is_synthetic_project_header(&location.path) {
+    if location.path.is_empty() || aoe_core::session::is_synthetic_project_header(&location.path) {
         return Err((
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({"message": "An explicit persisted group path is required"})),
@@ -537,7 +537,7 @@ pub async fn hide_group(
 
 pub async fn delete_group(
     State(state): State<Arc<AppState>>,
-    body: Result<Json<crate::daemon::DeleteGroupBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<Json<aoe_core::daemon::DeleteGroupBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     if state.read_only {
         return super::read_only_response();
@@ -549,7 +549,7 @@ pub async fn delete_group(
     if let Err(response) = validate_location(&body.group) {
         return response;
     }
-    if (!matches!(body.mode, crate::daemon::DeleteGroupMode::DeleteSessions)
+    if (!matches!(body.mode, aoe_core::daemon::DeleteGroupMode::DeleteSessions)
         && (body.cleanup.delete_worktree
             || body.cleanup.delete_branch
             || body.cleanup.delete_sandbox
@@ -573,9 +573,9 @@ pub async fn delete_group(
 
 async fn delete_group_owned(
     state: Arc<AppState>,
-    body: crate::daemon::DeleteGroupBody,
+    body: aoe_core::daemon::DeleteGroupBody,
 ) -> Response {
-    use crate::daemon::{
+    use aoe_core::daemon::{
         DeleteGroupMode, DeleteGroupOutcome, GroupSessionFailure, GroupSessionFailureCode,
         GroupSessionOutcome, PurgeOutcome,
     };
@@ -643,7 +643,7 @@ async fn delete_group_owned(
     }
     let cityhall = state.cityhall_mode;
     let committed = tokio::task::spawn_blocking(move || -> Result<_> {
-        let _identity = crate::session::acquire_session_identity_lock()?;
+        let _identity = aoe_core::session::acquire_session_identity_lock()?;
         store.check_available()?;
         let mut lifecycle_guards = Vec::with_capacity(ids.len());
         for id in &ids {
@@ -708,7 +708,7 @@ async fn delete_group_owned(
             continue;
         }
         let managed = row.has_managed_worktree_or_workspace();
-        let cleanup = crate::daemon::DeleteSessionBody {
+        let cleanup = aoe_core::daemon::DeleteSessionBody {
             delete_worktree: body.cleanup.delete_worktree && managed,
             delete_branch: body.cleanup.delete_branch && managed,
             delete_sandbox: body.cleanup.delete_sandbox
@@ -721,12 +721,12 @@ async fn delete_group_owned(
             ..Default::default()
         };
         // Capture POST-detachment location and generation, not the removed group's path.
-        let selection = crate::session::deletion::PurgeSelection {
+        let selection = aoe_core::session::deletion::PurgeSelection {
             profile: row.source_profile.clone(),
             group_path: row.group_path.clone(),
             lifecycle_generation: row.lifecycle_generation,
         };
-        let recent = crate::session::recent_project_entry_for(&row);
+        let recent = aoe_core::session::recent_project_entry_for(&row);
         match super::sessions::purge_session_artifacts(
             &state,
             &id,
@@ -742,20 +742,21 @@ async fn delete_group_owned(
                 .sessions
                 .push(GroupSessionOutcome { id, outcome: purge }),
             Err(error) => {
-                if error.is::<crate::session::NativeStoreUnavailable>()
+                if error.is::<aoe_core::session::NativeStoreUnavailable>()
                     || *state.canonical_health.read().await != RuntimeHealth::Healthy
                 {
                     return failure(&state, error).await;
                 }
-                let code = match error.downcast_ref::<crate::session::LifecycleReservationError>() {
-                    Some(crate::session::LifecycleReservationError::Busy(_)) => {
-                        GroupSessionFailureCode::LifecycleBusy
-                    }
-                    Some(crate::session::LifecycleReservationError::Superseded) => {
-                        GroupSessionFailureCode::Superseded
-                    }
-                    _ => GroupSessionFailureCode::PurgeFailed,
-                };
+                let code =
+                    match error.downcast_ref::<aoe_core::session::LifecycleReservationError>() {
+                        Some(aoe_core::session::LifecycleReservationError::Busy(_)) => {
+                            GroupSessionFailureCode::LifecycleBusy
+                        }
+                        Some(aoe_core::session::LifecycleReservationError::Superseded) => {
+                            GroupSessionFailureCode::Superseded
+                        }
+                        _ => GroupSessionFailureCode::PurgeFailed,
+                    };
                 tracing::warn!(target: "http.api.groups", session = %id, %error, "detached member purge failed");
                 let message = match code {
                     GroupSessionFailureCode::LifecycleBusy => "Session lifecycle is busy",
@@ -796,7 +797,7 @@ async fn delete_group_owned(
 
 pub async fn reorder(
     State(state): State<Arc<AppState>>,
-    body: Result<Json<crate::daemon::ReorderBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<Json<aoe_core::daemon::ReorderBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
     if state.read_only {
         return super::read_only_response();
@@ -805,11 +806,11 @@ pub async fn reorder(
         Ok(body) => body,
         Err(error) => return error.into_response(),
     };
-    if let crate::daemon::ReorderBody::Session {
+    if let aoe_core::daemon::ReorderBody::Session {
         freeze: Some(freeze),
         ..
     }
-    | crate::daemon::ReorderBody::Group {
+    | aoe_core::daemon::ReorderBody::Group {
         freeze: Some(freeze),
         ..
     } = &body
@@ -821,11 +822,11 @@ pub async fn reorder(
             return refused;
         }
     }
-    if let crate::daemon::ReorderBody::Session {
+    if let aoe_core::daemon::ReorderBody::Session {
         headers: Some(list),
         ..
     }
-    | crate::daemon::ReorderBody::Group {
+    | aoe_core::daemon::ReorderBody::Group {
         siblings: Some(list),
         ..
     } = &body
@@ -835,12 +836,12 @@ pub async fn reorder(
         }
     }
     match &body {
-        crate::daemon::ReorderBody::Group { group, .. } => {
+        aoe_core::daemon::ReorderBody::Group { group, .. } => {
             if let Err(response) = validate_location(group) {
                 return response;
             }
         }
-        crate::daemon::ReorderBody::Session {
+        aoe_core::daemon::ReorderBody::Session {
             source_group,
             destination,
             headers,
@@ -858,7 +859,7 @@ pub async fn reorder(
             }
             for path in std::iter::once(source_group).chain(destination) {
                 if !path.is_empty()
-                    && (crate::session::is_synthetic_project_header(path)
+                    && (aoe_core::session::is_synthetic_project_header(path)
                         || super::validate_display_label(path, "group").is_err())
                 {
                     return (
@@ -879,8 +880,8 @@ pub async fn reorder(
     }
 }
 
-async fn reorder_owned(state: Arc<AppState>, body: crate::daemon::ReorderBody) -> Response {
-    use crate::daemon::{ReorderBody, ReorderOutcome};
+async fn reorder_owned(state: Arc<AppState>, body: aoe_core::daemon::ReorderBody) -> Response {
+    use aoe_core::daemon::{ReorderBody, ReorderOutcome};
     // A metadata-only transition may touch the entire live sibling set. Taking the
     // namespace write guard avoids selecting a partial set of per-session locks.
     let namespace = state.profile_namespace.write().await;
@@ -926,7 +927,7 @@ async fn reorder_owned(state: Arc<AppState>, body: crate::daemon::ReorderBody) -
         let worker_state = state.clone();
         let profile = profile.clone();
         match tokio::task::spawn_blocking(move || -> Result<ReorderOutcome> {
-            let _identity = crate::session::acquire_session_identity_lock()?;
+            let _identity = aoe_core::session::acquire_session_identity_lock()?;
             let store = NativeSessionStore::open(worker_state.clone(), &profile, None)?;
             let _lifecycle = match &body {
                 ReorderBody::Session { id, .. } => {
@@ -1026,7 +1027,7 @@ async fn reorder_owned(state: Arc<AppState>, body: crate::daemon::ReorderBody) -
 
 /// Whether the paths `stored` and `base` both name stand among their siblings in the same
 /// order in each.
-pub(crate) fn same_sibling_order(stored: &[crate::session::Group], base: &[String]) -> bool {
+pub(crate) fn same_sibling_order(stored: &[aoe_core::session::Group], base: &[String]) -> bool {
     fn parent(path: &str) -> &str {
         path.rsplit_once('/').map_or("", |(parent, _)| parent)
     }
@@ -1057,7 +1058,7 @@ enum OrderPlacement {
     Carry {
         moved: String,
         peers: Vec<String>,
-        direction: crate::daemon::MoveDirection,
+        direction: aoe_core::daemon::MoveDirection,
         frozen: Option<Vec<String>>,
     },
 }
@@ -1069,7 +1070,7 @@ fn carried_placement(
     rows: &[Instance],
     id: &str,
     destination: &str,
-    direction: crate::daemon::MoveDirection,
+    direction: aoe_core::daemon::MoveDirection,
     frozen: Option<Vec<String>>,
 ) -> Option<OrderPlacement> {
     let moved = rows
@@ -1153,7 +1154,7 @@ fn commit_workspace_order(
     next: impl FnOnce(&[String]) -> Option<Vec<String>>,
     repositories: Option<Vec<String>>,
 ) -> Result<()> {
-    let committed = crate::session::update_workspace_ordering(|ordering| {
+    let committed = aoe_core::session::update_workspace_ordering(|ordering| {
         if let Some(order) = next(&ordering.order) {
             ordering.order = order;
         }
@@ -1166,7 +1167,7 @@ fn commit_workspace_order(
         Ok(committed) => committed,
         Err(error) => {
             *state.canonical_health.blocking_write() = RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::Metadata,
+                code: aoe_core::daemon::ReloadFailureCode::Metadata,
                 profiles: Vec::new(),
             };
             state.runtime.request_publish();
@@ -1189,7 +1190,7 @@ pub(crate) fn place_at_entering_edge(
     mut order: Vec<String>,
     moved: &str,
     peers: &[String],
-    direction: crate::daemon::MoveDirection,
+    direction: aoe_core::daemon::MoveDirection,
 ) -> Option<Vec<String>> {
     order.retain(|workspace| workspace != moved);
     let mut ranks = order
@@ -1198,8 +1199,8 @@ pub(crate) fn place_at_entering_edge(
         .filter(|(_, workspace)| peers.contains(workspace))
         .map(|(at, _)| at);
     let at = match direction {
-        crate::daemon::MoveDirection::Down => ranks.next()?,
-        crate::daemon::MoveDirection::Up => ranks.next_back()? + 1,
+        aoe_core::daemon::MoveDirection::Down => ranks.next()?,
+        aoe_core::daemon::MoveDirection::Up => ranks.next_back()? + 1,
     };
     order.insert(at, moved.to_owned());
     Some(order)
@@ -1207,11 +1208,11 @@ pub(crate) fn place_at_entering_edge(
 
 fn apply_canonical_reorder(
     rows: &mut [Instance],
-    groups: &mut Vec<crate::session::Group>,
-    body: &crate::daemon::ReorderBody,
+    groups: &mut Vec<aoe_core::session::Group>,
+    body: &aoe_core::daemon::ReorderBody,
     cityhall: bool,
-) -> Result<crate::daemon::ReorderOutcome> {
-    use crate::daemon::{MoveDirection, ReorderBody, ReorderOutcome};
+) -> Result<aoe_core::daemon::ReorderOutcome> {
+    use aoe_core::daemon::{MoveDirection, ReorderBody, ReorderOutcome};
     match body {
         ReorderBody::Group {
             group,
@@ -1262,7 +1263,7 @@ fn apply_canonical_reorder(
             check_row(&rows[anchor], cityhall)?;
             // In place, the move commits only the header and row orders it carries.
             // No carry enters or leaves the Hidden section, where rows sit apart from their group.
-            let hidden = |path: &str| crate::session::hiding_group(path, groups).is_some();
+            let hidden = |path: &str| aoe_core::session::hiding_group(path, groups).is_some();
             if destination.as_ref().is_some_and(|destination| {
                 destination == source_group
                     || rows[anchor].is_hidden()

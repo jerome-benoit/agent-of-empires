@@ -3,12 +3,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::acp::event_store::ReplaySnapshot;
-use crate::acp::protocol::{
-    ContextPrimerQuery, ContextPrimerResponse, FilesResponse, ReplayQuery, ReplayResponse,
-};
 use crate::server::api::sessions::cityhall_block_non_structured;
 use crate::server::api::{find_instance, instance_exists};
+use aoe_core::acp::event_store::ReplaySnapshot;
+use aoe_core::acp::protocol::{
+    ContextPrimerQuery, ContextPrimerResponse, FilesResponse, ReplayQuery, ReplayResponse,
+};
 
 use super::*;
 
@@ -130,7 +130,7 @@ pub async fn acp_worker_log(
     if !instance_exists(&state, &id).await {
         return session_not_found();
     }
-    let log_path = match crate::process::worker_registry::log_path_for(&id) {
+    let log_path = match aoe_core::process::worker_registry::log_path_for(&id) {
         Ok(p) => p,
         Err(e) => {
             return (StatusCode::BAD_REQUEST, format!("invalid session id: {e}")).into_response();
@@ -344,9 +344,9 @@ pub async fn acp_context_primer(
         return resp;
     }
     let events = state.acp_event_store.replay_before(&id, q.before_seq);
-    let primer = crate::acp::context_primer::build_context_primer(
+    let primer = aoe_core::acp::context_primer::build_context_primer(
         &events,
-        crate::acp::context_primer::PrimerOptions {
+        aoe_core::acp::context_primer::PrimerOptions {
             before_seq: Some(q.before_seq),
             ..Default::default()
         },
@@ -367,10 +367,10 @@ const ROWS_PRIOR_BATCH: usize = 256;
 
 /// Only an identified chunk before the page's first user turn can use an older marker.
 fn prior_message_marker_for_page<'a>(
-    events: impl IntoIterator<Item = &'a (u64, crate::acp::state::Event)>,
-    lookup: impl FnOnce(u64) -> Option<(u64, crate::acp::state::Event)>,
-) -> Option<(u64, crate::acp::state::Event)> {
-    use crate::acp::state::Event;
+    events: impl IntoIterator<Item = &'a (u64, aoe_core::acp::state::Event)>,
+    lookup: impl FnOnce(u64) -> Option<(u64, aoe_core::acp::state::Event)>,
+) -> Option<(u64, aoe_core::acp::state::Event)> {
+    use aoe_core::acp::state::Event;
     let mut events = events.into_iter().peekable();
     let first = events.peek()?.0;
     for (_, event) in events {
@@ -390,22 +390,22 @@ fn prior_message_marker_for_page<'a>(
 /// continues: a chunk with a message id, or a user turn, which resets it.
 /// Walks retained history backward in batches until one is found.
 fn prior_message_marker(
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     session_id: &str,
     before: u64,
     batch: usize,
-) -> Option<(u64, crate::acp::state::Event)> {
+) -> Option<(u64, aoe_core::acp::state::Event)> {
     let mut cursor = before;
     loop {
         let page = store.replay_page_before(session_id, cursor, Some(batch));
         let marker = page.events.iter().rev().find(|(_, event)| {
             matches!(
                 event,
-                crate::acp::state::Event::AgentMessageChunk {
+                aoe_core::acp::state::Event::AgentMessageChunk {
                     message_id: Some(_),
                     ..
-                } | crate::acp::state::Event::UserPromptSent { .. }
-                    | crate::acp::state::Event::UserDiffCommentsPrompt { .. }
+                } | aoe_core::acp::state::Event::UserPromptSent { .. }
+                    | aoe_core::acp::state::Event::UserDiffCommentsPrompt { .. }
             )
         });
         if let Some((seq, event)) = marker {
@@ -421,13 +421,13 @@ fn prior_message_marker(
 /// The chunks of `first`'s kind right below `before`, oldest first: the open
 /// message or thought a page starting with `first` continues.
 fn chunk_run_before(
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     session_id: &str,
     before: u64,
-    first: &crate::acp::state::Event,
+    first: &aoe_core::acp::state::Event,
     batch: usize,
-) -> Vec<(u64, crate::acp::state::Event)> {
-    use crate::acp::state::Event;
+) -> Vec<(u64, aoe_core::acp::state::Event)> {
+    use aoe_core::acp::state::Event;
     let kind = |event: &Event| match event {
         Event::AgentMessageChunk { .. } => Some(true),
         Event::AgentThoughtChunk { .. } => Some(false),
@@ -458,11 +458,11 @@ fn chunk_run_before(
 }
 
 fn page_model(
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     session_id: &str,
-    events: &[(u64, crate::acp::state::Event)],
-) -> crate::acp::transcript::TranscriptModel {
-    use crate::acp::transcript::TranscriptModel;
+    events: &[(u64, aoe_core::acp::state::Event)],
+) -> aoe_core::acp::transcript::TranscriptModel {
+    use aoe_core::acp::transcript::TranscriptModel;
     let Some((lowest, first)) = events.first() else {
         return TranscriptModel::new();
     };
@@ -575,7 +575,7 @@ pub async fn acp_replay(
             .collect();
         (frames, None, times)
     };
-    let lost = !backward && crate::acp::event_store::cursor_evicted(q.since, floor);
+    let lost = !backward && aoe_core::acp::event_store::cursor_evicted(q.since, floor);
     Json(ReplayResponse {
         frames,
         lost,
@@ -603,9 +603,10 @@ pub(crate) async fn importable_sessions(
     state: &AppState,
     agent: &str,
     profile: &str,
-) -> Result<crate::session::import::ImportableList, crate::acp::acp_client::ListSessionsError> {
-    use crate::acp::acp_client::ListSessionsError;
-    use crate::session::import::{retain_importable, worktree_dir_markers, Owned};
+) -> Result<aoe_core::session::import::ImportableList, aoe_core::acp::acp_client::ListSessionsError>
+{
+    use aoe_core::acp::acp_client::ListSessionsError;
+    use aoe_core::session::import::{retain_importable, worktree_dir_markers, Owned};
     if !crate::server::api::agent_policy().await.allows(agent) {
         return Err(ListSessionsError::NotAllowed);
     }
@@ -619,16 +620,16 @@ pub(crate) async fn importable_sessions(
     };
     if !matches!(agent, "claude" | "claude-code") {
         let listed =
-            crate::acp::session_listing::list_agent_sessions(agent, profile, &owned).await?;
+            aoe_core::acp::session_listing::list_agent_sessions(agent, profile, &owned).await?;
         return Ok(retain_importable(listed.sessions, &owned, listed.truncated));
     }
-    if !crate::session::claude_import::disk_import_allowed(
-        &crate::acp::AgentRegistry::with_defaults(),
+    if !aoe_core::session::claude_import::disk_import_allowed(
+        &aoe_core::acp::AgentRegistry::with_defaults(),
         agent,
     ) {
         return Err(ListSessionsError::Unsupported);
     }
-    let scanned = tokio::task::spawn_blocking(crate::session::claude_import::scan_sessions)
+    let scanned = tokio::task::spawn_blocking(aoe_core::session::claude_import::scan_sessions)
         .await
         .map_err(join_failed)?;
     Ok(retain_importable(
@@ -638,8 +639,8 @@ pub(crate) async fn importable_sessions(
     ))
 }
 
-pub(crate) fn list_error_response(e: crate::acp::acp_client::ListSessionsError) -> Response {
-    use crate::acp::acp_client::ListSessionsError as E;
+pub(crate) fn list_error_response(e: aoe_core::acp::acp_client::ListSessionsError) -> Response {
+    use aoe_core::acp::acp_client::ListSessionsError as E;
     let (status, code) = match &e {
         E::UnknownAgent => (StatusCode::BAD_REQUEST, "unknown_agent"),
         E::NotInstalled => (StatusCode::BAD_REQUEST, "agent_not_installed"),
@@ -680,7 +681,7 @@ pub async fn list_importable_sessions(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::state::Event;
+    use aoe_core::acp::state::Event;
     use std::io::Write;
 
     #[test]
@@ -876,15 +877,15 @@ done
         )
         .unwrap();
         // aoe runs its pinned pi-acp only from its own install or the prebuilt dir.
-        let _env = crate::session::test_support::isolate_home(tmp.path())
+        let _env = aoe_core::session::test_support::isolate_home(tmp.path())
             .and_set("PATH", path)
             .and_set("AOE_ACP_ADAPTERS_DIR", &bin);
         for name in ["a", "b"] {
-            let profile: crate::session::config::profile_config::ProfileConfig = toml::from_str(
+            let profile: aoe_core::session::config::profile_config::ProfileConfig = toml::from_str(
                 &format!(r#"environment = ["PI_CODING_AGENT_DIR=/stores/{name}"]"#),
             )
             .unwrap();
-            crate::session::config::profile_config::save_profile_config(name, &profile).unwrap();
+            aoe_core::session::config::profile_config::save_profile_config(name, &profile).unwrap();
         }
 
         let state = crate::server::test_support::build_test_app_state(Vec::new());
@@ -926,7 +927,7 @@ done
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["error"], "profile_not_found");
 
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.acp.restrict_agents = true;
             c.acp.allowed_agents = vec!["claude".to_string()];
         })
@@ -954,7 +955,7 @@ done
             synthesized: false,
             origin_plugin: None,
             origin_session: None,
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         };
         // More invisible events between the messages than a fixed lookback
         // would have read, within the test store's retention.
@@ -1005,7 +1006,7 @@ done
             ),
         ];
         for (before, page, expected) in cases {
-            let inst = crate::session::Instance::new("t", "/tmp");
+            let inst = aoe_core::session::Instance::new("t", "/tmp");
             let id = inst.id.clone();
             let state = crate::server::test_support::build_test_app_state(vec![inst]);
             let since = before.len() as u64;
@@ -1034,15 +1035,15 @@ done
                 .expect("rows present");
             let starts: Vec<bool> = rows
                 .iter()
-                .filter(|r| r.kind == crate::acp::transcript::TranscriptRowKind::Message)
+                .filter(|r| r.kind == aoe_core::acp::transcript::TranscriptRowKind::Message)
                 .map(|r| r.message_start)
                 .collect();
             assert_eq!(starts, expected, "{} events before the page", before.len());
         }
     }
 
-    use crate::acp::state::test_support::prompt;
-    use crate::acp::transcript::{TranscriptModel, TranscriptRow};
+    use aoe_core::acp::state::test_support::prompt;
+    use aoe_core::acp::transcript::{TranscriptModel, TranscriptRow};
 
     fn agent_message(text: &str, id: Option<&str>) -> Event {
         Event::AgentMessageChunk {
@@ -1056,10 +1057,10 @@ done
     }
 
     fn state_with_log(log: &[(u64, Event)]) -> (Arc<AppState>, String) {
-        let inst = crate::session::Instance::new("t", "/tmp");
+        let inst = aoe_core::session::Instance::new("t", "/tmp");
         let id = inst.id.clone();
         let store = Arc::new(
-            crate::acp::event_store::EventStore::temporary_for_test(0).expect("event store"),
+            aoe_core::acp::event_store::EventStore::temporary_for_test(0).expect("event store"),
         );
         let state = crate::server::test_support::build_test_app_state_impl_with_event_store(
             vec![inst],
@@ -1194,9 +1195,9 @@ done
 
     #[tokio::test]
     async fn acp_replay_view_rows_matches_frames_pagination() {
-        use crate::acp::transcript::TranscriptRowKind;
+        use aoe_core::acp::transcript::TranscriptRowKind;
 
-        let inst = crate::session::Instance::new("t", "/tmp");
+        let inst = aoe_core::session::Instance::new("t", "/tmp");
         let id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
         let events = [
@@ -1208,7 +1209,7 @@ done
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
             Event::AgentMessageChunk {
                 text: "hi".into(),
@@ -1277,7 +1278,7 @@ done
 
     #[tokio::test]
     async fn acp_replay_reports_lost_only_for_an_evicted_cursor() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         for seq in 5..=8 {
             state
@@ -1317,7 +1318,7 @@ done
 
     #[tokio::test]
     async fn acp_replay_fails_when_the_event_table_cannot_be_read() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         state
             .acp_event_store
@@ -1343,7 +1344,7 @@ done
 
     #[tokio::test]
     async fn acp_replay_fails_when_the_replay_floor_cannot_be_read() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         state
             .acp_event_store

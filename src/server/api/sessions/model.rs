@@ -1,37 +1,38 @@
 //! Backend conversion to wire responses and per-request config resolution.
 
 use super::*;
-use crate::session::config::FileRead as Fingerprint;
-use crate::session::config::StructuredView;
-use crate::session::projection::SessionProjection;
-use crate::time::Timestamp;
+use aoe_core::session::config::FileRead as Fingerprint;
+use aoe_core::session::config::StructuredView;
+use aoe_core::session::projection::SessionProjection;
+use aoe_core::time::Timestamp;
 
 /// Convert session facts without runtime snapshots.
 pub(crate) fn session_response_from_instance(inst: &Instance) -> SessionResponse {
     let profile_config = std::cell::OnceCell::new();
     let load = || {
-        profile_config.get_or_init(|| crate::session::resume_profile_config(&inst.source_profile))
+        profile_config
+            .get_or_init(|| aoe_core::session::resume_profile_config(&inst.source_profile))
     };
-    let agents = crate::acp::AgentRegistry::with_defaults();
+    let agents = aoe_core::acp::AgentRegistry::with_defaults();
     let mut response = session_response_from_instance_with_plan(
         &agents,
         inst,
-        &crate::json_probe::Memo::default(),
+        &aoe_core::json_probe::Memo::default(),
         None,
-        crate::daemon::AcpWorkerState::Absent,
+        aoe_core::daemon::AcpWorkerState::Absent,
         (None, None),
         None,
     );
     response.context_resume = Some(context_resume_with(inst, load));
     // Only a plugin profile can be shadowed by a custom agent, so only then read the config.
     let key = agent_key(inst);
-    if crate::acp::agent_profiles::resolve_undeclared(key).is_none() {
-        response.agent_profile = crate::acp::agent_profiles::wire_for(
-            crate::plugin::registry(),
+    if aoe_core::acp::agent_profiles::resolve_undeclared(key).is_none() {
+        response.agent_profile = aoe_core::acp::agent_profiles::wire_for(
+            aoe_core::plugin::registry(),
             &agents,
             key,
             load().session(),
-            &crate::json_probe::Memo::default(),
+            &aoe_core::json_probe::Memo::default(),
         );
     }
     response
@@ -40,14 +41,14 @@ pub(crate) fn session_response_from_instance(inst: &Instance) -> SessionResponse
 /// Sets what the row's Group decides about the Hidden section, which the session itself doesn't hold.
 pub(crate) fn overlay_hidden(
     session: &mut SessionResponse,
-    profiles: &[crate::daemon::ProfileSnapshot],
+    profiles: &[aoe_core::daemon::ProfileSnapshot],
 ) {
     session.hidden_group = profiles
         .iter()
         .find(|profile| profile.name == session.profile)
-        .and_then(|profile| crate::session::hiding_group(&session.group_path, &profile.groups))
+        .and_then(|profile| aoe_core::session::hiding_group(&session.group_path, &profile.groups))
         .map(str::to_owned);
-    session.hidden = crate::session::listed_in_hidden(
+    session.hidden = aoe_core::session::listed_in_hidden(
         session.hidden_at.is_some() || session.hidden_group.is_some(),
         session.archived_at.is_some(),
         session.trashed_at.is_some(),
@@ -64,11 +65,11 @@ fn agent_key(inst: &Instance) -> &str {
 
 /// Convert backend session facts with the request's plan and runtime snapshots.
 pub(super) fn session_response_from_instance_with_plan(
-    registry: &crate::acp::AgentRegistry,
+    registry: &aoe_core::acp::AgentRegistry,
     inst: &Instance,
-    probes: &crate::json_probe::Memo,
+    probes: &aoe_core::json_probe::Memo,
     plan_summary: Option<PlanSummary>,
-    acp_worker_state: crate::daemon::AcpWorkerState,
+    acp_worker_state: aoe_core::daemon::AcpWorkerState,
     (next_wakeup_at, next_wakeup_reason): (Option<String>, Option<String>),
     // `Some(description)` when the session has an armed `Monitor`, `None`
     // otherwise, mirroring `EventStore::latest_active_monitor`.
@@ -81,18 +82,18 @@ pub(super) fn session_response_from_instance_with_plan(
     let row = SessionProjection::new(inst, &inst.source_profile);
     // Same agent resolution as `acp_agent`; callers that hold the session config apply it
     // afterwards.
-    let agent_profile_wire = crate::acp::agent_profiles::wire_for(
-        crate::plugin::registry(),
+    let agent_profile_wire = aoe_core::acp::agent_profiles::wire_for(
+        aoe_core::plugin::registry(),
         registry,
         agent_key(inst),
-        &crate::session::config::SessionConfig::default(),
+        &aoe_core::session::config::SessionConfig::default(),
         probes,
     );
     let timestamp = |value: Option<Timestamp>| value.map(|t| t.to_rfc3339());
     let status = if inst
         .lifecycle_reservation
         .as_ref()
-        .is_some_and(|reservation| reservation.op == crate::session::LifecycleOperation::Purge)
+        .is_some_and(|reservation| reservation.op == aoe_core::session::LifecycleOperation::Purge)
     {
         Status::Deleting
     } else {
@@ -107,7 +108,7 @@ pub(super) fn session_response_from_instance_with_plan(
         project_path: row.project_path.to_string(),
         agent_session_id: inst.agent_session_id.clone(),
         parent_session_id: row.parent_session_id.map(str::to_string),
-        artifact_dir: crate::session::artifacts::artifact_dir_path(&inst.id)
+        artifact_dir: aoe_core::session::artifacts::artifact_dir_path(&inst.id)
             .map(|p| p.to_string_lossy().to_string())
             .unwrap_or_default(),
         group_path: row.group_path.to_string(),
@@ -121,7 +122,7 @@ pub(super) fn session_response_from_instance_with_plan(
         status: status.wire_str().to_string(),
         // Only the Daemon's host can check the owner.
         lifecycle_reservation: inst.lifecycle_reservation.clone().map(|reservation| {
-            crate::session::LifecycleReservation {
+            aoe_core::session::LifecycleReservation {
                 owner: None,
                 ..reservation
             }
@@ -171,7 +172,7 @@ pub(super) fn session_response_from_instance_with_plan(
         archived_at: timestamp(row.archived_at),
         ignored_at: timestamp(row.ignored_at),
         hidden_at: timestamp(row.hidden_at),
-        hidden: crate::session::listed_in_hidden(
+        hidden: aoe_core::session::listed_in_hidden(
             row.hidden_at.is_some(),
             row.archived_at.is_some(),
             row.trashed_at.is_some(),
@@ -190,7 +191,7 @@ pub(super) fn session_response_from_instance_with_plan(
         // Overlaid per-profile in list_sessions; see the field doc.
         tie_workdir_to_name: false,
         // Overlaid in list_sessions; single-session responses stay inactive.
-        smart_rename: crate::session::smart_rename::SmartRenameState::Inactive,
+        smart_rename: aoe_core::session::smart_rename::SmartRenameState::Inactive,
         // Overlaid in list_sessions; single-session responses stay false.
         default_name: false,
         has_terminal: inst.terminal_info.is_some(),
@@ -246,7 +247,7 @@ pub(super) fn session_response_from_instance_with_plan(
         // "Fork" affordance and server-side acceptance cannot drift. Custom
         // agents are overlaid in list_sessions, like `acp_capable`.
         acp_can_fork: inst.is_structured()
-            && crate::session::fork::structured_fork_capable(
+            && aoe_core::session::fork::structured_fork_capable(
                 &inst.tool,
                 inst.agent_name.as_deref(),
             ),
@@ -254,9 +255,9 @@ pub(super) fn session_response_from_instance_with_plan(
         // Same agent resolution as `acp_agent` above; computed once here so
         // the web dashboard and native TUI stop mirroring the gate.
         // Config-free; the list overlay refines it from its cached config.
-        keeps_context: crate::agents::acp_transcript_cli_resumable(
+        keeps_context: aoe_core::agents::acp_transcript_cli_resumable(
             &inst.tool,
-            &inst.effective_acp_agent_with(crate::session::config::SessionConfig::default),
+            &inst.effective_acp_agent_with(aoe_core::session::config::SessionConfig::default),
         ),
         agent_profile: agent_profile_wire,
         // A session converted by `attach_project` (#3103) has a real
@@ -289,7 +290,7 @@ pub(super) fn session_response_from_instance_with_plan(
         workspace_cleanup_on_delete: inst.workspace_info.as_ref().map(|w| w.cleanup_on_delete),
         suggestion: inst.suggestion.as_ref().map(|origin| SessionSuggestion {
             provider_id: origin.provider_id.clone(),
-            provider_name: crate::plugin::suggestions::provider_name(&origin.provider_id)
+            provider_name: aoe_core::plugin::suggestions::provider_name(&origin.provider_id)
                 .unwrap_or_else(|| origin.provider_id.clone()),
             id: origin.id.clone(),
             profile: origin.profile.clone(),
@@ -321,7 +322,7 @@ fn outside_repository_cached(path: &str) -> bool {
             return outside;
         }
     }
-    let outside = crate::git::is_outside_repository(std::path::Path::new(path));
+    let outside = aoe_core::git::is_outside_repository(std::path::Path::new(path));
     if let Ok(mut c) = cache.lock() {
         // Sweep on write so paths of deleted Sessions cannot accumulate.
         c.retain(|_, (at, _)| at.elapsed() < TTL);
@@ -333,8 +334,8 @@ fn outside_repository_cached(path: &str) -> bool {
 /// Project a stored `Plan` into the lightweight `PlanSummary` shape the
 /// sidebar consumes. Current step is the first non-Done entry; counts
 /// reflect the persisted step state from the agent's last PlanUpdated.
-pub(super) fn plan_summary_from_plan(plan: crate::acp::state::Plan) -> PlanSummary {
-    use crate::acp::state::PlanStepStatus;
+pub(super) fn plan_summary_from_plan(plan: aoe_core::acp::state::Plan) -> PlanSummary {
+    use aoe_core::acp::state::PlanStepStatus;
     let total = plan.steps.len() as u32;
     let completed = plan
         .steps
@@ -366,7 +367,9 @@ pub(super) fn truncate_title(s: &str, max: usize) -> String {
 pub(super) fn context_resume_for(inst: &Instance) -> ContextResumeAvailability {
     let mut resolved = None;
     context_resume_with(inst, || {
-        resolved.insert(crate::session::resume_profile_config(&inst.source_profile))
+        resolved.insert(aoe_core::session::resume_profile_config(
+            &inst.source_profile,
+        ))
     })
 }
 
@@ -374,7 +377,7 @@ pub(super) fn context_resume_for(inst: &Instance) -> ContextResumeAvailability {
 /// caller, which a projection resolves once per profile.
 pub(super) fn context_resume_with<'a>(
     inst: &Instance,
-    profile_config: impl FnOnce() -> &'a crate::session::ResumeProfileConfig,
+    profile_config: impl FnOnce() -> &'a aoe_core::session::ResumeProfileConfig,
 ) -> ContextResumeAvailability {
     if inst.is_structured() {
         return if inst.fork_pending.is_some() {
@@ -435,14 +438,14 @@ pub(super) fn context_resume_with<'a>(
 /// `agent_detect_as`. Built-in capability is handled separately in the
 /// constructor, so this only covers the custom case.
 pub(super) fn custom_agent_acp_capable(
-    registry: &crate::acp::AgentRegistry,
-    session: &crate::session::config::SessionConfig,
+    registry: &aoe_core::acp::AgentRegistry,
+    session: &aoe_core::session::config::SessionConfig,
     tool: &str,
 ) -> bool {
     session
         .agent_acp_cmd
         .get(tool)
-        .is_some_and(|cmd| crate::acp::AgentSpec::from_acp_cmd(tool, cmd).is_ok())
+        .is_some_and(|cmd| aoe_core::acp::AgentSpec::from_acp_cmd(tool, cmd).is_ok())
         || registry
             .inherited_base(tool, &session.agent_detect_as)
             .is_some()
@@ -454,7 +457,7 @@ fn fingerprint<'a>(
     path: &std::path::Path,
 ) -> &'a Fingerprint {
     seen.entry(path.to_path_buf())
-        .or_insert_with(|| crate::session::config::read_file(path))
+        .or_insert_with(|| aoe_core::session::config::read_file(path))
 }
 
 /// [`fingerprint`] for the `.git` entry, which is compared by its bytes alone.
@@ -463,7 +466,7 @@ fn git_fingerprint<'a>(
     path: &std::path::Path,
 ) -> &'a Fingerprint {
     seen.entry(path.to_path_buf())
-        .or_insert_with(|| crate::session::config::read_file_bytes(path))
+        .or_insert_with(|| aoe_core::session::config::read_file_bytes(path))
 }
 
 /// `(profile, repo config source)` config resolutions kept across requests. Each
@@ -539,10 +542,10 @@ impl<'a> SessionCfgCache<'a> {
             .as_ref()
             .ok()
             .and_then(|bytes| std::str::from_utf8(bytes).ok())
-            .and_then(|content| crate::git::GitWorktree::gitfile_target(project, content));
+            .and_then(|content| aoe_core::git::GitWorktree::gitfile_target(project, content));
         if let Some(main_repo) = gitdir
             .as_deref()
-            .and_then(crate::git::GitWorktree::find_main_repo_from_worktree_gitdir)
+            .and_then(aoe_core::git::GitWorktree::find_main_repo_from_worktree_gitdir)
         {
             return main_repo;
         }
@@ -571,7 +574,7 @@ impl<'a> SessionCfgCache<'a> {
         }
         // A failed discovery falls back uncached, so the next request retries it.
         let Some(source) =
-            crate::session::config::repo_config::discover_repo_config_source(project)
+            aoe_core::session::config::repo_config::discover_repo_config_source(project)
         else {
             return project.to_path_buf();
         };
@@ -592,7 +595,7 @@ impl<'a> SessionCfgCache<'a> {
         let profile = match profile {
             "" => self
                 .default_profile
-                .get_or_insert_with(|| crate::session::config::effective_profile(""))
+                .get_or_insert_with(|| aoe_core::session::config::effective_profile(""))
                 .clone(),
             named => named.to_string(),
         };
@@ -621,7 +624,7 @@ impl<'a> SessionCfgCache<'a> {
                     bytes
                 };
                 let config =
-                    crate::session::config::repo_config::resolve_config_with_repo_source_or_warn(
+                    aoe_core::session::config::repo_config::resolve_config_with_repo_source_or_warn(
                         profile, &key.1, &read,
                     );
                 self.store.entries.insert(
@@ -662,7 +665,7 @@ impl<'a> SessionCfgCache<'a> {
 /// matches no entry verbatim; `load_merged` keeps entries unique by canonical key, so a
 /// verbatim match is the entry the canonical match would pick.
 struct ProfileRegistry {
-    projects: Vec<crate::session::Project>,
+    projects: Vec<aoe_core::session::Project>,
     keys: Option<Vec<String>>,
     targets: HashMap<String, String>,
 }
@@ -681,8 +684,8 @@ impl ProjectRegistryCache {
         }
     }
 
-    fn find(&mut self, profile: &str, project_path: &str) -> Option<&crate::session::Project> {
-        use crate::session::projects::{canonical_key, load_merged};
+    fn find(&mut self, profile: &str, project_path: &str) -> Option<&aoe_core::session::Project> {
+        use aoe_core::session::projects::{canonical_key, load_merged};
         let registry = self
             .by_profile
             .entry(profile.to_string())
@@ -717,7 +720,7 @@ impl ProjectRegistryCache {
         profile: &str,
         scratch: bool,
         project_path: &str,
-        session_cfg: &crate::session::config::SessionConfig,
+        session_cfg: &aoe_core::session::config::SessionConfig,
     ) -> Option<bool> {
         if scratch {
             return session_cfg.scratch_smart_rename.as_override();

@@ -1,14 +1,14 @@
 //! Worker spawn, shutdown, and agent switching.
 
-use crate::time::Timestamp;
+use aoe_core::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use crate::acp::protocol::{
-    SwitchAgentRequest, SwitchAgentResponse, SwitchProviderRequest, SwitchProviderResponse,
-};
 use crate::server::acp_events::{RetryOrigin, RetryStartingGuard};
 use crate::server::acp_reconciler::install_rate_limit_continuation;
 use crate::server::api::find_instance;
+use aoe_core::acp::protocol::{
+    SwitchAgentRequest, SwitchAgentResponse, SwitchProviderRequest, SwitchProviderResponse,
+};
 
 use super::*;
 
@@ -49,7 +49,7 @@ fn not_structured_response() -> Response {
 /// The resume-at instant a manual resume reports, from the session's durable
 /// rate-limit park. A cap park has no schedule, so it uses the fallback.
 fn rate_limit_resume_marker_resets_at(
-    park: Option<&crate::acp::event_store::RateLimitPark>,
+    park: Option<&aoe_core::acp::event_store::RateLimitPark>,
     fallback_resets_at: Timestamp,
 ) -> Option<Timestamp> {
     let park = park?;
@@ -86,7 +86,7 @@ pub(in crate::server::api) async fn rate_limit_resume_probe(
 /// recheck it right before spawning.
 async fn refuse_if_stored_row_shelved(
     state: &AppState,
-    instance: &crate::session::Instance,
+    instance: &aoe_core::session::Instance,
 ) -> Option<Response> {
     match crate::server::api::load_persisted_instance(state, &instance.source_profile, &instance.id)
         .await
@@ -223,7 +223,7 @@ pub async fn spawn_acp(
     // Explicit resume has settled and consumed only the observed native stop.
 
     let request = SpawnRequest {
-        launch_admission: Some(crate::acp::supervisor::LaunchAdmission {
+        launch_admission: Some(aoe_core::acp::supervisor::LaunchAdmission {
             store: native,
             generation: instance.lifecycle_generation,
             namespace: Some(state.profile_namespace.clone()),
@@ -254,7 +254,7 @@ pub async fn spawn_acp(
         .reserve_spawn(
             &id,
             request.resume_kind(),
-            crate::process::worker_registry::ResumeAuthority::Explicit,
+            aoe_core::process::worker_registry::ResumeAuthority::Explicit,
         )
         .await
     {
@@ -384,7 +384,7 @@ fn restart_purge_conflict() -> Response {
 struct AbandonCarried {
     state: Arc<AppState>,
     id: String,
-    carried: crate::acp::acp_client::CarriedPrompts,
+    carried: aoe_core::acp::acp_client::CarriedPrompts,
     armed: bool,
 }
 
@@ -405,21 +405,21 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
         .await
     {
         Ok(restart) => restart,
-        Err(crate::acp::supervisor::RestartClaimConflict::Switch) => {
+        Err(aoe_core::acp::supervisor::RestartClaimConflict::Switch) => {
             return (
                 StatusCode::CONFLICT,
                 "switch_in_progress: an agent switch is already in progress for this session",
             )
                 .into_response();
         }
-        Err(crate::acp::supervisor::RestartClaimConflict::Restart) => {
+        Err(aoe_core::acp::supervisor::RestartClaimConflict::Restart) => {
             return (
                 StatusCode::CONFLICT,
                 "restart_in_progress: a restart is already in progress for this session",
             )
                 .into_response();
         }
-        Err(crate::acp::supervisor::RestartClaimConflict::Purge) => {
+        Err(aoe_core::acp::supervisor::RestartClaimConflict::Purge) => {
             return restart_purge_conflict();
         }
     };
@@ -506,7 +506,7 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
     if restart.is_cancelled() {
         return supervisor_error_response(
             "restart cancelled by a stop request",
-            &crate::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
+            &aoe_core::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
         );
     }
     let Some(instance) = find_instance(&state, &id).await else {
@@ -550,7 +550,7 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
     if restart.is_cancelled() {
         return supervisor_error_response(
             "restart cancelled by a stop request",
-            &crate::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
+            &aoe_core::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
         );
     }
     // Running workers are stopped only after the submission barrier is held.
@@ -560,9 +560,9 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
         // An assigned worker may be mid-turn, and that turn's Stopped is its own.
         let handoff = !carried.is_empty() && !assigned;
         let terminal = if handoff {
-            crate::acp::runner_lifecycle::StopTerminal::Handoff
+            aoe_core::acp::runner_lifecycle::StopTerminal::Handoff
         } else {
-            crate::acp::runner_lifecycle::StopTerminal::Publish
+            aoe_core::acp::runner_lifecycle::StopTerminal::Publish
         };
         restart.carried().extend(carried);
         if let Err(e) = state
@@ -581,10 +581,10 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
     if restart.is_cancelled() {
         return supervisor_error_response(
             "restart cancelled by a stop request",
-            &crate::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
+            &aoe_core::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
         );
     }
-    if state.acp_supervisor.worker_state(&id).await != crate::daemon::AcpWorkerState::Absent {
+    if state.acp_supervisor.worker_state(&id).await != aoe_core::daemon::AcpWorkerState::Absent {
         return (
             StatusCode::CONFLICT,
             "worker_not_stopped: the previous worker has not finished stopping; retry the restart shortly",
@@ -602,7 +602,7 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
         _ = restart.cancellation().cancelled() => {
             return supervisor_error_response(
                 "restart cancelled by a stop request",
-                &crate::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
+                &aoe_core::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
             );
         }
         exclusion = crate::server::acp_sandbox::LaunchExclusion::acquire(state.clone(), &id, true) => {
@@ -656,7 +656,7 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
     if restart.is_cancelled() {
         return supervisor_error_response(
             "restart cancelled by a stop request",
-            &crate::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
+            &aoe_core::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
         );
     }
     let (native, exclusion) = match launch_store_for(&state, &instance, exclusion).await {
@@ -680,7 +680,7 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
     if restart.is_cancelled() {
         return supervisor_error_response(
             "restart cancelled by a stop request",
-            &crate::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
+            &aoe_core::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
         );
     }
     let (sandbox_info, exclusion) = match ensured {
@@ -693,7 +693,7 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
         }
     };
     let request = SpawnRequest {
-        launch_admission: Some(crate::acp::supervisor::LaunchAdmission {
+        launch_admission: Some(aoe_core::acp::supervisor::LaunchAdmission {
             store: native,
             generation: instance.lifecycle_generation,
             namespace: Some(state.profile_namespace.clone()),
@@ -713,7 +713,7 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
     if restart.is_cancelled() {
         return supervisor_error_response(
             "restart cancelled by a stop request",
-            &crate::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
+            &aoe_core::acp::supervisor::SupervisorError::spawn_cancelled(id.clone()),
         );
     }
     let reservation = match state
@@ -721,7 +721,7 @@ async fn restart_acp_inner(state: Arc<AppState>, id: String, req: SpawnAcpReques
         .reserve_for_restart(
             &id,
             request.resume_kind(),
-            crate::process::worker_registry::ResumeAuthority::Explicit,
+            aoe_core::process::worker_registry::ResumeAuthority::Explicit,
             &restart,
         )
         .await
@@ -772,8 +772,8 @@ fn preparation_fault(_id: &str) -> Option<anyhow::Error> {
 
 /// A dormant `Idle` row is resumed too, but is not a Retry from `Stopped`. A `Starting` row
 /// gives `Error` here, but a takeover keeps the attempt it replaces.
-fn retry_origin(instance: &crate::session::Instance) -> RetryOrigin {
-    if instance.status == crate::session::Status::Stopped {
+fn retry_origin(instance: &aoe_core::session::Instance) -> RetryOrigin {
+    if instance.status == aoe_core::session::Status::Stopped {
         RetryOrigin::ResumedStop
     } else {
         RetryOrigin::Error
@@ -782,7 +782,7 @@ fn retry_origin(instance: &crate::session::Instance) -> RetryOrigin {
 
 async fn validate_restart_agent(
     state: &AppState,
-    instance: &crate::session::Instance,
+    instance: &aoe_core::session::Instance,
     agent: &str,
 ) -> Result<(), Response> {
     if !state
@@ -809,7 +809,7 @@ async fn validate_restart_agent(
 async fn begin_stop_effects(
     state: &AppState,
     id: &str,
-) -> crate::acp::supervisor::StopRequestGuard {
+) -> aoe_core::acp::supervisor::StopRequestGuard {
     let request = state
         .acp_supervisor
         .begin_stop_request(id, "user_stopped", None, false)
@@ -853,7 +853,7 @@ pub async fn shutdown_acp(
                 return not_structured_response();
             }
             let _namespace = state.profile_namespace.read().await;
-            if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+            if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
             // A conditional stop claims its turn under the submission guard, as
@@ -957,8 +957,8 @@ pub struct AcpAgentInfo {
     pub name: String,
     pub description: String,
     pub command: String,
-    #[serde(skip_serializing_if = "crate::agents::AgentLifecycle::is_active")]
-    pub lifecycle: crate::agents::AgentLifecycle,
+    #[serde(skip_serializing_if = "aoe_core::agents::AgentLifecycle::is_active")]
+    pub lifecycle: aoe_core::agents::AgentLifecycle,
 }
 
 /// Built-in ACP registry entries the operator policy permits.
@@ -969,8 +969,8 @@ pub async fn list_acp_agents(State(state): State<Arc<AppState>>) -> impl IntoRes
 }
 
 fn acp_agent_entries(
-    registry: &crate::acp::AgentRegistry,
-    policy: &crate::acp::agent_policy::AgentPolicy,
+    registry: &aoe_core::acp::AgentRegistry,
+    policy: &aoe_core::acp::agent_policy::AgentPolicy,
 ) -> Vec<AcpAgentInfo> {
     let mut entries: Vec<AcpAgentInfo> = registry
         .list()
@@ -980,7 +980,7 @@ fn acp_agent_entries(
             name: name.clone(),
             description: spec.description.clone(),
             command: spec.command.clone(),
-            lifecycle: crate::agents::registry_lifecycle(name),
+            lifecycle: aoe_core::agents::registry_lifecycle(name),
         })
         .collect();
     entries.sort_by(|a, b| a.name.cmp(&b.name));
@@ -989,7 +989,7 @@ fn acp_agent_entries(
 
 /// `GET /api/acp/option-catalog`: config options each agent last advertised.
 pub async fn get_option_catalog() -> impl IntoResponse {
-    let catalog = tokio::task::spawn_blocking(crate::acp::option_catalog::load)
+    let catalog = tokio::task::spawn_blocking(aoe_core::acp::option_catalog::load)
         .await
         .unwrap_or_default();
     Json(catalog).into_response()
@@ -999,7 +999,7 @@ pub async fn get_option_catalog() -> impl IntoResponse {
 /// the agent the session is switching away from.
 async fn check_switch_target(
     state: &AppState,
-    instance: &crate::session::Instance,
+    instance: &aoe_core::session::Instance,
     target: &str,
 ) -> Result<String, Response> {
     if !state
@@ -1050,7 +1050,7 @@ async fn complete_agent_switch(
             .acp_supervisor
             .is_current_launch(id, launch_epoch)
             .await,
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     persist_agent_switch(store, id, target, model, exclusion).await
 }
@@ -1062,7 +1062,7 @@ async fn persist_agent_switch(
     model: Option<&str>,
     exclusion: crate::server::acp_sandbox::LaunchExclusion,
 ) -> anyhow::Result<crate::server::acp_sandbox::LaunchExclusion> {
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
     let id = id.to_owned();
     let target = target.to_owned();
     let model = model.map(str::to_owned);
@@ -1071,7 +1071,7 @@ async fn persist_agent_switch(
             let instance = rows
                 .iter_mut()
                 .find(|row| row.id == id)
-                .ok_or(crate::session::SessionGone)?;
+                .ok_or(aoe_core::session::SessionGone)?;
             instance.agent_name = Some(target.clone());
             instance.acp_session_id = None;
             instance.import_pending = None;
@@ -1209,7 +1209,7 @@ pub async fn switch_acp_agent(
     // its mode: clearing it would fall back to the new agent's bypass mode.
     let request = SpawnRequest {
         account: crate::server::acp_reconciler::launch_account(&switched),
-        launch_admission: Some(crate::acp::supervisor::LaunchAdmission {
+        launch_admission: Some(aoe_core::acp::supervisor::LaunchAdmission {
             store: native.clone(),
             generation: instance.lifecycle_generation,
             namespace: Some(state.profile_namespace.clone()),
@@ -1227,7 +1227,7 @@ pub async fn switch_acp_agent(
         fork_from: None,
         seed_history_replay: false,
         prior_conversation: false,
-        sandbox_continuation: crate::acp::supervisor::SandboxContinuation::Fresh,
+        sandbox_continuation: aoe_core::acp::supervisor::SandboxContinuation::Fresh,
         claude_store_pin: None,
         proxy: None,
         ..spawn_request_for(&instance, target.clone(), sandbox_info)
@@ -1239,8 +1239,8 @@ pub async fn switch_acp_agent(
         .acp_supervisor
         .reserve_spawn(
             &id,
-            crate::acp::supervisor::ResumeKind::SpawnFirst,
-            crate::process::worker_registry::ResumeAuthority::Explicit,
+            aoe_core::acp::supervisor::ResumeKind::SpawnFirst,
+            aoe_core::process::worker_registry::ResumeAuthority::Explicit,
         )
         .await
     {
@@ -1262,7 +1262,7 @@ pub async fn switch_acp_agent(
             }
             Err(error) => return launch_error_response("agent switch completion", &error),
         };
-    crate::telemetry::consent::bump(&state.telemetry_structured.agent_switches);
+    aoe_core::telemetry::consent::bump(&state.telemetry_structured.agent_switches);
 
     let reason = req
         .reason
@@ -1302,11 +1302,11 @@ const PROVIDER_DEFAULT_MODEL: &str = "default";
 /// a model id that belongs to the previous provider.
 async fn persist_provider_switch(
     store: Arc<crate::server::session_store::NativeSessionStore>,
-    expected: &crate::session::Instance,
+    expected: &aoe_core::session::Instance,
     provider: &str,
     exclusion: crate::server::acp_sandbox::LaunchExclusion,
 ) -> anyhow::Result<crate::server::acp_sandbox::LaunchExclusion> {
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
     let expected = expected.clone();
     let provider = provider.to_owned();
     tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
@@ -1317,7 +1317,7 @@ async fn persist_provider_switch(
             let row = rows
                 .iter_mut()
                 .find(|row| row.id == expected.id)
-                .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+                .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
             anyhow::ensure!(
                 row.lifecycle_generation == expected.lifecycle_generation
                     && row.title == expected.title
@@ -1325,7 +1325,7 @@ async fn persist_provider_switch(
                     && row.is_structured()
                     && row.launch_is_finalized()
                     && row.terminal_handoff.is_none(),
-                crate::session::LifecycleReservationError::Superseded
+                aoe_core::session::LifecycleReservationError::Superseded
             );
             row.ensure_startable()?;
             row.agent_provider = Some(provider.clone());
@@ -1362,13 +1362,13 @@ pub async fn switch_acp_provider(
         Err(rej) => return rej.into_response(),
     };
     let provider = req.provider.trim().to_string();
-    if !crate::session::environment::AGENT_PROVIDERS.contains(&provider.as_str()) {
+    if !aoe_core::session::environment::AGENT_PROVIDERS.contains(&provider.as_str()) {
         return super::super::api_error(
             StatusCode::BAD_REQUEST,
             "unknown_provider",
             format!(
                 "unknown provider {provider:?}; expected one of {}",
-                crate::session::environment::AGENT_PROVIDERS.join(", ")
+                aoe_core::session::environment::AGENT_PROVIDERS.join(", ")
             ),
         );
     }
@@ -1464,7 +1464,7 @@ pub async fn switch_acp_provider(
             .into_response();
     }
     // No provider mutation until the previous runner is proven absent.
-    if state.acp_supervisor.worker_state(&id).await != crate::daemon::AcpWorkerState::Absent {
+    if state.acp_supervisor.worker_state(&id).await != aoe_core::daemon::AcpWorkerState::Absent {
         return super::super::api_error(
             StatusCode::CONFLICT,
             "worker_not_stopped",
@@ -1510,7 +1510,7 @@ pub async fn switch_acp_provider(
     };
 
     let request = SpawnRequest {
-        launch_admission: Some(crate::acp::supervisor::LaunchAdmission {
+        launch_admission: Some(aoe_core::acp::supervisor::LaunchAdmission {
             store: native,
             generation: instance.lifecycle_generation,
             namespace: Some(state.profile_namespace.clone()),
@@ -1525,7 +1525,7 @@ pub async fn switch_acp_provider(
         .reserve_spawn(
             &id,
             request.resume_kind(),
-            crate::process::worker_registry::ResumeAuthority::Explicit,
+            aoe_core::process::worker_registry::ResumeAuthority::Explicit,
         )
         .await
     {
@@ -1557,14 +1557,14 @@ pub async fn switch_acp_provider(
 mod tests {
     use super::*;
 
-    async fn durable_stop_state(row: crate::session::Instance) -> Arc<AppState> {
+    async fn durable_stop_state(row: aoe_core::session::Instance) -> Arc<AppState> {
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
         let state = crate::server::test_support::build_test_app_state(vec![row]);
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
         state
     }
 
-    async fn assert_reconstructed_stop_does_not_resume(row: crate::session::Instance) {
+    async fn assert_reconstructed_stop_does_not_resume(row: aoe_core::session::Instance) {
         use std::sync::atomic::{AtomicUsize, Ordering};
         let starts = Arc::new(AtomicUsize::new(0));
         let calls = starts.clone();
@@ -1573,7 +1573,7 @@ mod tests {
             Arc::new(move |_, _| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 Box::pin(async {
-                    Err(crate::acp::acp_client::AcpError::Spawn(
+                    Err(aoe_core::acp::acp_client::AcpError::Spawn(
                         "unexpected automatic launch".into(),
                     ))
                 })
@@ -1595,17 +1595,17 @@ mod tests {
     }
 
     #[cfg(unix)]
-    async fn live_stop_runner(row: &crate::session::Instance) -> tokio::process::Child {
+    async fn live_stop_runner(row: &aoe_core::session::Instance) -> tokio::process::Child {
         let child = tokio::process::Command::new("sleep")
             .arg("60")
             .process_group(0)
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let record = crate::process::worker_registry::WorkerRecord::new(
+        let record = aoe_core::process::worker_registry::WorkerRecord::new(
             row.id.clone(),
             child.id().unwrap(),
-            crate::process::worker_registry::socket_path_for(&row.id).unwrap(),
+            aoe_core::process::worker_registry::socket_path_for(&row.id).unwrap(),
             "sleep".into(),
             "claude".into(),
             PathBuf::from(&row.project_path),
@@ -1617,7 +1617,7 @@ mod tests {
         )
         .with_generation(71);
         assert!(record.runner_identity.is_some());
-        crate::process::worker_registry::save(&record).unwrap();
+        aoe_core::process::worker_registry::save(&record).unwrap();
         child
     }
 
@@ -1625,9 +1625,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn rest_user_stop_retires_active_and_already_stopped_native_rows_durably() {
-        use crate::session::{Instance, Status, Storage, View};
+        use aoe_core::session::{Instance, Status, Storage, View};
         for status in [Status::Running, Status::Stopped] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let project = tempfile::tempdir().unwrap();
             let mut row = Instance::new("durable DELETE", project.path().to_str().unwrap());
             row.source_profile = "default".into();
@@ -1635,14 +1635,14 @@ mod tests {
             row.status = status;
             let state = durable_stop_state(row.clone()).await;
             let mut runner = live_stop_runner(&row).await;
-            let record = crate::process::worker_registry::load_strict(&row.id)
+            let record = aoe_core::process::worker_registry::load_strict(&row.id)
                 .unwrap()
                 .unwrap();
             state
                 .acp_supervisor
                 .test_install_attached(
                     &row.id,
-                    crate::acp::runner_lifecycle::RunnerIdentity::from_record(&record),
+                    aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(&record),
                 )
                 .await;
             let response = shutdown_acp(
@@ -1658,7 +1658,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert!(!exit.success());
-            assert!(crate::process::worker_registry::load(&row.id)
+            assert!(aoe_core::process::worker_registry::load(&row.id)
                 .unwrap()
                 .is_none());
             let stopped = Storage::open_unwatched("default")
@@ -1677,18 +1677,18 @@ mod tests {
                 .unwrap_or_else(|response| panic!("resume failed: {}", response.status()));
             assert_eq!(resumed.status, Status::Idle);
             assert!(!resumed.is_idle_dormant());
-            let admission = crate::acp::supervisor::LaunchAdmission {
+            let admission = aoe_core::acp::supervisor::LaunchAdmission {
                 store: Arc::new(Storage::open_unwatched("default").unwrap()),
                 generation: resumed.lifecycle_generation,
                 namespace: None,
             };
-            let mut child = crate::acp::supervisor::with_durable_launch(
+            let mut child = aoe_core::acp::supervisor::with_durable_launch(
                 Some(admission),
                 row.id.clone(),
                 || {
-                    std::process::Command::new("true")
-                        .spawn()
-                        .map_err(|error| crate::acp::acp_client::AcpError::Spawn(error.to_string()))
+                    std::process::Command::new("true").spawn().map_err(|error| {
+                        aoe_core::acp::acp_client::AcpError::Spawn(error.to_string())
+                    })
                 },
             )
             .await
@@ -1701,8 +1701,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn late_assigned_frame_preserves_acknowledged_stop_and_selected_store() {
-        use crate::acp::protocol::AcpBroadcastFrame;
-        use crate::session::{
+        use aoe_core::acp::protocol::AcpBroadcastFrame;
+        use aoe_core::session::{
             ConversationBinding, ConversationProvenance, ExecutionBinding, Instance, Status,
             Storage, View,
         };
@@ -1711,7 +1711,7 @@ mod tests {
         for (first_assignment, retire) in
             [(true, true), (false, true), (true, false), (false, false)]
         {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let project = tempfile::tempdir().unwrap();
             let selected_store = project.path().join("selected-claude-store");
             std::fs::create_dir(&selected_store).unwrap();
@@ -1740,14 +1740,14 @@ mod tests {
             row.acp_session_id = (!first_assignment).then(|| sid.to_owned());
             let state = durable_stop_state(row.clone()).await;
             let mut runner = live_stop_runner(&row).await;
-            let record = crate::process::worker_registry::load_strict(&row.id)
+            let record = aoe_core::process::worker_registry::load_strict(&row.id)
                 .unwrap()
                 .unwrap();
             state
                 .acp_supervisor
                 .test_install_attached(
                     &row.id,
-                    crate::acp::runner_lifecycle::RunnerIdentity::from_record(&record),
+                    aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(&record),
                 )
                 .await;
             let old_epoch = state.acp_supervisor.running_lease(&row.id).unwrap().epoch();
@@ -1762,7 +1762,7 @@ mod tests {
                 .acp_supervisor
                 .running_lease(&row.id)
                 .unwrap()
-                .set_admission(Some(crate::acp::supervisor::LaunchAdmission {
+                .set_admission(Some(aoe_core::acp::supervisor::LaunchAdmission {
                     store: native,
                     generation: row.lifecycle_generation,
                     namespace: Some(state.profile_namespace.clone()),
@@ -1777,7 +1777,7 @@ mod tests {
             })
             .await
             .expect("listener subscribed");
-            let event = crate::acp::Event::AcpSessionAssigned {
+            let event = aoe_core::acp::Event::AcpSessionAssigned {
                 acp_session_id: sid.into(),
             };
             state.acp_event_store.record(&row.id, 1, &event).unwrap();
@@ -1819,7 +1819,7 @@ mod tests {
                     .unwrap();
                 assert!(!exit.success());
                 assert!(!state.acp_supervisor.is_owned(&row.id).await);
-                assert!(crate::process::worker_registry::load(&row.id)
+                assert!(aoe_core::process::worker_registry::load(&row.id)
                     .unwrap()
                     .is_none());
                 Status::Stopped
@@ -1924,8 +1924,8 @@ mod tests {
                 .acp_supervisor
                 .reserve_spawn(
                     &row.id,
-                    crate::acp::supervisor::ResumeKind::Spawn,
-                    crate::process::worker_registry::ResumeAuthority::Explicit,
+                    aoe_core::acp::supervisor::ResumeKind::Spawn,
+                    aoe_core::process::worker_registry::ResumeAuthority::Explicit,
                 )
                 .await
                 .unwrap();
@@ -1933,17 +1933,17 @@ mod tests {
             assert!(!state
                 .acp_supervisor
                 .test_cancel_requested(reservation.lease()));
-            let mut child = crate::acp::supervisor::with_durable_launch(
-                Some(crate::acp::supervisor::LaunchAdmission {
+            let mut child = aoe_core::acp::supervisor::with_durable_launch(
+                Some(aoe_core::acp::supervisor::LaunchAdmission {
                     store: Arc::new(Storage::open_unwatched("default").unwrap()),
                     generation: resumed.lifecycle_generation,
                     namespace: None,
                 }),
                 row.id.clone(),
                 || {
-                    std::process::Command::new("true")
-                        .spawn()
-                        .map_err(|error| crate::acp::acp_client::AcpError::Spawn(error.to_string()))
+                    std::process::Command::new("true").spawn().map_err(|error| {
+                        aoe_core::acp::acp_client::AcpError::Spawn(error.to_string())
+                    })
                 },
             )
             .await
@@ -1955,7 +1955,7 @@ mod tests {
             drop(reservation);
             assert_eq!(
                 state.acp_supervisor.worker_state(&row.id).await,
-                crate::daemon::AcpWorkerState::Absent,
+                aoe_core::daemon::AcpWorkerState::Absent,
                 "dropping an unpublished construction abandons its lease; no worker needs shutdown"
             );
         }
@@ -1964,9 +1964,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn rest_user_stop_fences_prebirth_launch_before_http_cancellation() {
-        use crate::session::{Instance, LifecycleOperation, Status, Storage, View};
+        use aoe_core::session::{Instance, LifecycleOperation, Status, Storage, View};
         for cancel_http in [false, true] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let project = tempfile::tempdir().unwrap();
             let mut row = Instance::new("prebirth DELETE", project.path().to_str().unwrap());
             row.source_profile = "default".into();
@@ -1984,8 +1984,8 @@ mod tests {
                 .acp_supervisor
                 .reserve_spawn(
                     &row.id,
-                    crate::acp::supervisor::ResumeKind::SpawnFirst,
-                    crate::process::worker_registry::ResumeAuthority::Automatic,
+                    aoe_core::acp::supervisor::ResumeKind::SpawnFirst,
+                    aoe_core::process::worker_registry::ResumeAuthority::Automatic,
                 )
                 .await
                 .unwrap();
@@ -2025,18 +2025,18 @@ mod tests {
                 Some(request)
             };
 
-            let admission = crate::acp::supervisor::LaunchAdmission {
+            let admission = aoe_core::acp::supervisor::LaunchAdmission {
                 store: Arc::new(Storage::open_unwatched("default").unwrap()),
                 generation: old_generation,
                 namespace: None,
             };
-            let late_birth = crate::acp::supervisor::with_durable_launch(
+            let late_birth = aoe_core::acp::supervisor::with_durable_launch(
                 Some(admission),
                 row.id.clone(),
                 || {
-                    std::process::Command::new("true")
-                        .spawn()
-                        .map_err(|error| crate::acp::acp_client::AcpError::Spawn(error.to_string()))
+                    std::process::Command::new("true").spawn().map_err(|error| {
+                        aoe_core::acp::acp_client::AcpError::Spawn(error.to_string())
+                    })
                 },
             )
             .await;
@@ -2065,8 +2065,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn explicit_resume_cannot_consume_a_newer_native_stop() {
-        use crate::session::{Instance, Status, Storage, View};
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::session::{Instance, Status, Storage, View};
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
         let mut row = Instance::new("newer stop", project.path().to_str().unwrap());
         row.source_profile = "default".into();
@@ -2118,7 +2118,7 @@ mod tests {
         assert_eq!(retained.lifecycle_generation, newer.lifecycle_generation);
         assert_eq!(retained.status, Status::Stopped);
         assert!(retained.is_idle_dormant());
-        let stop_path = crate::process::worker_registry::workers_dir()
+        let stop_path = aoe_core::process::worker_registry::workers_dir()
             .unwrap()
             .join(format!("{}.stop", row.id));
         std::fs::write(&stop_path, b"undecodable stop intent").unwrap();
@@ -2142,8 +2142,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn rest_stop_rejects_wrong_view_missing_and_uncommitted_targets() {
-        use crate::session::{Instance, Status, Storage};
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::session::{Instance, Status, Storage};
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
         let mut row = Instance::new("terminal DELETE", project.path().to_str().unwrap());
         row.source_profile = "default".into();
@@ -2179,13 +2179,13 @@ mod tests {
         assert_eq!(retained.status, Status::Running);
         assert_eq!(retained.lifecycle_generation, row.lifecycle_generation);
         assert!(!retained.is_idle_dormant());
-        state.instances.write().await[0].view = crate::session::View::Structured;
+        state.instances.write().await[0].view = aoe_core::session::View::Structured;
         let reservation = state
             .acp_supervisor
             .reserve_spawn(
                 &row.id,
-                crate::acp::supervisor::ResumeKind::SpawnFirst,
-                crate::process::worker_registry::ResumeAuthority::Automatic,
+                aoe_core::acp::supervisor::ResumeKind::SpawnFirst,
+                aoe_core::process::worker_registry::ResumeAuthority::Automatic,
             )
             .await
             .unwrap();
@@ -2216,12 +2216,14 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn restart_returns_purge_conflict_at_claim_and_replacement_admission() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
-        let mut row =
-            crate::session::Instance::new("restart during purge", project.path().to_str().unwrap());
+        let mut row = aoe_core::session::Instance::new(
+            "restart during purge",
+            project.path().to_str().unwrap(),
+        );
         row.source_profile = "default".into();
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         row.agent_name = Some("claude".into());
         let id = row.id.clone();
         let state = durable_stop_state(row).await;
@@ -2291,9 +2293,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn restart_claim_rejects_spawn_and_switches_without_mutating_session() {
-        use crate::session::{Instance, Storage, View};
+        use aoe_core::session::{Instance, Storage, View};
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
         let mut row = Instance::new("restart claim", project.path().to_str().unwrap());
         row.source_profile = "default".into();
@@ -2309,7 +2311,7 @@ mod tests {
             .try_begin_restart_with_reason(&id)
             .await
             .unwrap();
-        let provider = crate::session::environment::AGENT_PROVIDERS
+        let provider = aoe_core::session::environment::AGENT_PROVIDERS
             .iter()
             .find(|provider| **provider != "anthropic")
             .unwrap()
@@ -2356,7 +2358,7 @@ mod tests {
         assert_eq!(stored.agent_name.as_deref(), Some("claude"));
         assert_eq!(
             state.acp_supervisor.worker_state(&id).await,
-            crate::daemon::AcpWorkerState::Absent
+            aoe_core::daemon::AcpWorkerState::Absent
         );
         drop(claim);
     }
@@ -2366,9 +2368,9 @@ mod tests {
     async fn restart_cancels_a_spawn_while_it_holds_submission_and_instance_locks() {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
-        let _home = crate::session::test_support::isolate_app_dir();
-        let mut instance = crate::session::Instance::new("restart", "/tmp/aoe-restart-api");
-        instance.view = crate::session::View::Structured;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let mut instance = aoe_core::session::Instance::new("restart", "/tmp/aoe-restart-api");
+        instance.view = aoe_core::session::View::Structured;
         instance.source_profile = "default".into();
         let id = instance.id.clone();
         crate::server::test_support::seed_instances_on_disk_for_test(
@@ -2378,7 +2380,7 @@ mod tests {
 
         let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
         let calls = Arc::new(AtomicUsize::new(0));
-        let launcher: crate::acp::supervisor::Launcher = {
+        let launcher: aoe_core::acp::supervisor::Launcher = {
             let calls = Arc::clone(&calls);
             Arc::new(move |config, _session_id| {
                 let call = calls.fetch_add(1, Ordering::SeqCst);
@@ -2389,7 +2391,7 @@ mod tests {
                         .expect("supervisor retains launch lease");
                     started.send(call).expect("test receiver remains open");
                     lease.cancellation().cancelled().await;
-                    Err(crate::acp::acp_client::AcpError::Spawn(
+                    Err(aoe_core::acp::acp_client::AcpError::Spawn(
                         "launch cancelled before runner birth".into(),
                     ))
                 })
@@ -2491,17 +2493,17 @@ mod tests {
         assert!(String::from_utf8_lossy(&body).starts_with("spawn_cancelled:"));
         assert_eq!(
             state.acp_supervisor.worker_state(&id).await,
-            crate::daemon::AcpWorkerState::Absent
+            aoe_core::daemon::AcpWorkerState::Absent
         );
     }
 
     #[tokio::test]
     #[serial_test::serial]
     async fn unhealthy_shutdown_does_not_cancel_a_pending_spawn() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut instance =
-            crate::session::Instance::new("unhealthy-stop", "/tmp/aoe-unhealthy-stop");
-        instance.view = crate::session::View::Structured;
+            aoe_core::session::Instance::new("unhealthy-stop", "/tmp/aoe-unhealthy-stop");
+        instance.view = aoe_core::session::View::Structured;
         instance.source_profile = "default".into();
         let id = instance.id.clone();
         crate::server::test_support::seed_instances_on_disk_for_test(
@@ -2510,8 +2512,8 @@ mod tests {
         );
         let state = crate::server::test_support::build_test_app_state(vec![instance]);
         let pending = state.acp_supervisor.begin_spawn_request(&id).unwrap();
-        *state.canonical_health.write().await = crate::daemon::RuntimeHealth::Degraded {
-            code: crate::daemon::ReloadFailureCode::Metadata,
+        *state.canonical_health.write().await = aoe_core::daemon::RuntimeHealth::Degraded {
+            code: aoe_core::daemon::ReloadFailureCode::Metadata,
             profiles: Vec::new(),
         };
         let response = shutdown_acp(
@@ -2542,9 +2544,10 @@ mod tests {
                 true,
             ),
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
-            let mut instance = crate::session::Instance::new(id, "/tmp/aoe-invalid-restart-agent");
-            instance.view = crate::session::View::Structured;
+            let _home = aoe_core::session::test_support::isolate_app_dir();
+            let mut instance =
+                aoe_core::session::Instance::new(id, "/tmp/aoe-invalid-restart-agent");
+            instance.view = aoe_core::session::View::Structured;
             instance.agent_name = Some("claude".into());
             instance.source_profile = "default".into();
             let id = instance.id.clone();
@@ -2558,7 +2561,7 @@ mod tests {
                 .test_insert_worker_cmd_recording(&id)
                 .await;
             if restrict {
-                crate::session::config::update_config(|config| {
+                aoe_core::session::config::update_config(|config| {
                     config.acp.restrict_agents = true;
                     config.acp.allowed_agents = vec!["claude".into()];
                 })
@@ -2580,7 +2583,7 @@ mod tests {
             assert_eq!(response.status(), expected, "agent={agent}");
             assert_eq!(
                 state.acp_supervisor.worker_state(&id).await,
-                crate::daemon::AcpWorkerState::Running,
+                aoe_core::daemon::AcpWorkerState::Running,
                 "invalid target must leave the existing worker live"
             );
             state.acp_supervisor.test_flush_worker_commands(&id).await;
@@ -2758,9 +2761,9 @@ mod tests {
             },
         ];
         for case in cases {
-            let _home = crate::session::test_support::isolate_app_dir();
-            let mut instance = crate::session::Instance::new("carry", "/tmp/aoe-restart-carry");
-            instance.view = crate::session::View::Structured;
+            let _home = aoe_core::session::test_support::isolate_app_dir();
+            let mut instance = aoe_core::session::Instance::new("carry", "/tmp/aoe-restart-carry");
+            instance.view = aoe_core::session::View::Structured;
             instance.agent_name = Some("claude".into());
             instance.source_profile = "default".into();
             let id = instance.id.clone();
@@ -2774,7 +2777,7 @@ mod tests {
             let (resume_tx, resume_rx) = tokio::sync::oneshot::channel::<()>();
             let resume_rx = Arc::new(std::sync::Mutex::new(Some(resume_rx)));
             let replacement = case.replacement;
-            let launcher: crate::acp::supervisor::Launcher = Arc::new(move |config, _| {
+            let launcher: aoe_core::acp::supervisor::Launcher = Arc::new(move |config, _| {
                 let (seen, started) = (seen_tx.clone(), started_tx.clone());
                 let resume = resume_rx.lock().unwrap().take();
                 Box::pin(async move {
@@ -2796,7 +2799,7 @@ mod tests {
                         seen.send(carried.take_texts_for_test())
                             .expect("test receiver remains open");
                     }
-                    Err(crate::acp::acp_client::AcpError::Spawn(
+                    Err(aoe_core::acp::acp_client::AcpError::Spawn(
                         "replacement ends the launch".into(),
                     ))
                 })
@@ -2814,7 +2817,7 @@ mod tests {
                 .acp_supervisor
                 .test_current_lease(&id)
                 .expect("worker installed");
-            old_lease.set_carried_prompts(crate::acp::acp_client::CarriedPrompts::for_test(
+            old_lease.set_carried_prompts(aoe_core::acp::acp_client::CarriedPrompts::for_test(
                 case.carried,
             ));
             for text in case.prompts {
@@ -2888,7 +2891,7 @@ mod tests {
                 .replay_from(&id, 0)
                 .into_iter()
                 .filter_map(|(_, event)| match event {
-                    crate::acp::Event::Stopped { reason, .. } => Some(reason),
+                    aoe_core::acp::Event::Stopped { reason, .. } => Some(reason),
                     _ => None,
                 })
                 .collect();
@@ -2905,10 +2908,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn restart_survives_request_cancellation_after_worker_retirement() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut instance =
-            crate::session::Instance::new("restart-disconnect", "/tmp/aoe-restart-disconnect");
-        instance.view = crate::session::View::Structured;
+            aoe_core::session::Instance::new("restart-disconnect", "/tmp/aoe-restart-disconnect");
+        instance.view = aoe_core::session::View::Structured;
         instance.agent_name = Some("claude".into());
         instance.source_profile = "default".into();
         let id = instance.id.clone();
@@ -2944,7 +2947,7 @@ mod tests {
         };
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             while state.acp_supervisor.worker_state(&id).await
-                != crate::daemon::AcpWorkerState::Absent
+                != aoe_core::daemon::AcpWorkerState::Absent
             {
                 tokio::task::yield_now().await;
             }
@@ -2956,7 +2959,7 @@ mod tests {
         drop(guard);
         tokio::time::timeout(std::time::Duration::from_secs(3), async {
             while state.acp_supervisor.worker_state(&id).await
-                != crate::daemon::AcpWorkerState::Running
+                != aoe_core::daemon::AcpWorkerState::Running
             {
                 tokio::task::yield_now().await;
             }
@@ -2980,7 +2983,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn an_agent_switch_persists_its_model_to_both_stores() {
-        use crate::session::test_support::isolate_app_dir;
+        use aoe_core::session::test_support::isolate_app_dir;
         let profile = "default";
 
         // (requested model, yolo, what both stores must hold afterwards)
@@ -2989,8 +2992,8 @@ mod tests {
             (None, true, None),
         ] {
             let _tmp = isolate_app_dir();
-            let mut inst = crate::session::Instance::new("claude", "/tmp/aoe-switch-model");
-            inst.view = crate::session::View::Structured;
+            let mut inst = aoe_core::session::Instance::new("claude", "/tmp/aoe-switch-model");
+            inst.view = aoe_core::session::View::Structured;
             inst.source_profile = profile.into();
             inst.agent_name = Some("claude".to_string());
             inst.agent_model = Some("claude-fable-5-1".to_string());
@@ -3048,11 +3051,11 @@ mod tests {
     async fn a_failed_agent_switch_write_stops_the_target_and_a_retry_recovers() {
         use crate::server::test_support as support;
         let profile = "default";
-        let _tmp = crate::session::test_support::isolate_app_dir();
+        let _tmp = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
-        let mut inst = crate::session::Instance::new("claude", project.path().to_str().unwrap());
-        inst.view = crate::session::View::Structured;
-        inst.status = crate::session::Status::Idle;
+        let mut inst = aoe_core::session::Instance::new("claude", project.path().to_str().unwrap());
+        inst.view = aoe_core::session::View::Structured;
+        inst.status = aoe_core::session::Status::Idle;
         inst.source_profile = profile.to_string();
         inst.agent_name = Some("claude".to_string());
         inst.acp_effort = Some("high".to_string());
@@ -3066,7 +3069,7 @@ mod tests {
             switch_acp_agent(
                 State(state.clone()),
                 Path(id.clone()),
-                Ok(Json(crate::acp::protocol::SwitchAgentRequest {
+                Ok(Json(aoe_core::acp::protocol::SwitchAgentRequest {
                     target: "codex".to_string(),
                     model: None,
                     reason: None,
@@ -3081,7 +3084,7 @@ mod tests {
                 .replay_from(&id, 0)
                 .iter()
                 .filter(|(_, event)| {
-                    matches!(event, crate::acp::state::Event::AgentSwitched { .. })
+                    matches!(event, aoe_core::acp::state::Event::AgentSwitched { .. })
                 })
                 .count()
         };
@@ -3100,7 +3103,7 @@ mod tests {
         );
         assert_eq!(
             state.acp_supervisor.worker_state(&id).await,
-            crate::daemon::AcpWorkerState::Absent,
+            aoe_core::daemon::AcpWorkerState::Absent,
             "the target worker is stopped"
         );
         assert_eq!(switched(), 0);
@@ -3149,14 +3152,14 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_provider_switch_persists_the_pick_and_resets_the_model() {
-        use crate::session::test_support::isolate_app_dir;
+        use aoe_core::session::test_support::isolate_app_dir;
         let profile = "default";
 
-        for provider in crate::session::environment::AGENT_PROVIDERS {
+        for provider in aoe_core::session::environment::AGENT_PROVIDERS {
             let _tmp = isolate_app_dir();
-            let mut inst = crate::session::Instance::new("claude", "/tmp/aoe-switch-provider");
+            let mut inst = aoe_core::session::Instance::new("claude", "/tmp/aoe-switch-provider");
             inst.source_profile = profile.into();
-            inst.view = crate::session::View::Structured;
+            inst.view = aoe_core::session::View::Structured;
             inst.agent_name = Some("claude".to_string());
             inst.agent_model = Some("claude-fable-5-1".to_string());
             inst.acp_effort = Some("high".to_string());
@@ -3204,7 +3207,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_provider_switch_refuses_a_busy_or_unsettled_worker() {
-        use crate::session::test_support::isolate_app_dir;
+        use aoe_core::session::test_support::isolate_app_dir;
         let profile = "default";
 
         for (case, code) in [
@@ -3212,9 +3215,10 @@ mod tests {
             ("unproven stop", "worker_not_stopped"),
         ] {
             let _tmp = isolate_app_dir();
-            let mut inst = crate::session::Instance::new("claude", "/tmp/aoe-switch-provider-gate");
+            let mut inst =
+                aoe_core::session::Instance::new("claude", "/tmp/aoe-switch-provider-gate");
             inst.source_profile = profile.into();
-            inst.view = crate::session::View::Structured;
+            inst.view = aoe_core::session::View::Structured;
             inst.agent_name = Some("claude".to_string());
             inst.agent_model = Some("claude-fable-5-1".to_string());
             let id = inst.id.clone();
@@ -3225,7 +3229,7 @@ mod tests {
             let state = crate::server::test_support::build_test_app_state(vec![inst]);
             if code == "turn_active" {
                 state.acp_supervisor.test_insert_worker(&id).await;
-                let prompt = crate::acp::state::Event::UserPromptSent {
+                let prompt = aoe_core::acp::state::Event::UserPromptSent {
                     merged_prompt_ids: Vec::new(),
                     prompt_id: None,
                     text: "still working".to_string(),
@@ -3233,7 +3237,7 @@ mod tests {
                     synthesized: false,
                     origin_plugin: None,
                     origin_session: None,
-                    origin: crate::daemon::PromptOrigin::Unknown,
+                    origin: aoe_core::daemon::PromptOrigin::Unknown,
                 };
                 state
                     .acp_event_store
@@ -3285,7 +3289,7 @@ mod tests {
     /// The state of a daemon that holds `inst` on disk and in memory: a launch opens the
     /// stored row, so a row only in memory is a session whose source is unavailable.
     #[cfg(unix)]
-    async fn seeded_state(mut inst: crate::session::Instance) -> Arc<AppState> {
+    async fn seeded_state(mut inst: aoe_core::session::Instance) -> Arc<AppState> {
         inst.source_profile = "default".to_string();
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![inst.clone()]);
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
@@ -3297,23 +3301,23 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_gate_acp_ensure_is_409() {
-        use crate::session::SandboxLoginRequired;
-        let app_dir = crate::session::test_support::isolate_app_dir();
-        let _auth = crate::session::test_support::unset_claude_auth_routes();
+        use aoe_core::session::SandboxLoginRequired;
+        let app_dir = aoe_core::session::test_support::isolate_app_dir();
+        let _auth = aoe_core::session::test_support::unset_claude_auth_routes();
         let (_runtime, calls) =
-            crate::session::test_support::failing_container_runtime(app_dir.path());
-        crate::session::config::update_config(|c| {
+            aoe_core::session::test_support::failing_container_runtime(app_dir.path());
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential =
-                crate::session::config::SharedCredentialMode::SeparateLogin;
+                aoe_core::session::config::SharedCredentialMode::SeparateLogin;
         })
         .unwrap();
         let root = app_dir.path().join(".claude").join("sandbox-v2");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join(".credentials.json"), "{}").unwrap();
-        let mut inst = crate::session::Instance::new("login gate", "/tmp/aoe-login-gate-acp");
-        inst.view = crate::session::View::Structured;
+        let mut inst = aoe_core::session::Instance::new("login gate", "/tmp/aoe-login-gate-acp");
+        inst.view = aoe_core::session::View::Structured;
         inst.agent_name = Some("claude".to_string());
-        inst.sandbox_info = Some(crate::session::SandboxInfo {
+        inst.sandbox_info = Some(aoe_core::session::SandboxInfo {
             provider: None,
             enabled: true,
             container_id: None,
@@ -3351,7 +3355,7 @@ mod tests {
         };
         assert_eq!(
             err.downcast_ref::<SandboxLoginRequired>(),
-            Some(&crate::session::test_support::login_required_under(
+            Some(&aoe_core::session::test_support::login_required_under(
                 "claude",
                 app_dir.path()
             )),
@@ -3381,7 +3385,7 @@ mod tests {
                 "error": "sandbox_login_required",
                 "message": "sandbox login required for claude: run `aoe sandbox login --tool claude`",
                 "tool": "claude",
-                "profile": crate::session::config::effective_profile(""),
+                "profile": aoe_core::session::config::effective_profile(""),
             })
         );
         assert!(!state.acp_supervisor.is_running(&id).await);
@@ -3401,29 +3405,30 @@ mod tests {
     #[serial_test::serial]
     async fn sandbox_login_gate_acp_spawn_admits_a_request_only_api_key() {
         const SECRET: &str = "sk-ant-request-only-secret-0123456789";
-        let app_dir = crate::session::test_support::isolate_app_dir();
+        let app_dir = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, calls) =
-            crate::session::test_support::failing_container_runtime(app_dir.path());
-        let _unset = crate::session::test_support::EnvGuard::unset(&[
+            aoe_core::session::test_support::failing_container_runtime(app_dir.path());
+        let _unset = aoe_core::session::test_support::EnvGuard::unset(&[
             "ANTHROPIC_API_KEY",
             "ANTHROPIC_AUTH_TOKEN",
             "CLAUDE_CODE_OAUTH_TOKEN",
             "CLAUDE_CODE_USE_BEDROCK",
             "CLAUDE_CODE_USE_VERTEX",
         ]);
-        let logs = crate::session::test_support::LogCapture::start();
-        crate::session::config::update_config(|c| {
+        let logs = aoe_core::session::test_support::LogCapture::start();
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential =
-                crate::session::config::SharedCredentialMode::SeparateLogin;
+                aoe_core::session::config::SharedCredentialMode::SeparateLogin;
         })
         .unwrap();
         let root = app_dir.path().join(".claude").join("sandbox-v2");
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join(".credentials.json"), "{}").unwrap();
-        let mut inst = crate::session::Instance::new("login gate key", "/tmp/aoe-login-gate-key");
-        inst.view = crate::session::View::Structured;
+        let mut inst =
+            aoe_core::session::Instance::new("login gate key", "/tmp/aoe-login-gate-key");
+        inst.view = aoe_core::session::View::Structured;
         inst.agent_name = Some("claude".to_string());
-        inst.sandbox_info = Some(crate::session::SandboxInfo {
+        inst.sandbox_info = Some(aoe_core::session::SandboxInfo {
             provider: None,
             enabled: true,
             container_id: None,
@@ -3536,20 +3541,20 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_gate_acp_spawn_admits_on_the_selected_agents_allowlist() {
-        let app_dir = crate::session::test_support::isolate_app_dir();
+        let app_dir = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, calls) =
-            crate::session::test_support::failing_container_runtime(app_dir.path());
-        let _unset = crate::session::test_support::EnvGuard::unset(&[
+            aoe_core::session::test_support::failing_container_runtime(app_dir.path());
+        let _unset = aoe_core::session::test_support::EnvGuard::unset(&[
             "ANTHROPIC_AUTH_TOKEN",
             "CLAUDE_CODE_OAUTH_TOKEN",
             "CLAUDE_CODE_USE_BEDROCK",
             "CLAUDE_CODE_USE_VERTEX",
         ]);
         let _host =
-            crate::session::test_support::EnvGuard::set(&[("ANTHROPIC_API_KEY", "sk-daemon")]);
-        crate::session::config::update_config(|c| {
+            aoe_core::session::test_support::EnvGuard::set(&[("ANTHROPIC_API_KEY", "sk-daemon")]);
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential =
-                crate::session::config::SharedCredentialMode::SeparateLogin;
+                aoe_core::session::config::SharedCredentialMode::SeparateLogin;
         })
         .unwrap();
         let root = app_dir.path().join(".claude").join("sandbox-v2");
@@ -3557,11 +3562,11 @@ mod tests {
         std::fs::write(root.join(".credentials.json"), "{}").unwrap();
         let session = |stored: &str| {
             let mut inst =
-                crate::session::Instance::new("login gate agent", "/tmp/aoe-login-gate-agent");
+                aoe_core::session::Instance::new("login gate agent", "/tmp/aoe-login-gate-agent");
             inst.tool = "claude".to_string();
-            inst.view = crate::session::View::Structured;
+            inst.view = aoe_core::session::View::Structured;
             inst.agent_name = Some(stored.to_string());
-            inst.sandbox_info = Some(crate::session::SandboxInfo {
+            inst.sandbox_info = Some(aoe_core::session::SandboxInfo {
                 provider: None,
                 enabled: true,
                 container_id: None,
@@ -3638,19 +3643,19 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_gate_switch_hook_failure_is_a_502_with_fixed_text() {
-        let app_dir = crate::session::test_support::isolate_app_dir();
+        let app_dir = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(app_dir.path());
-        let _unset = crate::session::test_support::EnvGuard::unset(&[
+            aoe_core::session::test_support::failing_container_runtime(app_dir.path());
+        let _unset = aoe_core::session::test_support::EnvGuard::unset(&[
             "ANTHROPIC_API_KEY",
             "ANTHROPIC_AUTH_TOKEN",
             "CLAUDE_CODE_OAUTH_TOKEN",
             "CLAUDE_CODE_USE_BEDROCK",
             "CLAUDE_CODE_USE_VERTEX",
         ]);
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential =
-                crate::session::config::SharedCredentialMode::SeparateLogin;
+                aoe_core::session::config::SharedCredentialMode::SeparateLogin;
             c.host_hooks.before_start = vec!["echo sekret-token >&2; exit 3".to_string()];
         })
         .unwrap();
@@ -3659,12 +3664,12 @@ mod tests {
         std::fs::write(root.join(".credentials.json"), "{}").unwrap();
         let project = app_dir.path().join("project");
         std::fs::create_dir_all(&project).unwrap();
-        let mut inst = crate::session::Instance::new("hook switch", project.to_str().unwrap());
+        let mut inst = aoe_core::session::Instance::new("hook switch", project.to_str().unwrap());
         inst.tool = "claude".to_string();
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         inst.agent_name = Some("claude".to_string());
         inst.acp_load_session_capable = Some(true);
-        inst.sandbox_info = Some(crate::session::SandboxInfo {
+        inst.sandbox_info = Some(aoe_core::session::SandboxInfo {
             provider: None,
             enabled: true,
             container_id: None,

@@ -8,13 +8,13 @@
 //! `tests/` gets its own process, so process-global env mutation here is
 //! isolated by construction.
 
-use agent_of_empires::git::error::GitError;
-use agent_of_empires::git::GitWorktree;
-use agent_of_empires::session::worktree_edit::{
+use aoe_core::git::error::GitError;
+use aoe_core::git::GitWorktree;
+use aoe_core::session::worktree_edit::{
     edit_worktree_workdir, WorktreeEditError, WorktreeEditRequest,
 };
-use agent_of_empires::session::WorktreeInfo;
-use agent_of_empires::time::Timestamp;
+use aoe_core::session::WorktreeInfo;
+use aoe_core::time::Timestamp;
 use serial_test::serial;
 use tempfile::TempDir;
 

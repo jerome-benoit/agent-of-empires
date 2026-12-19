@@ -8,7 +8,7 @@ use agent_of_empires::server::test_support::{
     record_exchange, seed_instances_on_disk_for_test, RecordedExchange, RecordedOwner,
     RecordingPins,
 };
-use agent_of_empires::session::{self, Instance, Status};
+use aoe_core::session::{self, Instance, Status};
 
 /// The cases that carry application frames, and the owner each exchange
 /// declares. The three refusal cases are absent by construction: they hold only
@@ -100,7 +100,7 @@ fn seed_with_default(default: &str) -> Vec<Instance> {
     instance.tool = "claude".into();
     instance.status = Status::Waiting;
     instance.created_at =
-        agent_of_empires::time::Timestamp::parse_rfc3339(RECORDED_AT).expect("recorded instant");
+        aoe_core::time::Timestamp::parse_rfc3339(RECORDED_AT).expect("recorded instant");
     seed_instances_on_disk_for_test("main", vec![instance.clone()]);
     vec![instance]
 }
@@ -220,7 +220,7 @@ fn re_record_the_affected_transcripts() {
         runtime_epoch: "3f2b1c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d".into(),
         prebind_instance_id: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d".into(),
         runtime_instance_id: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5e".into(),
-        observed_at: agent_of_empires::time::Timestamp::parse_rfc3339(RECORDED_AT)
+        observed_at: aoe_core::time::Timestamp::parse_rfc3339(RECORDED_AT)
             .expect("recorded instant"),
     };
     for (case, owner) in AFFECTED {

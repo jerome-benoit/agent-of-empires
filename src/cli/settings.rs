@@ -3,7 +3,7 @@
 use anyhow::{bail, Result};
 use clap::Subcommand;
 
-use crate::session::config::settings_schema::{resolve, SettingSource};
+use aoe_core::session::config::settings_schema::{resolve, SettingSource};
 
 #[derive(Subcommand)]
 pub enum SettingsCommands {
@@ -34,11 +34,11 @@ fn source_label(source: &SettingSource) -> String {
 }
 
 fn run_explain(key: &str) -> Result<()> {
-    let probe = crate::session::probe_global_config();
+    let probe = aoe_core::session::probe_global_config();
     if let Some(err) = probe.load_err.as_deref() {
         eprintln!(
             "warning: config.toml failed to parse; every value below is a built-in default.\n  file: {}\n  reason: {err}\n",
-            crate::session::config_path_display()
+            aoe_core::session::config_path_display()
         );
     } else if !probe.ignored_keys.is_empty() {
         eprintln!(

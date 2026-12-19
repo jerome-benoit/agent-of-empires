@@ -4,10 +4,10 @@
 
 use std::time::Duration;
 
-use agent_of_empires::acp::acp_client::{list_native_sessions, AcpClient, SpawnConfig};
-use agent_of_empires::acp::agent_registry::AgentSpec;
-use agent_of_empires::acp::state::{AcpSessionId, Event};
-use agent_of_empires::session::import::Owned;
+use aoe_core::acp::acp_client::{list_native_sessions, AcpClient, SpawnConfig};
+use aoe_core::acp::agent_registry::AgentSpec;
+use aoe_core::acp::state::{AcpSessionId, Event};
+use aoe_core::session::import::Owned;
 
 use crate::common::{shim_node, shim_path, shim_ready};
 

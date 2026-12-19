@@ -2,10 +2,10 @@
 //! the login thread.
 
 use super::*;
-use crate::session::config::SharedCredentialMode;
 use crate::tui::dialogs::SandboxLoginDialog;
 use crate::tui::home::bindings::ActionId;
 use crate::tui::sandbox_login_poller::{LoginEvent, SandboxLoginPoller};
+use aoe_core::session::config::SharedCredentialMode;
 use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 
@@ -45,7 +45,7 @@ fn open_palette_for(env: &mut TestEnv, query: &str) {
 #[serial]
 fn sandbox_login_action_shows_why_it_cannot_start_and_closes_on_esc() {
     let home = TempDir::new().unwrap();
-    let _home = crate::session::test_support::isolate_home(home.path());
+    let _home = aoe_core::session::test_support::isolate_home(home.path());
     let mut env = create_test_env_with_sessions(1);
 
     env.view.run_action(ActionId::SandboxLogin, None);
@@ -144,9 +144,9 @@ fn sandbox_login_a_dead_thread_does_not_leave_the_dialog_stuck() {
 #[test]
 #[serial]
 fn sandbox_login_a_quit_after_closing_the_dialog_still_waits_for_the_removal() {
-    use crate::session::sandbox_login::claude::LOGIN;
-    use crate::session::sandbox_login::helper::{HelperTimeouts, LoginHelper};
-    use crate::session::sandbox_login::test_fake::Fake;
+    use aoe_core::session::sandbox_login::claude::LOGIN;
+    use aoe_core::session::sandbox_login::helper::{HelperTimeouts, LoginHelper};
+    use aoe_core::session::sandbox_login::test_fake::Fake;
 
     let fake = Fake::new();
     // A removal that runs until the test lets it go, as a slow real one does.
@@ -187,7 +187,7 @@ fn sandbox_login_a_quit_after_closing_the_dialog_still_waits_for_the_removal() {
 #[test]
 #[serial]
 fn sandbox_login_dialog_stays_out_of_the_paste_burst_path_and_logs_nothing() {
-    let capture = crate::session::test_support::LogCapture::start();
+    let capture = aoe_core::session::test_support::LogCapture::start();
     let mut env = create_test_env_with_sessions(1);
     assert!(env.view.wants_paste_burst());
     env.view.sandbox_login_dialog = Some(ready_dialog());
@@ -247,14 +247,14 @@ fn sandbox_login_link_actions_never_flash_the_link() {
 fn sandbox_login_palette_does_not_wait_for_the_credential_lock() {
     use fs2::FileExt;
     let home = TempDir::new().unwrap();
-    let _home = crate::session::test_support::isolate_home(home.path());
+    let _home = aoe_core::session::test_support::isolate_home(home.path());
     let mut env = create_test_env_with_sessions(1);
-    crate::session::config::update_config(|c| {
+    aoe_core::session::config::update_config(|c| {
         c.sandbox.shared_credential = SharedCredentialMode::SeparateLogin;
     })
     .unwrap();
     let profile = env.view.config_profile();
-    let shared = crate::session::config::container_config::login_target(&profile, "claude")
+    let shared = aoe_core::session::config::container_config::login_target(&profile, "claude")
         .unwrap()
         .credential;
     std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
@@ -291,8 +291,8 @@ fn sandbox_login_runs_for_the_selected_sessions_command() {
 
     let mut env = create_test_env_with_sessions(2);
     let home = dirs::home_dir().unwrap();
-    let (_runtime, _calls) = crate::session::test_support::failing_container_runtime(&home);
-    crate::session::config::update_config(|c| {
+    let (_runtime, _calls) = aoe_core::session::test_support::failing_container_runtime(&home);
+    aoe_core::session::config::update_config(|c| {
         c.sandbox.shared_credential = SharedCredentialMode::SeparateLogin;
         // `personal` is a codex agent with its own config directory: only a session whose
         // own command is claude launches claude, so only it waits on a claude login.
@@ -341,7 +341,7 @@ fn sandbox_login_runs_for_the_selected_sessions_command() {
     // claude's file is not even created.
     let own_file = home.join(".claude-personal/sandbox-v2/.credentials.json");
     std::fs::create_dir_all(own_file.parent().unwrap()).unwrap();
-    let expires_at = crate::time::Timestamp::now().as_millis() + 3_600_000;
+    let expires_at = aoe_core::time::Timestamp::now().as_millis() + 3_600_000;
     std::fs::write(
         &own_file,
         format!(
@@ -388,18 +388,18 @@ fn sandbox_login_runs_for_the_selected_sessions_profile() {
 
     let mut env = create_test_env_with_sessions(1);
     let home = dirs::home_dir().unwrap();
-    let (_runtime, _calls) = crate::session::test_support::failing_container_runtime(&home);
-    crate::session::config::update_config(|c| {
+    let (_runtime, _calls) = aoe_core::session::test_support::failing_container_runtime(&home);
+    aoe_core::session::config::update_config(|c| {
         c.sandbox.shared_credential = SharedCredentialMode::SeparateLogin;
     })
     .unwrap();
     // Only `work` declares a config directory for claude: its sessions wait on another file.
-    let mut work = crate::session::config::profile_config::ProfileConfig::default();
+    let mut work = aoe_core::session::config::profile_config::ProfileConfig::default();
     work.overrides.insert(
         "session".to_string(),
         serde_json::json!({ "agent_config_dir": { "claude": "~/.claude-work" } }),
     );
-    crate::session::config::profile_config::save_profile_config("work", &work).unwrap();
+    aoe_core::session::config::profile_config::save_profile_config("work", &work).unwrap();
     let id = env.view.instances.keys().next().unwrap().clone();
     {
         let session = env.view.instances.get_mut(&id).unwrap();
@@ -421,7 +421,7 @@ fn sandbox_login_runs_for_the_selected_sessions_profile() {
     // Only the file of `work` holds a login: the helper reads it, not the default profile's.
     let work_file = home.join(".claude-work/sandbox-v2/.credentials.json");
     std::fs::create_dir_all(work_file.parent().unwrap()).unwrap();
-    crate::session::test_support::write_fake_shared_credential(&work_file);
+    aoe_core::session::test_support::write_fake_shared_credential(&work_file);
     env.view.run_action(ActionId::SandboxLogin, None);
     let event = env
         .view
@@ -443,12 +443,12 @@ fn sandbox_login_runs_for_the_selected_sessions_profile() {
 
 /// A work profile whose sessions wait on a file of their own, with the session selected.
 fn select_work_session(env: &mut TestEnv, home: &std::path::Path) -> std::path::PathBuf {
-    let mut work = crate::session::config::profile_config::ProfileConfig::default();
+    let mut work = aoe_core::session::config::profile_config::ProfileConfig::default();
     work.overrides.insert(
         "session".to_string(),
         serde_json::json!({ "agent_config_dir": { "claude": "~/.claude-work" } }),
     );
-    crate::session::config::profile_config::save_profile_config("work", &work).unwrap();
+    aoe_core::session::config::profile_config::save_profile_config("work", &work).unwrap();
     let id = env.view.instances.keys().next().unwrap().clone();
     {
         let session = env.view.instances.get_mut(&id).unwrap();
@@ -468,13 +468,13 @@ fn sandbox_login_start_again_keeps_the_target_the_dialog_opened_with() {
 
     let mut env = create_test_env_with_sessions(1);
     let home = dirs::home_dir().unwrap();
-    let (_runtime, _calls) = crate::session::test_support::failing_container_runtime(&home);
-    crate::session::config::update_config(|c| {
+    let (_runtime, _calls) = aoe_core::session::test_support::failing_container_runtime(&home);
+    aoe_core::session::config::update_config(|c| {
         c.sandbox.shared_credential = SharedCredentialMode::SeparateLogin;
     })
     .unwrap();
     let work_file = select_work_session(&mut env, &home);
-    crate::session::test_support::write_fake_shared_credential(&work_file);
+    aoe_core::session::test_support::write_fake_shared_credential(&work_file);
     env.view.run_action(ActionId::SandboxLogin, None);
     let first = env
         .view

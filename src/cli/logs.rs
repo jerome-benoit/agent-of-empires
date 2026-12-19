@@ -33,13 +33,13 @@ pub enum Viewer {
 }
 
 fn resolved_log_path() -> Result<PathBuf> {
-    let dir = crate::session::get_app_dir()?;
-    let cfg = crate::session::load_config()
+    let dir = aoe_core::session::get_app_dir()?;
+    let cfg = aoe_core::session::load_config()
         .ok()
         .flatten()
         .map(|c| c.logging)
         .unwrap_or_default();
-    Ok(crate::logging::resolve_log_path(&cfg, &dir))
+    Ok(aoe_core::logging::resolve_log_path(&cfg, &dir))
 }
 
 pub fn detect_viewer(no_pager: bool) -> Viewer {

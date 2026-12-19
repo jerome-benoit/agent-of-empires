@@ -13,11 +13,13 @@ const SAVED_PASSPHRASE_FILE: &str = "serve.saved_passphrase";
 const EPHEMERAL_PASSPHRASE_FILE: &str = "serve.passphrase";
 
 fn app_file(name: &str) -> Option<PathBuf> {
-    crate::session::get_app_dir().ok().map(|dir| dir.join(name))
+    aoe_core::session::get_app_dir()
+        .ok()
+        .map(|dir| dir.join(name))
 }
 
 pub(super) fn read_app_file(name: &str) -> Option<String> {
-    let file = crate::session::ResolvedDataFile::open(&app_file(name)?).ok()?;
+    let file = aoe_core::session::ResolvedDataFile::open(&app_file(name)?).ok()?;
     let raw = file.read().ok()??;
     let trimmed = raw.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_string())
@@ -141,7 +143,7 @@ pub(super) enum TokenWindow {
 }
 
 pub(super) fn token_window() -> TokenWindow {
-    crate::session::get_app_dir()
+    aoe_core::session::get_app_dir()
         .ok()
         .map_or(TokenWindow::Renews, |dir| token_window_in(&dir))
 }
@@ -172,7 +174,7 @@ pub(super) fn log_file_size() -> u64 {
 }
 
 /// Shared context with compacted lines, or `""` for an empty tail.
-pub(super) fn last_log_lines(context: &crate::acp::client::autostart::LogContext) -> String {
+pub(super) fn last_log_lines(context: &aoe_core::acp::client::autostart::LogContext) -> String {
     let tail = &context.lines;
     if tail.is_empty() {
         return String::new();
@@ -225,7 +227,7 @@ pub(super) fn run_tailscale_funnel_off(
     let capture = stderr
         .try_clone()
         .map_err(|e| format!("could not capture Funnel diagnostics: {e}"))?;
-    let status = crate::process::run_status_with_timeout_process_group(
+    let status = aoe_core::process::run_status_with_timeout_process_group(
         Command::new("tailscale")
             .args(crate::server::tunnel::funnel_off_args(https_port))
             .stdin(Stdio::null())

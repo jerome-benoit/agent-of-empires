@@ -11,15 +11,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use crate::time::Timestamp;
+use aoe_core::time::Timestamp;
 use tokio::sync::Semaphore;
 
-use crate::acp::acp_client::FIVE_HOUR_WINDOW_SECS;
-use crate::acp::event_store::{AccountState, WindowLimit};
-use crate::acp::state::RateLimitInfo;
 use crate::server::api::sessions::FailoverError;
 use crate::server::AppState;
-use crate::session::Instance;
+use aoe_core::acp::acp_client::FIVE_HOUR_WINDOW_SECS;
+use aoe_core::acp::event_store::{AccountState, WindowLimit};
+use aoe_core::acp::state::RateLimitInfo;
+use aoe_core::session::Instance;
 
 /// Failover restarts running at once. Each stops a worker and copies a transcript that can be
 /// large, so a limit hitting many sessions on one account must not start them all together.
@@ -75,7 +75,7 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    pub(crate) fn of(config: &crate::session::config::Config) -> Self {
+    pub(crate) fn of(config: &aoe_core::session::config::Config) -> Self {
         Self {
             enabled: config.acp.rate_limit_failover,
             accounts: config.acp.rate_limit_failover_accounts.clone(),
@@ -95,13 +95,13 @@ pub(super) struct PoolAccount {
 pub(crate) fn account_key(row: &Instance) -> Option<String> {
     account_key_for(
         row,
-        crate::session::conversation_carry::running_account(row),
+        aoe_core::session::conversation_carry::running_account(row),
     )
 }
 
 /// The account `row` runs on once moved to `tool`.
 pub(crate) fn account_key_for(row: &Instance, tool: &str) -> Option<String> {
-    crate::session::conversation_carry::host_account_root(row, &row.effective_profile(), tool)
+    aoe_core::session::conversation_carry::host_account_root(row, &row.effective_profile(), tool)
         .as_deref()
         .map(path_key)
 }
@@ -145,13 +145,13 @@ fn fold_tail(mut key: std::path::PathBuf, tail: &std::path::Path) -> std::path::
 pub(super) fn resolve_pool(row: &Instance, accounts: &[String]) -> Vec<PoolAccount> {
     let profile = &row.source_profile;
     let mut pool = Vec::new();
-    let running = crate::session::conversation_carry::running_account(row);
+    let running = aoe_core::session::conversation_carry::running_account(row);
     for tool in accounts {
         if tool == running {
             // The session's own account is the one that is limited.
             continue;
         }
-        let same_agent = crate::session::conversation_carry::is_account_swap(
+        let same_agent = aoe_core::session::conversation_carry::is_account_swap(
             &row.effective_profile(),
             &row.tool,
             &row.detect_as,
@@ -160,10 +160,10 @@ pub(super) fn resolve_pool(row: &Instance, accounts: &[String]) -> Vec<PoolAccou
         );
         // Only a directory the config declares for the entry counts: without one the root would
         // fall back to the environment or the default, an account outside the pool contract.
-        let root: Option<PathBuf> = crate::session::conversation_carry::declared_account_dir(
+        let root: Option<PathBuf> = aoe_core::session::conversation_carry::declared_account_dir(
             profile, tool,
         )
-        .and_then(|_| crate::session::conversation_carry::host_account_root(row, profile, tool));
+        .and_then(|_| aoe_core::session::conversation_carry::host_account_root(row, profile, tool));
         match (same_agent, root) {
             (true, Some(root)) => pool.push(PoolAccount {
                 tool: tool.clone(),
@@ -235,7 +235,7 @@ fn has_headroom(
 /// The pool in its configured order with the session's own account in its place, or `None`
 /// when the session does not run on a pool account.
 fn preference_pool(row: &Instance, accounts: &[String]) -> Option<Vec<PoolAccount>> {
-    let running = crate::session::conversation_carry::running_account(row);
+    let running = aoe_core::session::conversation_carry::running_account(row);
     if !accounts.iter().any(|tool| tool == running) {
         return None;
     }
@@ -243,7 +243,7 @@ fn preference_pool(row: &Instance, accounts: &[String]) -> Option<Vec<PoolAccoun
     let others = resolve_pool(row, accounts);
     // Like any other entry, the session's own account counts only with a declared directory.
     let declared =
-        crate::session::conversation_carry::declared_account_dir(&row.source_profile, running)
+        aoe_core::session::conversation_carry::declared_account_dir(&row.source_profile, running)
             .is_some();
     let pool = accounts
         .iter()
@@ -276,22 +276,22 @@ pub(crate) async fn preferred_account(state: &Arc<AppState>, row: &Instance) -> 
 }
 
 fn preferred_account_blocking(
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     row: &Instance,
 ) -> Option<String> {
-    let running = crate::session::conversation_carry::running_account(row);
+    let running = aoe_core::session::conversation_carry::running_account(row);
     first_free_account_blocking(store, row).filter(|tool| tool != running)
 }
 
 /// The first account of `row`'s pool with headroom, `row`'s own included, for a caller off the
 /// async runtime. `None` when `row` is not managed by the pool or no account has headroom.
 pub(crate) fn first_free_account_blocking(
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     row: &Instance,
 ) -> Option<String> {
     let config =
-        crate::session::config::profile_config::resolve_config_or_warn(&row.effective_profile());
-    if !crate::session::account_pool::is_pool_managed(&config, row) {
+        aoe_core::session::config::profile_config::resolve_config_or_warn(&row.effective_profile());
+    if !aoe_core::session::account_pool::is_pool_managed(&config, row) {
         return None;
     }
     let pool = preference_pool(row, &config.acp.rate_limit_failover_accounts)?;
@@ -321,7 +321,7 @@ async fn observed_account_key(state: &Arc<AppState>, row: &Instance) -> Option<S
 pub(super) async fn record_limit(
     state: &Arc<AppState>,
     row: &Instance,
-    park: &crate::acp::event_store::RateLimitPark,
+    park: &aoe_core::acp::event_store::RateLimitPark,
     info: &RateLimitInfo,
     limited_until: Timestamp,
     observed_at_ms: i64,
@@ -539,7 +539,7 @@ pub(super) async fn note_auth_failure(state: &Arc<AppState>, row: &Instance) {
 /// rate limit, or an earlier startup error in the session's log was a failed login. The row is
 /// back on its own account by now, so none of this can be read from the row.
 fn note_failed_attempt(
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     key: &str,
     id: &str,
     error: &FailoverError,
@@ -564,7 +564,7 @@ fn note_failed_attempt(
 /// Marks `key` unusable when `id`'s newest startup error, observed at or after `since_ms`, is a
 /// failed login.
 fn record_auth_failure(
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     key: &str,
     id: &str,
     since_ms: i64,
@@ -578,7 +578,7 @@ fn record_auth_failure(
 }
 
 fn is_auth_failure(message: &str) -> bool {
-    crate::acp::acp_client::is_authentication_failure(message)
+    aoe_core::acp::acp_client::is_authentication_failure(message)
 }
 
 struct InFlight(String);
@@ -635,7 +635,11 @@ pub(crate) async fn clear_served_accounts(state: &Arc<AppState>) {
 /// pass. A turn counts for the account only when the passes around it saw the same one.
 static WATCHED: LazyLock<Mutex<HashMap<String, (String, u64)>>> = LazyLock::new(Mutex::default);
 
-fn note_served_turns(store: &crate::acp::event_store::EventStore, rows: &[Instance], now_ms: i64) {
+fn note_served_turns(
+    store: &aoe_core::acp::event_store::EventStore,
+    rows: &[Instance],
+    now_ms: i64,
+) {
     let limited: HashSet<String> = store.limited_accounts(now_ms).into_iter().collect();
     let mut watched = lock(&WATCHED);
     if limited.is_empty() {
@@ -770,9 +774,9 @@ fn holds(id: &str, park: i64, now: Instant) -> Gate {
 pub(crate) fn pending_target(
     row: &Instance,
     settings: &Settings,
-    park: &crate::acp::event_store::RateLimitPark,
+    park: &aoe_core::acp::event_store::RateLimitPark,
     streak: i64,
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
 ) -> Option<String> {
     if !settings.enabled
         || park.cap_reached
@@ -1003,7 +1007,8 @@ mod tests {
     fn a_login_failure_the_launch_reported_sends_the_next_pass_to_the_next_account() {
         let dir = tempfile::tempdir().unwrap();
         let store =
-            crate::acp::event_store::EventStore::open(&dir.path().join("events.db"), 100).unwrap();
+            aoe_core::acp::event_store::EventStore::open(&dir.path().join("events.db"), 100)
+                .unwrap();
         let pool = [account("b", "/b"), account("c", "/c")];
         let now = Timestamp::now().as_millis();
         let pick = || {
@@ -1033,7 +1038,8 @@ mod tests {
     fn a_rate_limit_the_launch_reported_is_recorded_against_the_target() {
         let dir = tempfile::tempdir().unwrap();
         let store =
-            crate::acp::event_store::EventStore::open(&dir.path().join("events.db"), 100).unwrap();
+            aoe_core::acp::event_store::EventStore::open(&dir.path().join("events.db"), 100)
+                .unwrap();
         let pool = [account("b", "/b"), account("c", "/c")];
         let now = Timestamp::now().as_millis();
         let limited = |kind: &str, resets_in_ms: Option<i64>| FailoverError {

@@ -2,10 +2,10 @@
 
 use axum::http::StatusCode;
 
-use crate::acp::event_store::AttachmentBlob;
-use crate::acp::protocol::PromptAttachmentUpload;
-use crate::daemon::PromptAttachmentKind;
 use crate::server::AppState;
+use aoe_core::acp::event_store::AttachmentBlob;
+use aoe_core::acp::protocol::PromptAttachmentUpload;
+use aoe_core::daemon::PromptAttachmentKind;
 
 const MAX_ATTACHMENTS: usize = 8;
 const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;

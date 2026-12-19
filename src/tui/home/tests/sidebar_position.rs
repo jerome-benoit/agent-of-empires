@@ -1,6 +1,6 @@
 use super::*;
-use crate::session::config::{update_config, NarrowLayout, SidebarPosition};
 use crate::tui::styles::load_theme;
+use aoe_core::session::config::{update_config, NarrowLayout, SidebarPosition};
 use ratatui::{backend::TestBackend, buffer::Buffer, layout::Rect, Terminal};
 
 /// Offset the viewport to expose accidental assumptions about the terminal origin.
@@ -100,7 +100,7 @@ fn narrow_one_pane_gives_live_mode_the_whole_screen() {
 #[serial]
 fn narrow_one_pane_swaps_to_an_interactive_structured_session() {
     let mut inst = Instance::new("acp", "/tmp/acp");
-    inst.view = crate::session::View::Structured;
+    inst.view = aoe_core::session::View::Structured;
     let mut env = seeded_env(test_home(), &[inst.clone()], true);
     env.view.select_session_by_id(&inst.id);
     env.view.view_mode = ViewMode::Structured;
@@ -146,7 +146,7 @@ fn sidebar_position_reloads_and_survives_reopening() {
         let mut reopened = HomeView::new_for_test(
             Some("test".to_string()),
             AvailableTools::with_tools(&["claude"]),
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         render(&mut reopened, 120);

@@ -11,8 +11,8 @@ use super::push::{build_push_url, deliver, PushState, Subscription};
 use super::push_send::{build_client, PushPayload, PUSH_TTL_SECS};
 use super::state::WebWatch;
 use super::AppState;
-use crate::plugin::host_api::CAP_NOTIFICATIONS;
-use crate::plugin::phone_push::{PhonePush, PushTarget};
+use aoe_core::plugin::host_api::CAP_NOTIFICATIONS;
+use aoe_core::plugin::phone_push::{PhonePush, PushTarget};
 
 /// How recently the user must have used aoe to see the message there instead.
 const IN_USE_WINDOW: Duration = Duration::from_secs(30);
@@ -33,7 +33,7 @@ struct Message {
 
 /// Larger than `last` even if the clock went back, and than any number before a restart.
 fn next_seq(last: i64) -> i64 {
-    crate::time::Timestamp::now().as_millis().max(last + 1)
+    aoe_core::time::Timestamp::now().as_millis().max(last + 1)
 }
 
 pub(crate) fn spawn_consumer(state: Arc<AppState>) {
@@ -118,7 +118,7 @@ async fn messages(
         }
         PushTarget::Dashboard => dashboard,
     };
-    let registry = crate::plugin::registry();
+    let registry = aoe_core::plugin::registry();
     let name = registry
         .get(&request.plugin_id)
         .map_or(request.plugin_id.as_str(), |p| p.manifest.name.as_str());
@@ -170,18 +170,20 @@ async fn held_back(state: &AppState, request: &PhonePush) -> Option<&'static str
     }
     let plugin_id = request.plugin_id.clone();
     tokio::task::spawn_blocking(move || {
-        if toast && crate::session::is_tui_active(IN_USE_WINDOW) {
+        if toast && aoe_core::session::is_tui_active(IN_USE_WINDOW) {
             return Some("the TUI is active");
         }
-        let may_notify = crate::plugin::registry().get(&plugin_id).is_some_and(|p| {
-            let mut capabilities = p.manifest.capabilities.iter();
-            p.active() && capabilities.any(|c| c.as_str() == CAP_NOTIFICATIONS)
-        });
+        let may_notify = aoe_core::plugin::registry()
+            .get(&plugin_id)
+            .is_some_and(|p| {
+                let mut capabilities = p.manifest.capabilities.iter();
+                p.active() && capabilities.any(|c| c.as_str() == CAP_NOTIFICATIONS)
+            });
         if !may_notify {
             return Some("the plugin may not notify");
         }
         // Read per send, so silencing a plugin applies at once.
-        match crate::session::Config::load() {
+        match aoe_core::session::Config::load() {
             Ok(config) if config.web.notify_muted_plugins.contains(&plugin_id) => {
                 Some("the user silenced this plugin")
             }
@@ -201,8 +203,8 @@ mod tests {
     use super::*;
     use crate::server::state::WebPresenceKey;
     use crate::server::test_support::{build_test_app_state, build_test_app_state_configured};
-    use crate::session::test_support::{isolate_app_dir, AppDirGuard};
-    use crate::session::Instance;
+    use aoe_core::session::test_support::{isolate_app_dir, AppDirGuard};
+    use aoe_core::session::Instance;
 
     fn request(target: PushTarget) -> PhonePush {
         PhonePush::new("acme.desks", "c-1", "Ship it?", Some("Two checks."), target)
@@ -222,7 +224,7 @@ mod tests {
 
     /// Bind `ReloadRegistryOnDrop` before the caller's `daemon()`.
     fn install(capabilities: &str) {
-        crate::session::test_support::install_agent_plugin(
+        aoe_core::session::test_support::install_agent_plugin(
             "acme.desks",
             &format!(
                 "id = \"acme.desks\"\nname = \"Desks\"\nversion = \"1.0.0\"\napi_version = 1\n\
@@ -234,7 +236,7 @@ mod tests {
     /// A Daemon with one subscribed device and one Session.
     async fn daemon() -> (AppDirGuard, Arc<AppState>, PushState, String) {
         let guard = isolate_app_dir();
-        let app_dir = crate::session::get_app_dir().unwrap();
+        let app_dir = aoe_core::session::get_app_dir().unwrap();
         let push = PushState::init(&app_dir).unwrap();
         push.store
             .upsert(Subscription {
@@ -243,7 +245,7 @@ mod tests {
                 auth: "auth".into(),
                 owner_token_hash: [1; 32],
                 user_agent: "UA".into(),
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
                 generation: 0,
                 origin: "https://aoe.example".into(),
                 client: None,
@@ -259,7 +261,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_notification_names_its_plugin_and_opens_what_it_is_about() {
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
         let (_guard, state, push, id) = daemon().await;
         install("[]");
         let cases = [
@@ -292,7 +294,7 @@ mod tests {
 
     #[test]
     fn a_later_message_has_a_larger_seq() {
-        let now = crate::time::Timestamp::now().as_millis();
+        let now = aoe_core::time::Timestamp::now().as_millis();
         assert!(
             next_seq(0) >= now,
             "a restarted Daemon goes on above its old numbers"
@@ -304,7 +306,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn plugin_sends_and_session_sends_do_not_wait_for_each_other() {
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
         let (_guard, state, push, _) = daemon().await;
         install(r#"["notifications"]"#);
         let message = messages(&state, &push, &page(), 1).await.remove(0);
@@ -324,28 +326,28 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn what_changes_while_a_send_waits_still_holds_it_back() {
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
         let (_guard, state, push, _) = daemon().await;
         let client = build_client().unwrap();
         let changes: [(&str, fn()); 4] = [
             ("turned off", || {
-                crate::session::update_config(|c| {
+                aoe_core::session::update_config(|c| {
                     c.plugins.get_mut("acme.desks").unwrap().enabled = false
                 })
                 .unwrap();
-                crate::plugin::reload_registry();
+                aoe_core::plugin::reload_registry();
             }),
             ("replaced by one without the permission", || install("[]")),
             ("silenced", || {
-                crate::session::update_config(|c| {
+                aoe_core::session::update_config(|c| {
                     c.web.notify_muted_plugins = vec!["acme.desks".into()]
                 })
                 .unwrap()
             }),
-            ("the TUI is in use", crate::session::write_tui_activity),
+            ("the TUI is in use", aoe_core::session::write_tui_activity),
         ];
         for (case, change) in changes {
-            crate::session::update_config(|c| c.web.notify_muted_plugins.clear()).unwrap();
+            aoe_core::session::update_config(|c| c.web.notify_muted_plugins.clear()).unwrap();
             install(r#"["notifications"]"#);
             assert_eq!(held_back(&state, &page()).await, None, "before: {case}");
             let message = messages(&state, &push, &page(), 1).await.remove(0);
@@ -364,7 +366,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn nothing_is_sent_while_aoe_is_in_use() {
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
         let (_guard, state, _, id) = daemon().await;
         install(r#"["notifications"]"#);
         let state = &state;
@@ -378,18 +380,18 @@ mod tests {
 
         state.web_presence.lock().unwrap().clear();
         assert!(sent(page()).await);
-        crate::session::write_tui_activity();
+        aoe_core::session::write_tui_activity();
         assert!(!sent(page()).await, "the TUI is in use");
     }
 
     #[tokio::test]
     #[serial_test::serial]
     async fn a_message_without_a_toast_is_sent_while_aoe_is_in_use() {
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
         let (_guard, state, push, id) = daemon().await;
         install(r#"["notifications"]"#);
         window(&state, None);
-        crate::session::write_tui_activity();
+        aoe_core::session::write_tui_activity();
         for target in [
             page().target,
             PushTarget::Session(id),
@@ -409,8 +411,10 @@ mod tests {
             }
         }
 
-        crate::session::update_config(|c| c.web.notify_muted_plugins = vec!["acme.desks".into()])
-            .unwrap();
+        aoe_core::session::update_config(|c| {
+            c.web.notify_muted_plugins = vec!["acme.desks".into()]
+        })
+        .unwrap();
         let silent = PhonePush {
             toast: false,
             ..page()
@@ -421,11 +425,12 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn the_switches_and_cityhall_hold_a_notification_back() {
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
         let (_guard, state, _, _) = daemon().await;
         install(r#"["notifications"]"#);
         let mute = |id: &'static str| {
-            crate::session::update_config(|c| c.web.notify_muted_plugins = vec![id.into()]).unwrap()
+            aoe_core::session::update_config(|c| c.web.notify_muted_plugins = vec![id.into()])
+                .unwrap()
         };
         mute("acme.other");
         assert_eq!(held_back(&state, &page()).await, None);

@@ -1,7 +1,7 @@
 //! Names a Session of this Daemon with `session::smart_rename` and publishes the new title.
 
 use crate::server::AppState;
-use crate::session::smart_rename::{
+use aoe_core::session::smart_rename::{
     apply_title_outcome, build_prompt, check_eligible_with_declarations, compute_terminal_rename,
     resolve_oneshot_target, resolve_smart_rename_config, run_oneshot, sanitize_title,
     title_is_auto_overwritable, SkipReason, SmartRenameInput,
@@ -19,14 +19,14 @@ use std::sync::Arc;
 /// the two per-session gates so the listener drops non-matching events
 /// before touching the event store or spawning a task. See #2348.
 pub fn should_trigger_smart_rename(
-    event: &crate::acp::state::Event,
+    event: &aoe_core::acp::state::Event,
     session_id: &str,
     attempted: &HashSet<String>,
     inflight: &HashSet<String>,
 ) -> bool {
     let is_clean_stop = matches!(
         event,
-        crate::acp::state::Event::Stopped { reason, .. } if reason == "prompt_complete"
+        aoe_core::acp::state::Event::Stopped { reason, .. } if reason == "prompt_complete"
     );
     is_clean_stop && !attempted.contains(session_id) && !inflight.contains(session_id)
 }
@@ -165,11 +165,11 @@ pub async fn try_smart_rename(
         return Err(skipped("Session not found"));
     };
 
-    let resolved = crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+    let resolved = aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
         &profile,
         &config_path,
     );
-    let smart_rename_override = crate::session::projects::resolve_smart_rename_override(
+    let smart_rename_override = aoe_core::session::projects::resolve_smart_rename_override(
         &profile,
         scratch,
         Path::new(&repo_path),
@@ -289,14 +289,14 @@ pub(crate) async fn apply_auto_title(
     let profile_owned = profile.to_owned();
     let id_owned = id.to_owned();
     let file_watch = state.file_watch.clone();
-    let failure_health = || crate::daemon::RuntimeHealth::Degraded {
-        code: crate::daemon::ReloadFailureCode::ProfileData,
+    let failure_health = || aoe_core::daemon::RuntimeHealth::Degraded {
+        code: aoe_core::daemon::ReloadFailureCode::ProfileData,
         profiles: vec![profile.to_owned()],
     };
     let locked = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        let storage = crate::session::Storage::open(&profile_owned, file_watch)?;
-        let identity = crate::session::acquire_session_identity_lock()?;
-        let title = crate::session::acquire_session_title_lock(&id_owned)?;
+        let storage = aoe_core::session::Storage::open(&profile_owned, file_watch)?;
+        let identity = aoe_core::session::acquire_session_identity_lock()?;
+        let title = aoe_core::session::acquire_session_title_lock(&id_owned)?;
         let lifecycle = storage.acquire_instance_lifecycle_lock(&id_owned)?;
         Ok((storage, identity, title, lifecycle, id_owned))
     })
@@ -318,7 +318,7 @@ pub(crate) async fn apply_auto_title(
     .await
     .map_err(anyhow::Error::from)??;
     let publication = state.publication.write().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return Err(SmartRenameError::Failed(
             "Runtime state is unavailable".into(),
         ));
@@ -337,7 +337,7 @@ pub(crate) async fn apply_auto_title(
                         if !title_is_auto_overwritable(instance, force) {
                             return Err(skipped("Session was renamed in the meantime"));
                         }
-                        if crate::session::rename_transaction::ensure_unique_title(
+                        if aoe_core::session::rename_transaction::ensure_unique_title(
                             instances, instance, title,
                         )
                         .is_err()
@@ -390,12 +390,12 @@ pub(crate) async fn apply_auto_title(
     };
     if let Some((old, new)) = rekey {
         let warning = match tokio::task::spawn_blocking(move || {
-            crate::session::rename_transaction::rekey_tmux(&id_owned, &old, &new)
+            aoe_core::session::rename_transaction::rekey_tmux(&id_owned, &old, &new)
         })
         .await
         {
             Ok(warning) => warning,
-            Err(error) => Some(crate::session::rename_transaction::rekey_warning(&error)),
+            Err(error) => Some(aoe_core::session::rename_transaction::rekey_warning(&error)),
         };
         if let Some(warning) = warning {
             tracing::warn!(target: "smart_rename", session = %id, "{warning}");
@@ -434,13 +434,13 @@ pub(crate) async fn try_terminal_smart_rename(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::smart_rename::MAX_CONCURRENT;
+    use aoe_core::session::smart_rename::MAX_CONCURRENT;
 
-    async fn state_for_default_profile(rows: Vec<crate::session::Instance>) -> Arc<AppState> {
+    async fn state_for_default_profile(rows: Vec<aoe_core::session::Instance>) -> Arc<AppState> {
         let state = crate::server::test_support::build_test_app_state(rows);
         *state.canonical_metadata.write().await = crate::server::reload::CanonicalMetadata {
             default_profile: "default".into(),
-            profiles: vec![crate::daemon::ProfileSnapshot {
+            profiles: vec![aoe_core::daemon::ProfileSnapshot {
                 name: "default".into(),
                 description: None,
                 groups: Vec::new(),
@@ -454,9 +454,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn auto_title_publishes_its_complete_committed_profile() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        let storage = crate::session::Storage::new_unwatched("default").unwrap();
-        let mut target = crate::session::Instance::new("Franks", "/tmp/title-target");
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        let storage = aoe_core::session::Storage::new_unwatched("default").unwrap();
+        let mut target = aoe_core::session::Instance::new("Franks", "/tmp/title-target");
         target.source_profile = "default".into();
         let target_id = target.id.clone();
         storage
@@ -468,9 +468,9 @@ mod tests {
         let state = state_for_default_profile(vec![target]).await;
         state.runtime.publish(&state).await.unwrap();
 
-        let peer = crate::session::Instance::new("Peer", "/tmp/title-peer");
+        let peer = aoe_core::session::Instance::new("Peer", "/tmp/title-peer");
         let peer_id = peer.id.clone();
-        let mut group = crate::session::Group::new("Peer group", "peer");
+        let mut group = aoe_core::session::Group::new("Peer group", "peer");
         group.collapsed = true;
         storage
             .update(|rows, groups| {
@@ -518,14 +518,14 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn apply_auto_title_skips_duplicates_and_force_overwrites_manual_titles() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        let storage = crate::session::Storage::new_unwatched("default").expect("storage");
-        let mut target = crate::session::Instance::new("Franks", "/tmp/shared/");
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        let storage = aoe_core::session::Storage::new_unwatched("default").expect("storage");
+        let mut target = aoe_core::session::Instance::new("Franks", "/tmp/shared/");
         target.source_profile = "default".to_string();
         let target_id = target.id.clone();
-        let mut owner = crate::session::Instance::new("Already owned", "/tmp/shared");
+        let mut owner = aoe_core::session::Instance::new("Already owned", "/tmp/shared");
         owner.source_profile = "default".to_string();
-        let mut manual = crate::session::Instance::new("Britons", "/tmp/y");
+        let mut manual = aoe_core::session::Instance::new("Britons", "/tmp/y");
         manual.source_profile = "default".to_string();
         manual.title = "Hand-picked".to_string();
         let manual_id = manual.id.clone();
@@ -558,7 +558,7 @@ mod tests {
         .await
         .unwrap();
 
-        let title_of = |instances: &[crate::session::Instance], id: &str| {
+        let title_of = |instances: &[aoe_core::session::Instance], id: &str| {
             instances
                 .iter()
                 .find(|instance| instance.id == id)
@@ -577,11 +577,11 @@ mod tests {
     #[tokio::test(start_paused = true)]
     #[serial_test::serial]
     async fn rename_deadline_covers_waiting_for_a_slot() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        let mut inst = crate::session::Instance::new("Vikings", "/tmp/deadline-queue");
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        let mut inst = aoe_core::session::Instance::new("Vikings", "/tmp/deadline-queue");
         inst.tool = "claude".to_string();
         inst.source_profile = "default".to_string();
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         let id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
         // Both slots busy with other renames for longer than the deadline.
@@ -608,7 +608,7 @@ mod tests {
     fn is_duplicate_session_normalizes_trailing_slash() {
         // The skip in `apply_auto_title` / `apply_terminal_title` reuses the creation
         // predicate, which trims trailing '/' on both sides before comparing paths.
-        let mut existing = crate::session::Instance::new("Already owned", "/tmp/shared");
+        let mut existing = aoe_core::session::Instance::new("Already owned", "/tmp/shared");
         existing.source_profile = "default".to_string();
         let instances = [existing];
         let cases = [
@@ -623,7 +623,7 @@ mod tests {
         ];
         for (title, path, expected) in cases {
             assert_eq!(
-                crate::session::is_duplicate_session(instances.iter(), title, path, None),
+                aoe_core::session::is_duplicate_session(instances.iter(), title, path, None),
                 expected,
                 "title {title:?} path {path:?}"
             );
@@ -632,7 +632,7 @@ mod tests {
 
     #[test]
     fn should_trigger_smart_rename_only_on_clean_prompt_complete_stop() {
-        use crate::acp::state::Event;
+        use aoe_core::acp::state::Event;
         let id = "s-1";
         let empty: HashSet<String> = HashSet::new();
 
@@ -670,7 +670,7 @@ mod tests {
             synthesized: false,
             origin_plugin: None,
             origin_session: None,
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         };
         assert!(!should_trigger_smart_rename(&non_stop, id, &empty, &empty));
 

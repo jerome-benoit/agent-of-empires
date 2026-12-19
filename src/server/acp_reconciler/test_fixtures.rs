@@ -3,11 +3,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::{reconcile_acp_workers, ReapCadence};
-use crate::acp::state::StartupCause;
-use crate::acp::Event;
 use crate::server::AppState;
-use crate::session::test_support::AppDirGuard;
-use crate::session::{Instance, View};
+use aoe_core::acp::state::StartupCause;
+use aoe_core::acp::Event;
+use aoe_core::session::test_support::AppDirGuard;
+use aoe_core::session::{Instance, View};
 
 /// A structured instance with a bogus agent, so a spawn fails fast with
 /// `UnknownAgent` before any process work.
@@ -23,7 +23,7 @@ pub(super) fn structured_instance(id: &str, project_path: &str) -> Instance {
 /// App state with one structured session, under an isolated app dir so the
 /// worker registry cannot see real entries.
 pub(super) fn test_state(id: &str) -> (AppDirGuard, Arc<AppState>, tempfile::TempDir) {
-    let home = crate::session::test_support::isolate_app_dir();
+    let home = aoe_core::session::test_support::isolate_app_dir();
     let project = tempfile::TempDir::new().unwrap();
     let inst = structured_instance(id, &project.path().to_string_lossy());
     crate::server::test_support::seed_instances_on_disk_for_test(
@@ -35,7 +35,7 @@ pub(super) fn test_state(id: &str) -> (AppDirGuard, Arc<AppState>, tempfile::Tem
 }
 
 pub(super) fn enable_auto_resume(enabled: bool) {
-    let app_dir = crate::session::get_app_dir().expect("isolated app dir");
+    let app_dir = aoe_core::session::get_app_dir().expect("isolated app dir");
     std::fs::write(
         app_dir.join("config.toml"),
         format!("[acp]\nrate_limit_auto_resume = {enabled}\n"),
@@ -43,17 +43,17 @@ pub(super) fn enable_auto_resume(enabled: bool) {
     .expect("write config");
 }
 
-pub(super) fn queued_prompt() -> crate::daemon::QueuedPromptEntry {
-    crate::daemon::QueuedPromptEntry {
+pub(super) fn queued_prompt() -> aoe_core::daemon::QueuedPromptEntry {
+    aoe_core::daemon::QueuedPromptEntry {
         id: "q-1".to_string(),
         seq: 1,
         text: "queued while busy".to_string(),
         attachments: Vec::new(),
-        created_at: crate::time::Timestamp::now().to_rfc3339(),
+        created_at: aoe_core::time::Timestamp::now().to_rfc3339(),
         origin_device: None,
         origin_plugin: None,
         origin_session: None,
-        origin: crate::daemon::PromptOrigin::Unknown,
+        origin: aoe_core::daemon::PromptOrigin::Unknown,
     }
 }
 
@@ -158,7 +158,7 @@ pub(super) fn newest_startup_cause(state: &AppState, id: &str) -> Option<Startup
 /// Logs a rate limit whose reset is long past, after a removed container when `container_gone`,
 /// all stored an hour ago so the auto-resume pass finds the park due.
 pub(super) fn log_rate_limit_park(state: &AppState, id: &str, container_gone: bool) {
-    let long_ago = crate::time::Timestamp::now() - crate::time::Duration::hours(1);
+    let long_ago = aoe_core::time::Timestamp::now() - aoe_core::time::Duration::hours(1);
     let container_gone = container_gone.then(|| Event::AgentStartupError {
         message: "This Session's sandbox container is gone.".into(),
         cause: Some(StartupCause::ContainerMissing),
@@ -167,7 +167,7 @@ pub(super) fn log_rate_limit_park(state: &AppState, id: &str, container_gone: bo
         .into_iter()
         .chain([
             Event::RateLimit {
-                info: crate::acp::state::RateLimitInfo {
+                info: aoe_core::acp::state::RateLimitInfo {
                     status: "limited".into(),
                     resets_at: Some(long_ago),
                     kind: "usage".into(),
@@ -199,9 +199,9 @@ pub(super) fn sandboxed_instance(
     login_in_place: bool,
 ) -> Instance {
     let mut inst = structured_instance(id, project_path);
-    let shared = crate::session::test_support::sandbox_needing_login(home, &mut inst);
+    let shared = aoe_core::session::test_support::sandbox_needing_login(home, &mut inst);
     if login_in_place {
-        crate::session::test_support::write_fake_shared_credential(&shared);
+        aoe_core::session::test_support::write_fake_shared_credential(&shared);
     }
     inst
 }

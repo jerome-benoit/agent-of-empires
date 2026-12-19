@@ -1,9 +1,9 @@
 //! Session operations for HomeView (create, delete, rename)
 
-use crate::session::{Instance, Item, LifecycleOperation, StartBlocked, Status};
 use crate::tui::dialogs::{
     DeleteOptions, GroupDeleteAction, GroupDeleteOptions, HideTarget, InfoDialog,
 };
+use aoe_core::session::{Instance, Item, LifecycleOperation, StartBlocked, Status};
 
 use super::{HomeView, PendingArchiveCursor};
 
@@ -65,8 +65,8 @@ impl HomeView {
             self.refuse_project_write(reason);
             return;
         }
-        use crate::session::{projects, Project, ProjectScope};
         use crate::tui::dialogs::InfoDialog;
+        use aoe_core::session::{projects, Project, ProjectScope};
 
         let Some(label) = self.project_group_at_cursor() else {
             return;
@@ -152,8 +152,8 @@ impl HomeView {
         target_path: &str,
         profile: &str,
         pinned: bool,
-    ) -> Result<(), crate::session::projects::RegistryError> {
-        use crate::session::{projects, ProjectScope};
+    ) -> Result<(), aoe_core::session::projects::RegistryError> {
+        use aoe_core::session::{projects, ProjectScope};
         let mut profiles: Vec<String> = self.storages.keys().cloned().collect();
         if !profiles.iter().any(|p| p == profile) {
             profiles.push(profile.to_string());
@@ -310,9 +310,9 @@ impl HomeView {
                 return Ok(());
             }
         }
-        let body = crate::daemon::RestartSessionBody {
-            size: crate::terminal::get_size().and_then(|(cols, rows)| {
-                Some(crate::daemon::TerminalSize {
+        let body = aoe_core::daemon::RestartSessionBody {
+            size: aoe_core::terminal::get_size().and_then(|(cols, rows)| {
+                Some(aoe_core::daemon::TerminalSize {
                     cols: std::num::NonZeroU16::new(cols)?,
                     rows: std::num::NonZeroU16::new(rows)?,
                 })
@@ -326,7 +326,7 @@ impl HomeView {
         };
         if let Err(error) = self
             .session_feed
-            .submit(id.clone(), crate::daemon::SessionMutation::Restart(body))
+            .submit(id.clone(), aoe_core::daemon::SessionMutation::Restart(body))
         {
             self.info_dialog = Some(InfoDialog::new(
                 "Restart failed",
@@ -381,16 +381,16 @@ impl HomeView {
             self.instances()
                 .any(group_membership(&path, &prefix, Some(&group.profile)));
         self.submit_namespace_intent(
-            crate::daemon::NamespaceMutation::DeleteGroup(crate::daemon::DeleteGroupBody {
+            aoe_core::daemon::NamespaceMutation::DeleteGroup(aoe_core::daemon::DeleteGroupBody {
                 group,
                 mode: if has_members {
                     if options.action == GroupDeleteAction::MoveToParent {
-                        crate::daemon::DeleteGroupMode::MoveToParent
+                        aoe_core::daemon::DeleteGroupMode::MoveToParent
                     } else {
-                        crate::daemon::DeleteGroupMode::KeepSessions
+                        aoe_core::daemon::DeleteGroupMode::KeepSessions
                     }
                 } else {
-                    crate::daemon::DeleteGroupMode::EmptyOnly
+                    aoe_core::daemon::DeleteGroupMode::EmptyOnly
                 },
                 cleanup: Default::default(),
             }),
@@ -420,10 +420,10 @@ impl HomeView {
         anyhow::ensure!(!has_creating, "A session in this group is still being created. Wait for it to finish before deleting the group.");
         anyhow::ensure!(!has_restarting, "A session in this group is still restarting. Wait for it to finish before deleting the group.");
         self.submit_namespace_intent(
-            crate::daemon::NamespaceMutation::DeleteGroup(crate::daemon::DeleteGroupBody {
+            aoe_core::daemon::NamespaceMutation::DeleteGroup(aoe_core::daemon::DeleteGroupBody {
                 group,
-                mode: crate::daemon::DeleteGroupMode::DeleteSessions,
-                cleanup: crate::daemon::DeleteSessionBody {
+                mode: aoe_core::daemon::DeleteGroupMode::DeleteSessions,
+                cleanup: aoe_core::daemon::DeleteSessionBody {
                     delete_worktree: options.delete_worktrees,
                     delete_branch: options.delete_branches,
                     delete_sandbox: options.delete_containers,
@@ -455,7 +455,7 @@ impl HomeView {
         );
         self.session_feed.submit(
             session_id.to_owned(),
-            crate::daemon::SessionMutation::AbandonPurge(crate::daemon::AbandonPurgeBody {
+            aoe_core::daemon::SessionMutation::AbandonPurge(aoe_core::daemon::AbandonPurgeBody {
                 expected_generation,
             }),
         )?;
@@ -504,18 +504,18 @@ impl HomeView {
         if path == ctx.old_path && profile == ctx.old_profile {
             return Ok(());
         }
-        let body = crate::daemon::MoveGroupBody {
-            source: crate::daemon::GroupLocation {
+        let body = aoe_core::daemon::MoveGroupBody {
+            source: aoe_core::daemon::GroupLocation {
                 profile: ctx.old_profile.clone(),
                 path: ctx.old_path.clone(),
             },
-            target: crate::daemon::GroupLocation {
+            target: aoe_core::daemon::GroupLocation {
                 profile: profile.to_owned(),
                 path: path.to_owned(),
             },
         };
         self.submit_namespace_intent(
-            crate::daemon::NamespaceMutation::MoveGroup(body),
+            aoe_core::daemon::NamespaceMutation::MoveGroup(body),
             super::NamespaceIntent::Plain,
         )?;
         self.group_rename_context = None;
@@ -528,8 +528,8 @@ impl HomeView {
         data: crate::tui::dialogs::NewGroupData,
     ) -> anyhow::Result<()> {
         self.submit_namespace_intent(
-            crate::daemon::NamespaceMutation::CreateGroup(crate::daemon::CreateGroupBody {
-                group: crate::daemon::GroupLocation {
+            aoe_core::daemon::NamespaceMutation::CreateGroup(aoe_core::daemon::CreateGroupBody {
+                group: aoe_core::daemon::GroupLocation {
                     profile: data.profile,
                     path: data.path,
                 },
@@ -552,7 +552,7 @@ impl HomeView {
         self.session_feed.submit_request(
             id,
             crate::tui::session_feed::SessionRequest::SetWorktreeName(
-                crate::daemon::SetWorktreeNameBody {
+                aoe_core::daemon::SetWorktreeNameBody {
                     name: new_name.to_owned(),
                     rename_branch,
                     expected_profile: None,
@@ -587,7 +587,7 @@ impl HomeView {
         self.session_feed.submit_request(
             id.to_owned(),
             crate::tui::session_feed::SessionRequest::AttachProject(
-                crate::daemon::AttachProjectBody {
+                aoe_core::daemon::AttachProjectBody {
                     project,
                     attach_existing_branch: false,
                     expected_profile: None,
@@ -609,7 +609,7 @@ impl HomeView {
         };
         self.session_feed.submit_request(
             id,
-            crate::tui::session_feed::SessionRequest::Rename(crate::daemon::RenameSessionBody {
+            crate::tui::session_feed::SessionRequest::Rename(aoe_core::daemon::RenameSessionBody {
                 title: (!new_title.is_empty()).then(|| new_title.to_owned()),
                 group: new_group.map(str::to_owned),
                 profile: new_profile.map(str::to_owned),
@@ -629,7 +629,7 @@ impl HomeView {
         if instance.is_snoozed() {
             return self.session_feed.submit(
                 id,
-                crate::daemon::SessionMutation::Snooze(crate::daemon::UpdateSnoozeBody {
+                aoe_core::daemon::SessionMutation::Snooze(aoe_core::daemon::UpdateSnoozeBody {
                     minutes: None,
                     use_default: false,
                 }),
@@ -645,7 +645,7 @@ impl HomeView {
     pub(super) fn snooze_session_for(&mut self, id: &str, minutes: u32) -> anyhow::Result<()> {
         self.session_feed.submit(
             id.to_owned(),
-            crate::daemon::SessionMutation::Snooze(crate::daemon::UpdateSnoozeBody {
+            aoe_core::daemon::SessionMutation::Snooze(aoe_core::daemon::UpdateSnoozeBody {
                 minutes: Some(minutes),
                 use_default: false,
             }),
@@ -664,7 +664,7 @@ impl HomeView {
         };
         self.session_feed.submit(
             id,
-            crate::daemon::SessionMutation::Pin(crate::daemon::UpdatePinBody::Unscoped {
+            aoe_core::daemon::SessionMutation::Pin(aoe_core::daemon::UpdatePinBody::Unscoped {
                 pinned: !pinned,
             }),
         )?;
@@ -686,7 +686,7 @@ impl HomeView {
                     hidden: !inst.is_hidden(),
                 });
             };
-            let group = crate::daemon::GroupLocation {
+            let group = aoe_core::daemon::GroupLocation {
                 profile: inst.source_profile.clone(),
                 path: path.to_owned(),
             };
@@ -699,7 +699,7 @@ impl HomeView {
             let hidden = tree.group_hidden_at(&group.path).is_none();
             (group, hidden)
         };
-        Some(HideTarget::Group(crate::daemon::HideGroupBody {
+        Some(HideTarget::Group(aoe_core::daemon::HideGroupBody {
             group,
             hidden,
         }))
@@ -710,10 +710,12 @@ impl HomeView {
         let queued = match target {
             HideTarget::Session { id, hidden } => self.session_feed.submit(
                 id,
-                crate::daemon::SessionMutation::Hidden(crate::daemon::UpdateHiddenBody { hidden }),
+                aoe_core::daemon::SessionMutation::Hidden(aoe_core::daemon::UpdateHiddenBody {
+                    hidden,
+                }),
             ),
             HideTarget::Group(body) => self.submit_namespace_intent(
-                crate::daemon::NamespaceMutation::HideGroup(body),
+                aoe_core::daemon::NamespaceMutation::HideGroup(body),
                 super::NamespaceIntent::Plain,
             ),
         };
@@ -731,7 +733,7 @@ impl HomeView {
     ) -> anyhow::Result<()> {
         self.session_feed.submit(
             id,
-            crate::daemon::SessionMutation::McpAccess(crate::daemon::UpdateMcpAccessBody {
+            aoe_core::daemon::SessionMutation::McpAccess(aoe_core::daemon::UpdateMcpAccessBody {
                 mcp_access: level,
             }),
         )?;
@@ -773,7 +775,7 @@ impl HomeView {
 
     /// Queue a manual unread change and hold its mark for this visit.
     pub(super) fn toggle_unread_at_cursor(&mut self) -> anyhow::Result<()> {
-        if !crate::session::unread_enabled() {
+        if !aoe_core::session::unread_enabled() {
             return Ok(());
         }
         let Some(id) = self.selected_session.clone() else {
@@ -785,7 +787,9 @@ impl HomeView {
         let unread = !instance.is_unread();
         self.session_feed.submit(
             id.clone(),
-            crate::daemon::SessionMutation::Unread(crate::daemon::UpdateUnreadBody { unread }),
+            aoe_core::daemon::SessionMutation::Unread(aoe_core::daemon::UpdateUnreadBody {
+                unread,
+            }),
         )?;
         if unread {
             self.manual_unread_hold = Some(id);
@@ -816,7 +820,7 @@ impl HomeView {
         if is_archived {
             self.session_feed.submit(
                 id.clone(),
-                crate::daemon::SessionMutation::Archive(crate::daemon::UpdateArchiveBody {
+                aoe_core::daemon::SessionMutation::Archive(aoe_core::daemon::UpdateArchiveBody {
                     archived: false,
                     kill_pane: true,
                 }),
@@ -841,7 +845,7 @@ impl HomeView {
         // canonical snapshot, which is why the decision above is remembered.
         self.session_feed.submit(
             id.clone(),
-            crate::daemon::SessionMutation::Archive(crate::daemon::UpdateArchiveBody {
+            aoe_core::daemon::SessionMutation::Archive(aoe_core::daemon::UpdateArchiveBody {
                 archived: true,
                 kill_pane: true,
             }),
@@ -880,7 +884,7 @@ impl HomeView {
         if let Err(error) = self.session_feed.submit_request(
             id.to_owned(),
             crate::tui::session_feed::SessionRequest::Trash {
-                body: crate::daemon::TrashSessionBody {
+                body: aoe_core::daemon::TrashSessionBody {
                     kill_pane: true,
                     expected_generation: Some(generation),
                     expected_profile: Some(profile),
@@ -911,7 +915,7 @@ impl HomeView {
             self.flash_status("Runtime unavailable; reopen Trash controls");
             return;
         };
-        let body = crate::daemon::TrashSessionBody {
+        let body = aoe_core::daemon::TrashSessionBody {
             kill_pane: true,
             expected_generation: Some(instance.lifecycle_generation),
             expected_profile: Some(instance.source_profile.clone()),
@@ -989,10 +993,12 @@ impl HomeView {
                 (
                     row.id.clone(),
                     crate::tui::session_feed::SessionRequest::Mutation(
-                        crate::daemon::SessionMutation::Archive(crate::daemon::UpdateArchiveBody {
-                            archived: false,
-                            kill_pane: true,
-                        }),
+                        aoe_core::daemon::SessionMutation::Archive(
+                            aoe_core::daemon::UpdateArchiveBody {
+                                archived: false,
+                                kill_pane: true,
+                            },
+                        ),
                     ),
                 )
             });
@@ -1031,23 +1037,25 @@ impl HomeView {
             let Some(stamp) = row
                 .trashed_at
                 .as_ref()
-                .and_then(|stamp| crate::time::Timestamp::parse_rfc3339(stamp).ok())
+                .and_then(|stamp| aoe_core::time::Timestamp::parse_rfc3339(stamp).ok())
             else {
                 continue;
             };
             requests.push((
                 instance.id.clone(),
-                crate::tui::session_feed::SessionRequest::Purge(crate::daemon::DeleteSessionBody {
-                    expected_trash: true,
-                    expected_trashed_at: Some(stamp),
-                    expected_generation: Some(row.lifecycle_generation),
-                    expected_trash_lifecycle_id: Some(trash_lifecycle_id.clone()),
-                    use_cleanup_defaults: true,
-                    force_failed,
-                    drop_failed,
-                    keep_scratch: false,
-                    ..Default::default()
-                }),
+                crate::tui::session_feed::SessionRequest::Purge(
+                    aoe_core::daemon::DeleteSessionBody {
+                        expected_trash: true,
+                        expected_trashed_at: Some(stamp),
+                        expected_generation: Some(row.lifecycle_generation),
+                        expected_trash_lifecycle_id: Some(trash_lifecycle_id.clone()),
+                        use_cleanup_defaults: true,
+                        force_failed,
+                        drop_failed,
+                        keep_scratch: false,
+                        ..Default::default()
+                    },
+                ),
             ));
         }
         requests.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1067,7 +1075,7 @@ impl HomeView {
             // across profiles, narrowed only by the active profile filter, exactly as
             // `build_flat_items_by_project` builds them. A nested Group header holds the
             // sessions at or beneath its `repo/group` path.
-            crate::session::config::GroupByMode::Project => {
+            aoe_core::session::config::GroupByMode::Project => {
                 let prefix = format!("{group_path}/");
                 self.instances
                     .values()
@@ -1088,7 +1096,7 @@ impl HomeView {
             // Manual groups nest, so a session belongs when its path matches exactly or
             // sits beneath the group; scoped to the owning profile the same way
             // `delete_selected_group` does.
-            crate::session::config::GroupByMode::Group => {
+            aoe_core::session::config::GroupByMode::Group => {
                 let prefix = format!("{}/", group_path);
                 let is_member =
                     group_membership(group_path, &prefix, self.selected_group_profile.as_deref());
@@ -1128,10 +1136,12 @@ impl HomeView {
             (
                 id,
                 crate::tui::session_feed::SessionRequest::Mutation(
-                    crate::daemon::SessionMutation::Archive(crate::daemon::UpdateArchiveBody {
-                        archived: true,
-                        kill_pane: true,
-                    }),
+                    aoe_core::daemon::SessionMutation::Archive(
+                        aoe_core::daemon::UpdateArchiveBody {
+                            archived: true,
+                            kill_pane: true,
+                        },
+                    ),
                 ),
             )
         }))?;
@@ -1147,10 +1157,11 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     async fn check_worktree_edit(status: Status, sandboxed: bool, running: bool) {
-        let home = crate::session::test_support::isolate_app_dir();
-        let _tie = crate::session::test_support::TieWorkdirToNameGuard::set(false);
-        crate::session::config::update_config(|config| {
-            config.sandbox.container_runtime = crate::session::config::ContainerRuntimeName::Docker;
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        let _tie = aoe_core::session::test_support::TieWorkdirToNameGuard::set(false);
+        aoe_core::session::config::update_config(|config| {
+            config.sandbox.container_runtime =
+                aoe_core::session::config::ContainerRuntimeName::Docker;
         })
         .unwrap();
         let bin = home.path().join("bin");
@@ -1158,29 +1169,29 @@ mod tests {
         let calls = home.path().join("runtime-calls");
         let running_path = home.path().join("running");
         std::fs::write(&running_path, if running { "true" } else { "false" }).unwrap();
-        let _env = crate::session::test_support::EnvGuard::set(&[
+        let _env = aoe_core::session::test_support::EnvGuard::set(&[
             ("AOE_TEST_RUNTIME_CALLS", calls.as_path()),
             ("AOE_TEST_RUNNING", running_path.as_path()),
         ]);
         let script = bin.join("docker");
         std::fs::write(&script, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$AOE_TEST_RUNTIME_CALLS\"\ncase \"$1 $2\" in\n 'container inspect') cat \"$AOE_TEST_RUNNING\";;\n *) exit 0;;\nesac\n").unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let _path = crate::session::test_support::path_prepended(&bin);
-        let (repo_dir, _repo) = crate::git::test_support::init_repo();
+        let _path = aoe_core::session::test_support::path_prepended(&bin);
+        let (repo_dir, _repo) = aoe_core::git::test_support::init_repo();
         let worktrees = tempfile::tempdir().unwrap();
         let old_path = worktrees.path().join("old");
         let new_path = worktrees.path().join("new");
-        let git = crate::git::GitWorktree::new(repo_dir.path().to_path_buf()).unwrap();
+        let git = aoe_core::git::GitWorktree::new(repo_dir.path().to_path_buf()).unwrap();
         git.create_worktree("old", &old_path, true, None).unwrap();
         git.unlock_worktree(&old_path);
         let mut row = Instance::new("old", old_path.to_str().unwrap());
         row.status = status;
         row.group_path = "work".into();
-        row.worktree_info = Some(crate::session::WorktreeInfo {
+        row.worktree_info = Some(aoe_core::session::WorktreeInfo {
             branch: "old".into(),
             main_repo_path: repo_dir.path().to_string_lossy().into_owned(),
             managed_by_aoe: true,
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             base_branch: None,
         });
         if sandboxed {
@@ -1219,7 +1230,7 @@ mod tests {
             }
         } else {
             assert!(response_status.is_success(), "{response_status}: {body}");
-            assert!(headers.contains_key(crate::daemon::RUNTIME_EPOCH_HEADER));
+            assert!(headers.contains_key(aoe_core::daemon::RUNTIME_EPOCH_HEADER));
             assert!(!old_path.exists());
             assert!(new_path.join(".git").exists());
             let rows =

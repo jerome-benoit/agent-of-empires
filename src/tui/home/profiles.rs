@@ -31,7 +31,7 @@ impl HomeView {
             self.cancel_native_attachment();
         }
         let previous_profile = std::mem::replace(&mut self.active_profile, new_profile);
-        let config_targets = match crate::session::list_profiles() {
+        let config_targets = match aoe_core::session::list_profiles() {
             Ok(profiles) => profiles,
             Err(e) => {
                 tracing::warn!(

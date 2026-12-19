@@ -6,10 +6,10 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 
 use super::DialogResult;
-use crate::session::sandbox_login::code::{CodeError, LoginCode, MAX_CODE_LEN};
 use crate::tui::components::hint_buttons::HintButtons;
 use crate::tui::sandbox_login_poller::StartFailure;
 use crate::tui::styles::Theme;
+use aoe_core::session::sandbox_login::code::{CodeError, LoginCode, MAX_CODE_LEN};
 
 const MASK: char = '•';
 const WIDTH: u16 = 76;

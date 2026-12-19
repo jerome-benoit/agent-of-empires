@@ -1,6 +1,6 @@
 # Adding a data migration
 
-Breaking changes to stored data (file locations, config schema) go through `src/migrations/`, not inline fallback/compat shims. A `.schema_version` file tracks state; `migrations::run_migrations_with()` runs pending ones in order on startup and bumps the version.
+Breaking changes to stored data (file locations, config schema) go through `aoe-core/src/migrations/`, not inline fallback/compat shims. A `.schema_version` file tracks state; `migrations::run_migrations_with()` runs pending ones in order on startup and bumps the version.
 
 A migration whose work is large and per-session may leave rows pending rather than doing all of it at startup. v027 and v033 are the examples: they stamp the version at first upgrade, then moves each session's store when that session next needs a container, with `aoe migrate` as the bulk path. If you write one of these, the startup pass must be cheap and the deferred work must have a trigger a user reaches without knowing it exists.
 
@@ -12,8 +12,8 @@ This exception does not cover scoped transitions, recovery/reclamation scans, gl
 
 To add one:
 
-1. Create `src/migrations/vNNN_description.rs` with a `pub fn run() -> anyhow::Result<()>`.
-2. In `src/migrations/mod.rs`: add `mod vNNN_description;`, bump `CURRENT_VERSION`, and append `(NNN, "description", vNNN_description::run)` to `MIGRATIONS`.
+1. Create `aoe-core/src/migrations/vNNN_description.rs` with a `pub fn run() -> anyhow::Result<()>`.
+2. In `aoe-core/src/migrations/mod.rs`: add `mod vNNN_description;`, bump `CURRENT_VERSION`, and append `(NNN, "description", vNNN_description::run)` to `MIGRATIONS`.
 
 Migrations must be idempotent, use `tracing::info!`, gate platform-specific ones with `#[cfg(target_os = "...")]`, and be tested by hand-crafting the old state. Each stable release also adds the app dir it wrote under `tests/fixtures/app-dirs/`. The tests in `tests/integration/migration_pipeline.rs` are hard-coded to `v1.26.0`, so a new release's directory is not discovered: add a test case for it there.
 
@@ -33,4 +33,4 @@ Managed restart, rollback and dashboard promotion reconcile supported historical
 
 A migration that retypes a persisted field must call `crate::session::backup_before_migration` before rewriting, so the build that predates the new shape still has bytes it can read. What that build does with a row it cannot decode, and what the migration backup is worth to a user who forces a downgrade, is covered under [Downgrading](../upgrading.md#downgrading).
 
-`tests/fixtures/persisted-shapes.json` pins the shape of `Instance`, `Config`, `AppStateConfig` and `WorkerRecord` plus `CURRENT_VERSION`. When you change a persisted field, add it to the matching `persisted_sample` module, then regenerate with `UPDATE_PERSISTED_SNAPSHOTS=1 cargo nextest run persisted_shapes` and commit the diff next to the migration.
+`aoe-core/tests/fixtures/persisted-shapes.json` pins the shape of `Instance`, `Config`, `AppStateConfig` and `WorkerRecord` plus `CURRENT_VERSION`. When you change a persisted field, add it to the matching `persisted_sample` module, then regenerate with `UPDATE_PERSISTED_SNAPSHOTS=1 cargo nextest run persisted_shapes` and commit the diff next to the migration.

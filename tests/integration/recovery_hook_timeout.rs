@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use agent_of_empires::session::{execute_hooks, HookTimeout, HookTimeoutScope};
+use aoe_core::session::{execute_hooks, HookTimeout, HookTimeoutScope};
 use serial_test::serial;
 use tempfile::TempDir;
 

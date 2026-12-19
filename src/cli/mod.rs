@@ -64,15 +64,15 @@ pub(crate) fn lifecycle_notice_line(indent: &str, notice: &str) -> String {
     }
 }
 
-use crate::daemon::{lookup_session, SessionRef};
-use crate::session::Instance;
-pub(crate) use crate::util::truncate_id;
 use anyhow::Result;
+use aoe_core::daemon::{lookup_session, SessionRef};
+use aoe_core::session::Instance;
+pub(crate) use aoe_core::util::truncate_id;
 
 /// A client for the Daemon, auto-started when none runs (ADR 0004).
-pub(crate) async fn daemon_client() -> Result<crate::acp::client::HttpClient> {
+pub(crate) async fn daemon_client() -> Result<aoe_core::acp::client::HttpClient> {
     let endpoint = crate::cli::daemon_start::require_daemon().await?;
-    Ok(crate::acp::client::HttpClient::new(endpoint)?)
+    Ok(aoe_core::acp::client::HttpClient::new(endpoint)?)
 }
 
 /// A profile or project write on the epoch-checked Daemon routes. The Daemon,
@@ -84,16 +84,16 @@ pub(crate) async fn runtime_write(
     body: Option<serde_json::Value>,
 ) -> Result<serde_json::Value> {
     let endpoint = crate::cli::daemon_start::require_config_daemon().await?;
-    let client = crate::acp::client::HttpClient::new(endpoint)?;
+    let client = aoe_core::acp::client::HttpClient::new(endpoint)?;
     // Its client carries the passphrase session, which a bare endpoint's does not.
     let info = client.daemon_client().await?.runtime_info().await?;
     anyhow::ensure!(
-        info.protocol_version == crate::daemon::RUNTIME_PROTOCOL_VERSION,
+        info.protocol_version == aoe_core::daemon::RUNTIME_PROTOCOL_VERSION,
         "Daemon runtime protocol is incompatible"
     );
     Ok(client
         .mutate_with(method, path, |request| {
-            let request = request.header(crate::daemon::RUNTIME_EPOCH_HEADER, &info.epoch);
+            let request = request.header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &info.epoch);
             match &body {
                 Some(body) => request.json(body),
                 None => request,
@@ -119,10 +119,10 @@ pub(crate) fn terminal_text(value: &str) -> std::borrow::Cow<'_, str> {
 }
 
 fn session_lookup_error_for_cli(
-    error: crate::daemon::SessionLookupError,
+    error: aoe_core::daemon::SessionLookupError,
     identifier: &str,
 ) -> anyhow::Error {
-    use crate::daemon::SessionLookupError;
+    use aoe_core::daemon::SessionLookupError;
 
     match error {
         SessionLookupError::NotFound => {
@@ -177,11 +177,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::claim::purge_restored_row_must_be_kept;
+    use aoe_core::session::claim::purge_restored_row_must_be_kept;
 
     #[test]
     fn resolve_session_matches_daemon_rows() {
-        let row = |id: &str, title: &str, path: &str| -> crate::daemon::SessionResponse {
+        let row = |id: &str, title: &str, path: &str| -> aoe_core::daemon::SessionResponse {
             serde_json::from_value(serde_json::json!({
                 "id": id, "title": title, "project_path": path
             }))

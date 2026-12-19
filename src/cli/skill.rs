@@ -8,9 +8,9 @@ use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
 use reqwest::Method;
 
-use crate::daemon::transport::path_segment;
+use aoe_core::daemon::transport::path_segment;
 
-use crate::session::skills_model::{self, SkillError, SkillProvenance};
+use aoe_core::session::skills_model::{self, SkillError, SkillProvenance};
 
 #[derive(Subcommand, Debug)]
 pub enum SkillCommands {
@@ -315,7 +315,7 @@ async fn sync(args: SkillSyncArgs) -> Result<()> {
 
 fn skills_dirs() -> Result<(PathBuf, PathBuf)> {
     let home = dirs::home_dir().context("could not resolve home dir for skills")?;
-    Ok((home, crate::session::get_app_dir()?))
+    Ok((home, aoe_core::session::get_app_dir()?))
 }
 
 fn parse_source(source: &str) -> Result<SkillProvenance> {

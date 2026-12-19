@@ -71,22 +71,22 @@ pub(super) fn create_body_combines_scratch_and_worktree(body: &CreateSessionBody
 /// A fork refusal plus the index in `parents` of the row it is about, so the
 /// remedy names the row the refusal was decided on. `None` when no row
 /// carries the id.
-pub(super) type ForkDenial = (crate::session::ForkDenied, Option<usize>);
+pub(super) type ForkDenial = (aoe_core::session::ForkDenied, Option<usize>);
 
 pub(super) fn resolve_create_fork_seed(
     parent_id: &str,
     structured: bool,
-    parents: &[crate::session::Instance],
-) -> Result<crate::session::ForkSeed, ForkDenial> {
+    parents: &[aoe_core::session::Instance],
+) -> Result<aoe_core::session::ForkSeed, ForkDenial> {
     if structured {
-        return Ok(crate::session::ForkSeed::Structured {
+        return Ok(aoe_core::session::ForkSeed::Structured {
             parent_acp_session_id: parent_id.to_string(),
         });
     }
     let (index, parent) = elect_fork_parent(parent_id, parents)?;
-    crate::session::fork::terminal_fork_seed(
+    aoe_core::session::fork::terminal_fork_seed(
         Some(parent),
-        crate::session::capture::generate_session_uuid(),
+        aoe_core::session::capture::generate_session_uuid(),
         parents[index].is_sandboxed(),
     )
     .map_err(|denied| (denied, Some(index)))
@@ -95,8 +95,8 @@ pub(super) fn resolve_create_fork_seed(
 pub(super) fn fork_parent<'a>(
     parent_id: &str,
     structured: bool,
-    parents: &'a [crate::session::Instance],
-) -> Option<&'a crate::session::Instance> {
+    parents: &'a [aoe_core::session::Instance],
+) -> Option<&'a aoe_core::session::Instance> {
     if structured {
         parents
             .iter()
@@ -111,8 +111,8 @@ pub(super) fn fork_parent<'a>(
 
 fn elect_fork_parent<'a>(
     parent_id: &str,
-    parents: &'a [crate::session::Instance],
-) -> Result<(usize, crate::session::ForkParentRef<'a>), ForkDenial> {
+    parents: &'a [aoe_core::session::Instance],
+) -> Result<(usize, aoe_core::session::ForkParentRef<'a>), ForkDenial> {
     // The candidate is the conversation the row carries, which for a pinned row
     // is the pinned id, not the one `agent_session_id` still names, so the id is
     // read off the candidate. A row carrying another id, or none of its own, is
@@ -124,7 +124,7 @@ fn elect_fork_parent<'a>(
     // unattributed one over one nothing qualifies, ties break on the lowest
     // `id` the store holds, and qualified rows naming different conversations
     // refuse whichever of them the tie-break elects.
-    let mut chosen: Option<(usize, crate::session::ForkParentRef<'_>)> = None;
+    let mut chosen: Option<(usize, aoe_core::session::ForkParentRef<'_>)> = None;
     let mut disagreeing = false;
     for (index, parent) in parents.iter().enumerate() {
         // A row whose native identity cannot be resolved names no conversation
@@ -153,9 +153,9 @@ fn elect_fork_parent<'a>(
             chosen = Some((index, candidate));
         }
     }
-    let (index, parent) = chosen.ok_or((crate::session::ForkDenied::NoParentSession, None))?;
+    let (index, parent) = chosen.ok_or((aoe_core::session::ForkDenied::NoParentSession, None))?;
     if disagreeing {
-        return Err((crate::session::ForkDenied::NoParentSession, Some(index)));
+        return Err((aoe_core::session::ForkDenied::NoParentSession, Some(index)));
     }
     Ok((index, parent))
 }
@@ -181,9 +181,9 @@ pub(super) async fn resolve_canonical_fork_seed(
     state: &Arc<AppState>,
     body: &CreateSessionBody,
     source_id: &str,
-) -> Result<crate::session::ForkSeed, axum::response::Response> {
+) -> Result<aoe_core::session::ForkSeed, axum::response::Response> {
     let _namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return Err(api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "fork_source_unavailable",
@@ -222,25 +222,25 @@ pub(super) async fn resolve_canonical_fork_seed(
         let requested_path = body.path.clone();
         let (source, _lifecycle, same_project) =
             tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-                use crate::session::SessionStore;
+                use aoe_core::session::SessionStore;
                 let native = crate::server::session_store::NativeSessionStore::open(
                     worker_state,
                     &profile,
                     None,
                 )
-                .map_err(|error| error.context(crate::session::NativeStoreUnavailable))?;
+                .map_err(|error| error.context(aoe_core::session::NativeStoreUnavailable))?;
                 identity
                     .verify_storage(native.storage())
-                    .map_err(|error| error.context(crate::session::NativeStoreUnavailable))?;
+                    .map_err(|error| error.context(aoe_core::session::NativeStoreUnavailable))?;
                 let lifecycle = native
                     .storage()
                     .acquire_instance_lifecycle_lock(&source_id)
-                    .map_err(|error| error.context(crate::session::NativeStoreUnavailable))?;
+                    .map_err(|error| error.context(aoe_core::session::NativeStoreUnavailable))?;
                 let mut source = native
                     .load()?
                     .into_iter()
                     .find(|row| row.id == source_id)
-                    .ok_or(crate::session::SessionGone)?;
+                    .ok_or(aoe_core::session::SessionGone)?;
                 source.source_profile = profile;
                 let same_project = std::fs::canonicalize(&source.project_path)?
                     == std::fs::canonicalize(requested_path)?;
@@ -263,9 +263,9 @@ pub(super) async fn resolve_canonical_fork_seed(
                     )
                 })
             })?;
-        if source.has_fresh_lifecycle_reservation(crate::time::Timestamp::now()) {
+        if source.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now()) {
             return Err(crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::LifecycleLocked,
+                aoe_core::daemon::ApiErrorCode::LifecycleLocked,
                 "The source session is mid-lifecycle change; retry shortly",
             ));
         }
@@ -278,16 +278,16 @@ pub(super) async fn resolve_canonical_fork_seed(
                 "A fork must stay in the source session's profile and project",
             ));
         }
-        if body.view == Some(crate::session::View::Structured) {
+        if body.view == Some(aoe_core::session::View::Structured) {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 "fork_unsupported",
                 "A CLI fork must use the terminal view",
             ));
         }
-        return crate::session::fork::terminal_fork_seed(
+        return aoe_core::session::fork::terminal_fork_seed(
             source.fork_parent_ref().ok().flatten(),
-            crate::session::capture::generate_session_uuid(),
+            aoe_core::session::capture::generate_session_uuid(),
             source.is_sandboxed(),
         )
         .map_err(|denied| {
@@ -303,16 +303,16 @@ pub(super) async fn resolve_canonical_fork_seed(
         .profile
         .clone()
         .unwrap_or_else(|| state.served_profile().clone());
-    let structured_fork_capable = body.view == Some(crate::session::View::Structured)
+    let structured_fork_capable = body.view == Some(aoe_core::session::View::Structured)
         && request_structured_fork_capable(&profile, body).await;
     let instances = state.instances.read().await;
     let source = instances
         .iter()
         .find(|row| row.id == source_id)
         .ok_or_else(session_not_found)?;
-    if source.has_fresh_lifecycle_reservation(crate::time::Timestamp::now()) {
+    if source.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now()) {
         return Err(crate::server::api::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::LifecycleLocked,
+            aoe_core::daemon::ApiErrorCode::LifecycleLocked,
             "The source session is mid-lifecycle change; retry shortly",
         ));
     }
@@ -336,7 +336,7 @@ pub(super) async fn resolve_canonical_fork_seed(
                 "This agent cannot fork a structured session",
             ));
         }
-        if !crate::session::fork::structured_fork_profile_compatible(
+        if !aoe_core::session::fork::structured_fork_profile_compatible(
             &source.tool,
             source.agent_name.as_deref(),
             &source.source_profile,
@@ -352,7 +352,7 @@ pub(super) async fn resolve_canonical_fork_seed(
     } else {
         source.agent_session_id.as_deref()
     }
-    .filter(|id| crate::session::capture::is_valid_session_id(id))
+    .filter(|id| aoe_core::session::capture::is_valid_session_id(id))
     .ok_or_else(|| {
         api_error(
             StatusCode::BAD_REQUEST,
@@ -387,7 +387,7 @@ fn acp_agent_key<'a>(tool: &'a str, agent_name: Option<&'a str>) -> &'a str {
 /// `agent_name`; a parent no row records leaves the request as it is. The error
 /// is the refusal's message.
 pub(super) fn structured_fork_agent_name(
-    rows: &[crate::session::Instance],
+    rows: &[aoe_core::session::Instance],
     parent_id: &str,
     profile: &str,
     tool: &str,
@@ -420,7 +420,7 @@ pub(super) fn structured_fork_agent_name(
         return Err(FORK_AGENT_MISMATCH);
     }
     if !parents.iter().all(|row| {
-        crate::session::fork::structured_fork_profile_compatible(
+        aoe_core::session::fork::structured_fork_profile_compatible(
             &row.tool,
             row.agent_name.as_deref(),
             &row.source_profile,
@@ -446,13 +446,13 @@ pub(crate) async fn default_view_for(
     project_path: &std::path::Path,
     tool: &str,
     agent_name: Option<&str>,
-) -> crate::session::View {
+) -> aoe_core::session::View {
     let profile = profile.to_string();
     let project_path = project_path.to_path_buf();
     let tool = tool.to_string();
     let agent_name = agent_name.map(str::to_string);
     let structured = tokio::task::spawn_blocking(move || {
-        let config = crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+        let config = aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
             &profile,
             &project_path,
         );
@@ -463,15 +463,15 @@ pub(crate) async fn default_view_for(
         // `auto` reads as terminal view here.
         config
             .acp
-            .starts_structured_for(agent, crate::session::config::AutoView::Terminal)
-            && crate::session::builder::structured::tool_acp_capable(agent, &config)
+            .starts_structured_for(agent, aoe_core::session::config::AutoView::Terminal)
+            && aoe_core::session::builder::structured::tool_acp_capable(agent, &config)
     })
     .await
     .unwrap_or(false);
     if structured {
-        crate::session::View::Structured
+        aoe_core::session::View::Structured
     } else {
-        crate::session::View::Terminal
+        aoe_core::session::View::Terminal
     }
 }
 
@@ -493,9 +493,9 @@ pub(super) fn names_a_fork_source(body: &CreateSessionBody) -> bool {
 pub(crate) async fn resolve_omitted_view(
     body: &CreateSessionBody,
     profile: &str,
-) -> crate::session::View {
+) -> aoe_core::session::View {
     if names_a_fork_source(body) {
-        return crate::session::View::Terminal;
+        return aoe_core::session::View::Terminal;
     }
     default_view_for(
         profile,
@@ -519,11 +519,11 @@ async fn missing_structured_adapter(body: &CreateSessionBody, profile: &str) -> 
     let (scratch, trust_hooks, skip_on_create) =
         (body.scratch, body.trust_hooks, body.skip_on_create);
     tokio::task::spawn_blocking(move || {
-        use crate::session::builder::structured::{
+        use aoe_core::session::builder::structured::{
             preparation_hooks_apply, validate_structured_choice, StructuredChoice,
             StructuredChoiceError,
         };
-        let config = crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+        let config = aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
             &profile,
             &project_path,
         );
@@ -536,7 +536,8 @@ async fn missing_structured_adapter(body: &CreateSessionBody, profile: &str) -> 
             // The repository's hooks are merged into `config` whatever their trust.
             preparation_hooks: &|| {
                 preparation_hooks_apply(
-                    &crate::session::config::profile_config::resolve_config_or_warn(&profile).hooks,
+                    &aoe_core::session::config::profile_config::resolve_config_or_warn(&profile)
+                        .hooks,
                     &project_path,
                     scratch,
                     trust_hooks,
@@ -565,7 +566,7 @@ pub(crate) fn agent_is_acp_capable(
     agent_name: Option<&str>,
 ) -> bool {
     let resolved = acp_agent_key(tool, agent_name);
-    if crate::acp::AgentRegistry::with_defaults()
+    if aoe_core::acp::AgentRegistry::with_defaults()
         .for_tool(resolved)
         .is_some()
     {
@@ -574,7 +575,7 @@ pub(crate) fn agent_is_acp_capable(
     // Keyed off `resolved`, not `tool`: an explicit `agent_name` can point at a
     // different `agent_acp_cmd` entry, so looking up `tool` would report
     // not-capable for an agent that spawns fine.
-    let session = crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+    let session = aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
         profile,
         project_path,
     )
@@ -582,13 +583,13 @@ pub(crate) fn agent_is_acp_capable(
     session
         .agent_acp_cmd
         .get(resolved)
-        .is_some_and(|cmd| crate::acp::AgentSpec::from_acp_cmd(resolved, cmd).is_ok())
+        .is_some_and(|cmd| aoe_core::acp::AgentSpec::from_acp_cmd(resolved, cmd).is_ok())
         // A custom agent inheriting a registry-backed base spawns through that
         // base adapter, so report it capable up front.
-        || crate::acp::inherited_acp_base(resolved, &session.agent_detect_as).is_some()
+        || aoe_core::acp::inherited_acp_base(resolved, &session.agent_detect_as).is_some()
 }
 
-/// [`crate::session::fork::structured_fork_capable_in`] for a create request's
+/// [`aoe_core::session::fork::structured_fork_capable_in`] for a create request's
 /// agent, off the async runtime because a custom agent reads config.
 async fn request_structured_fork_capable(profile: &str, body: &CreateSessionBody) -> bool {
     let profile = profile.to_string();
@@ -596,7 +597,7 @@ async fn request_structured_fork_capable(profile: &str, body: &CreateSessionBody
     let tool = body.tool.clone();
     let agent_name = body.agent_name.clone();
     tokio::task::spawn_blocking(move || {
-        crate::session::fork::structured_fork_capable_in(
+        aoe_core::session::fork::structured_fork_capable_in(
             &profile,
             &project_path,
             &tool,
@@ -622,7 +623,7 @@ pub(crate) fn session_tool_identity(
 ) -> Option<ToolIdentity> {
     if validate_session_tool_identity(tool, profile, project_path) {
         Some(ToolIdentity::Configured)
-    } else if tool == crate::acp::quickstart::BUNDLED_AGENT {
+    } else if tool == aoe_core::acp::quickstart::BUNDLED_AGENT {
         Some(ToolIdentity::Bundled)
     } else {
         None
@@ -637,10 +638,10 @@ pub(crate) async fn first_free_pool_account(
     profile: &str,
     project_path: &str,
 ) -> Option<String> {
-    let mut probe = crate::session::Instance::new("", project_path);
+    let mut probe = aoe_core::session::Instance::new("", project_path);
     probe.tool = tool.to_owned();
     probe.source_profile = profile.to_owned();
-    probe.view = crate::session::View::Structured;
+    probe.view = aoe_core::session::View::Structured;
     let store = Arc::clone(&state.acp_event_store);
     tokio::task::spawn_blocking(move || {
         crate::server::acp_reconciler::first_free_account_blocking(&store, &probe)
@@ -655,11 +656,11 @@ pub(crate) async fn first_free_pool_account(
 async fn pins_account(tool: &str, profile: &str, keeps: bool) -> bool {
     let (tool, profile) = (tool.to_owned(), profile.to_owned());
     tokio::task::spawn_blocking(move || {
-        let config = crate::session::config::profile_config::resolve_config_or_warn(&profile);
+        let config = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
         if keeps {
-            crate::session::account_pool::is_pooled(&config, &tool)
+            aoe_core::session::account_pool::is_pooled(&config, &tool)
         } else {
-            crate::session::account_pool::pins(&config, &tool)
+            aoe_core::session::account_pool::pins(&config, &tool)
         }
     })
     .await
@@ -671,11 +672,11 @@ pub(crate) fn validate_session_tool_identity(
     profile: &str,
     project_path: &std::path::Path,
 ) -> bool {
-    if crate::agents::get_agent(tool).is_some() {
+    if aoe_core::agents::get_agent(tool).is_some() {
         return true;
     }
 
-    match crate::session::config::repo_config::resolve_config_with_repo(profile, project_path) {
+    match aoe_core::session::config::repo_config::resolve_config_with_repo(profile, project_path) {
         Ok(config) => {
             let custom_agents = config
                 .session
@@ -689,7 +690,7 @@ pub(crate) fn validate_session_tool_identity(
                 .custom_agents
                 .get(tool)
                 .is_some_and(|command| !command.trim().is_empty())
-                || crate::plugin::agent_integration::agent_command(tool, custom_agents).is_some()
+                || aoe_core::plugin::agent_integration::agent_command(tool, custom_agents).is_some()
         }
         Err(e) => {
             tracing::warn!(
@@ -759,7 +760,7 @@ pub async fn cancel_creation(
         }
     } else {
         crate::server::api::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::CreationNotPending,
+            aoe_core::daemon::ApiErrorCode::CreationNotPending,
             "No creation is in flight for this request",
         )
     }
@@ -795,7 +796,7 @@ pub async fn creation_outcome(
         && creating().await == Some(true)
     {
         return crate::server::api::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::CreateOutcomeUnknown,
+            aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown,
             "This session's creation did not finish, so whether it was created is unknown.",
         );
     }
@@ -805,8 +806,8 @@ pub async fn creation_outcome(
 fn read_creation_trust(
     project_path: &std::path::Path,
     scratch: bool,
-) -> anyhow::Result<crate::session::config::repo_config::RepoTrust> {
-    use crate::session::config::repo_config::{self, RepoTrust, TrustSurface};
+) -> anyhow::Result<aoe_core::session::config::repo_config::RepoTrust> {
+    use aoe_core::session::config::repo_config::{self, RepoTrust, TrustSurface};
     if scratch {
         Ok(RepoTrust {
             project_path: String::new(),
@@ -819,19 +820,19 @@ fn read_creation_trust(
 }
 
 fn creation_trust_fingerprint(
-    base: &crate::session::HooksConfig,
-    trust: &crate::session::config::repo_config::RepoTrust,
-) -> crate::daemon::CreationTrustFingerprint {
-    crate::session::config::repo_config::creation_trust_fingerprint(base, trust)
+    base: &aoe_core::session::HooksConfig,
+    trust: &aoe_core::session::config::repo_config::RepoTrust,
+) -> aoe_core::daemon::CreationTrustFingerprint {
+    aoe_core::session::config::repo_config::creation_trust_fingerprint(base, trust)
 }
 
 /// The redacted one-line summaries of the repo's MCP servers, for the trust dialog.
 fn mcp_summaries(
-    mcp: crate::session::config::repo_config::TrustSurface<
-        Vec<crate::session::mcp::project_mcp::ProjectMcpServer>,
+    mcp: aoe_core::session::config::repo_config::TrustSurface<
+        Vec<aoe_core::session::mcp::project_mcp::ProjectMcpServer>,
     >,
 ) -> Vec<String> {
-    use crate::session::config::repo_config::TrustSurface;
+    use aoe_core::session::config::repo_config::TrustSurface;
     match mcp {
         TrustSurface::Trusted(servers)
         | TrustSurface::NeedsTrust {
@@ -846,8 +847,8 @@ fn mcp_summaries(
 
 /// What Start must show before it may create a Session in `path`.
 pub(crate) struct StartTrust {
-    pub(crate) fingerprint: crate::daemon::CreationTrustFingerprint,
-    pub(crate) merged_hooks: crate::session::HooksConfig,
+    pub(crate) fingerprint: aoe_core::daemon::CreationTrustFingerprint,
+    pub(crate) merged_hooks: aoe_core::session::HooksConfig,
     pub(crate) hooks_need_trust: bool,
     pub(crate) mcp_need_trust: bool,
     pub(crate) mcp_summaries: Vec<String>,
@@ -859,9 +860,9 @@ pub(crate) fn review_start_trust(
     profile: &str,
     path: &std::path::Path,
 ) -> anyhow::Result<StartTrust> {
-    use crate::session::config::repo_config::{self, TrustSurface};
+    use aoe_core::session::config::repo_config::{self, TrustSurface};
     anyhow::ensure!(path.is_dir(), "Project path does not exist");
-    let base = crate::session::resolve_config(profile)?.hooks;
+    let base = aoe_core::session::resolve_config(profile)?.hooks;
     let trust = read_creation_trust(path, false)?;
     let repo_hooks = match &trust.hooks {
         TrustSurface::Trusted(hooks) | TrustSurface::NeedsTrust { config: hooks, .. } => {
@@ -882,7 +883,7 @@ pub(crate) fn review_start_trust(
 pub async fn review_creation_trust(
     State(state): State<Arc<AppState>>,
     body: Result<
-        Json<crate::daemon::CreationTrustRequest>,
+        Json<aoe_core::daemon::CreationTrustRequest>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> axum::response::Response {
@@ -899,7 +900,7 @@ pub async fn review_creation_trust(
     let _namespace = state.profile_namespace.read().await;
     if !matches!(
         *state.canonical_health.read().await,
-        crate::daemon::RuntimeHealth::Healthy
+        aoe_core::daemon::RuntimeHealth::Healthy
     ) {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
@@ -916,18 +917,18 @@ pub async fn review_creation_trust(
         .map(|row| row.title.clone())
         .collect();
     let result = tokio::task::spawn_blocking(
-        move || -> anyhow::Result<crate::daemon::CreationTrustReview> {
-            use crate::session::config::repo_config::{self, TrustSurface};
+        move || -> anyhow::Result<aoe_core::daemon::CreationTrustReview> {
+            use aoe_core::session::config::repo_config::{self, TrustSurface};
             anyhow::ensure!(!profile.is_empty(), "Missing profile");
-            let profile = crate::session::resolve_existing_profile(&profile)?;
+            let profile = aoe_core::session::resolve_existing_profile(&profile)?;
             let path = std::path::Path::new(&body.path);
             if !body.scratch && !path.is_dir() {
-                return Err(crate::session::builder::BuildRefusal::WorkingDirMissing(
+                return Err(aoe_core::session::builder::BuildRefusal::WorkingDirMissing(
                     body.path.clone(),
                 )
                 .into());
             }
-            let base = crate::session::resolve_config(&profile)?.hooks;
+            let base = aoe_core::session::resolve_config(&profile)?.hooks;
             let trust = read_creation_trust(path, body.scratch)?;
             let fingerprint = creation_trust_fingerprint(&base, &trust);
             let hooks_need_trust = trust.hooks.needs_trust();
@@ -948,7 +949,7 @@ pub async fn review_creation_trust(
                     let config = repo_config::resolve_config_with_repo(&profile, path)?;
                     let token = uuid::Uuid::new_v4().to_string();
                     let refs: Vec<&str> = titles.iter().map(String::as_str).collect();
-                    let title = crate::session::builder::generated_worktree_title(
+                    let title = aoe_core::session::builder::generated_worktree_title(
                         path,
                         &branch,
                         body.create_new_branch,
@@ -960,7 +961,7 @@ pub async fn review_creation_trust(
                 } else {
                     (None, None)
                 };
-            Ok(crate::daemon::CreationTrustReview {
+            Ok(aoe_core::daemon::CreationTrustReview {
                 fingerprint,
                 merged_hooks: repo_config::apply_repo_hook_overrides(base, &repo_hooks),
                 repo_hooks,
@@ -979,10 +980,12 @@ pub async fn review_creation_trust(
             tracing::warn!(target: "http.api.sessions", error = %error, "Creation trust review refused");
             if matches!(
                 error.downcast_ref(),
-                Some(crate::session::builder::BuildRefusal::WorkingDirMissing(_))
+                Some(aoe_core::session::builder::BuildRefusal::WorkingDirMissing(
+                    _
+                ))
             ) {
                 return crate::server::api::text_error_with_code_header(
-                    crate::daemon::ApiErrorCode::WorkingDirMissing,
+                    aoe_core::daemon::ApiErrorCode::WorkingDirMissing,
                     error.to_string(),
                 );
             }
@@ -1003,10 +1006,10 @@ pub async fn review_creation_trust(
 #[derive(Debug)]
 pub(crate) struct CreateHookPlan {
     /// Already merged against the canonical config snapshot.
-    pub(crate) hooks: Option<crate::session::config::repo_config::ResolvedHooks>,
+    pub(crate) hooks: Option<aoe_core::session::config::repo_config::ResolvedHooks>,
     /// Approved hashes to persist before provisioning; absent when no new trust is needed.
     pub(crate) trust_write: Option<(Option<String>, Option<String>)>,
-    mcp_refresh_review: Option<crate::daemon::CreationTrustFingerprint>,
+    mcp_refresh_review: Option<aoe_core::daemon::CreationTrustFingerprint>,
     /// Repo hooks replace global and profile ones per type, so this is per type too.
     pub(crate) on_create_from_repo: bool,
     /// The caller chose to create without setup: no `on_create` hook runs.
@@ -1034,13 +1037,13 @@ impl CreateHookPlan {
 /// Resolve hooks under the caller’s explicit approval or skip decision.
 pub(crate) fn resolve_create_hook_plan(
     profile: &str,
-    base: &crate::session::HooksConfig,
+    base: &aoe_core::session::HooksConfig,
     project_path: &std::path::Path,
     scratch: bool,
     trust_hooks_requested: Option<bool>,
-    expected_review: Option<&crate::daemon::CreationTrustFingerprint>,
+    expected_review: Option<&aoe_core::daemon::CreationTrustFingerprint>,
 ) -> anyhow::Result<CreateHookPlan> {
-    use crate::session::config::repo_config::{self, TrustSurface};
+    use aoe_core::session::config::repo_config::{self, TrustSurface};
 
     let trust = read_creation_trust(project_path, scratch)?;
     let review = creation_trust_fingerprint(base, &trust);
@@ -1115,11 +1118,11 @@ pub(crate) fn resolve_create_hook_plan(
 pub(crate) fn run_create_hooks(
     instance: &mut Instance,
     plan: &CreateHookPlan,
-    store: &dyn crate::session::SessionStore,
+    store: &dyn aoe_core::session::SessionStore,
     cancel: &tokio_util::sync::CancellationToken,
-    progress: Option<&dyn Fn(crate::session::config::repo_config::HookProgress)>,
+    progress: Option<&dyn Fn(aoe_core::session::config::repo_config::HookProgress)>,
 ) -> anyhow::Result<()> {
-    use crate::session::config::repo_config;
+    use aoe_core::session::config::repo_config;
 
     if plan.on_create().is_empty() {
         return Ok(());
@@ -1284,21 +1287,21 @@ pub(super) async fn wait_until_left_starting(
 
 /// The primary link a create holds until it settles: `(origin, Session id, in-flight mark)`.
 pub(super) type SuggestionLink = (
-    crate::session::SuggestionOrigin,
+    aoe_core::session::SuggestionOrigin,
     String,
-    crate::plugin::suggestions::Starting,
+    aoe_core::plugin::suggestions::Starting,
 );
 
 /// Claims the primary link of the suggestion a Session starts from. A second
 /// start of the same item is refused with 409 `already_started`.
 pub(super) async fn claim_suggestion_link(
     state: &Arc<AppState>,
-    origin: Option<&crate::session::SuggestionOrigin>,
+    origin: Option<&aoe_core::session::SuggestionOrigin>,
     session_id: &str,
-    via: crate::plugin::suggestions::StartedVia,
-    auto_start: Option<&crate::plugin::suggestions::AutoOrigin>,
+    via: aoe_core::plugin::suggestions::StartedVia,
+    auto_start: Option<&aoe_core::plugin::suggestions::AutoOrigin>,
 ) -> Result<Option<SuggestionLink>, axum::response::Response> {
-    use crate::plugin::suggestions::Claim;
+    use aoe_core::plugin::suggestions::Claim;
     let (Some(origin), Some(host)) = (origin, state.plugin_host.clone()) else {
         return Ok(None);
     };
@@ -1307,7 +1310,7 @@ pub(super) async fn claim_suggestion_link(
     };
     let instances = Arc::clone(&state.instances);
     let cityhall = state.cityhall_mode;
-    let starting = crate::plugin::suggestions::mark_starting(session_id);
+    let starting = aoe_core::plugin::suggestions::mark_starting(session_id);
     let (item, claim_id) = (origin.clone(), session_id.to_owned());
     let auto_start = auto_start.cloned();
     let claimed = tokio::task::spawn_blocking(move || {
@@ -1318,12 +1321,12 @@ pub(super) async fn claim_suggestion_link(
         // the source unset.
         let mut source_url = None;
         let claim = host.with_suggestions_db(|conn, _current| {
-            let claim = crate::plugin::suggestions::claim_link(
+            let claim = aoe_core::plugin::suggestions::claim_link(
                 conn,
                 &profile,
                 &item.provider_id,
                 &item.id,
-                crate::plugin::suggestions::Start {
+                aoe_core::plugin::suggestions::Start {
                     session_id: &claim_id,
                     via,
                     auto_start: auto_start.as_ref(),
@@ -1331,11 +1334,11 @@ pub(super) async fn claim_suggestion_link(
                 &|id| rows.iter().any(|i| i.id == id && !i.is_trashed()),
             )?;
             if matches!(claim, Claim::Won) {
-                if let Some(provider) = crate::plugin::suggestions::providers()
+                if let Some(provider) = aoe_core::plugin::suggestions::providers()
                     .into_iter()
                     .find(|p| p.id == item.provider_id)
                 {
-                    let source = crate::plugin::suggestions::item_source(
+                    let source = aoe_core::plugin::suggestions::item_source(
                         conn, &profile, &provider, &item.id,
                     );
                     match source {
@@ -1372,7 +1375,7 @@ pub(super) async fn claim_suggestion_link(
     };
     match claimed {
         Ok(Ok((Claim::Won, _, source_url))) => Ok(Some((
-            crate::session::SuggestionOrigin {
+            aoe_core::session::SuggestionOrigin {
                 source_url,
                 ..origin.clone()
             },
@@ -1419,9 +1422,9 @@ pub(super) async fn settle_suggestion_link(
     let settled = tokio::task::spawn_blocking(move || {
         host.with_suggestions_db(|conn, _| {
             let settle = if created {
-                crate::plugin::suggestions::settle_link
+                aoe_core::plugin::suggestions::settle_link
             } else {
-                crate::plugin::suggestions::release_link
+                aoe_core::plugin::suggestions::release_link
             };
             settle(conn, &profile, &origin.provider_id, &origin.id, &session_id)
         })
@@ -1441,10 +1444,10 @@ pub(super) async fn settle_suggestion_link(
 /// Counts a Session started from a suggestion, by how it started and by the item's kind.
 async fn record_suggestion_start(
     state: &Arc<AppState>,
-    origin: &crate::session::SuggestionOrigin,
+    origin: &aoe_core::session::SuggestionOrigin,
     wizard: bool,
 ) {
-    use crate::telemetry::feature_use::{record, FeatureUse};
+    use aoe_core::telemetry::feature_use::{record, FeatureUse};
     record(if wizard {
         FeatureUse::SuggestStartChanges
     } else {
@@ -1452,7 +1455,7 @@ async fn record_suggestion_start(
     });
     let (Some(host), Some(provider)) = (
         state.plugin_host.clone(),
-        crate::plugin::suggestions::providers()
+        aoe_core::plugin::suggestions::providers()
             .into_iter()
             .find(|p| p.id == origin.provider_id),
     ) else {
@@ -1461,12 +1464,12 @@ async fn record_suggestion_start(
     let id = origin.id.clone();
     let criterion = tokio::task::spawn_blocking(move || {
         host.with_suggestions_db(|conn, profile| {
-            crate::plugin::suggestions::find_item_with_mapping(conn, profile, &provider, &id)
+            aoe_core::plugin::suggestions::find_item_with_mapping(conn, profile, &provider, &id)
         })
     })
     .await;
     if let Ok(Ok(Some((item, _)))) = criterion {
-        crate::telemetry::suggestions::record_kind(&origin.provider_id, &item.criterion);
+        aoe_core::telemetry::suggestions::record_kind(&origin.provider_id, &item.criterion);
     }
 }
 
@@ -1523,11 +1526,11 @@ pub(crate) struct CreateOrigin {
     /// A structured session's first prompt, delivered once its worker runs.
     pub(crate) initial_turn: Option<crate::server::session_spawn::InitialTurn>,
     /// Attributes the body's own `initial_prompt` when no `initial_turn` is given.
-    pub(crate) prompt_origin: crate::daemon::PromptOrigin,
-    pub(crate) via: crate::plugin::suggestions::StartedVia,
+    pub(crate) prompt_origin: aoe_core::daemon::PromptOrigin,
+    pub(crate) via: aoe_core::plugin::suggestions::StartedVia,
     /// Set when auto start asked for this create, recorded against the Session
     /// so the kind's in-flight limit counts it.
-    pub(crate) auto_start: Option<crate::plugin::suggestions::AutoOrigin>,
+    pub(crate) auto_start: Option<aoe_core::plugin::suggestions::AutoOrigin>,
     /// Whether the caller may set a session's `mcp_access`; a fresh create that sets one without
     /// it is refused, after any replay of the same key has been answered.
     pub(crate) level_elevated: bool,
@@ -1550,11 +1553,11 @@ pub(crate) type LevelCheck = Box<
 
 impl CreateOrigin {
     /// A create whose prompt, if any, is the body's, and whose link is a wizard start.
-    pub(crate) fn wizard(prompt_origin: crate::daemon::PromptOrigin) -> Self {
+    pub(crate) fn wizard(prompt_origin: aoe_core::daemon::PromptOrigin) -> Self {
         Self {
             initial_turn: None,
             prompt_origin,
-            via: crate::plugin::suggestions::StartedVia::Wizard,
+            via: aoe_core::plugin::suggestions::StartedVia::Wizard,
             auto_start: None,
             level_elevated: true,
             level_check: None,
@@ -1595,7 +1598,7 @@ pub(crate) async fn create_session_with(
         }
     }
 
-    body.initial_prompt = crate::session::compose_initial_prompt(
+    body.initial_prompt = aoe_core::session::compose_initial_prompt(
         body.initial_prompt.as_deref(),
         body.issue_text.as_deref(),
     );
@@ -1613,7 +1616,7 @@ pub(crate) async fn create_session_with(
     if body
         .initial_prompt
         .as_deref()
-        .is_some_and(|prompt| prompt.len() > crate::session::MAX_INITIAL_PROMPT_BYTES)
+        .is_some_and(|prompt| prompt.len() > aoe_core::session::MAX_INITIAL_PROMPT_BYTES)
     {
         return api_error(
             StatusCode::BAD_REQUEST,
@@ -1647,7 +1650,7 @@ pub(crate) async fn create_session_with(
             find_by_idempotency_key(&instances, key).map(|inst| {
                 (
                     inst.id.clone(),
-                    inst.status == crate::session::Status::Creating,
+                    inst.status == aoe_core::session::Status::Creating,
                 )
             })
         };
@@ -1656,7 +1659,7 @@ pub(crate) async fn create_session_with(
                 if let Some(failure) = state.create_progress.recent_failure(key) {
                     return create_failure_response(failure);
                 }
-                return crate::server::api::api_error_with_code_header(crate::daemon::ApiErrorCode::CreateOutcomeUnknown,
+                return crate::server::api::api_error_with_code_header(aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown,
                     "The prior creation is not finalized. Check its outcome before launching it again.");
             }
             return created_session_response(&state, &id, Vec::new(), StatusCode::OK).await;
@@ -1670,7 +1673,7 @@ pub(crate) async fn create_session_with(
             .is_some_and(|origin| origin != state.create_progress.boot_id())
         {
             return crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::CreateOutcomeUnknown,
+                aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown,
                 "The server restarted before confirming this session, so whether it was created is unknown. Check the session list before launching it again.",
             );
         }
@@ -1689,7 +1692,7 @@ pub(crate) async fn create_session_with(
     };
     if !level_elevated && body.mcp_access.is_some_and(|level| !level.is_inherit()) {
         return crate::server::api::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::ElevationRequired,
+            aoe_core::daemon::ApiErrorCode::ElevationRequired,
             "setting a session's aoe tools reach needs a recent passphrase",
         );
     }
@@ -1737,11 +1740,13 @@ pub(crate) async fn create_session_with(
         Err(error)
             if matches!(
                 error.downcast_ref(),
-                Some(crate::session::builder::BuildRefusal::WorkingDirMissing(_))
+                Some(aoe_core::session::builder::BuildRefusal::WorkingDirMissing(
+                    _
+                ))
             ) =>
         {
             return crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::WorkingDirMissing,
+                aoe_core::daemon::ApiErrorCode::WorkingDirMissing,
                 error.to_string(),
             );
         }
@@ -1782,11 +1787,12 @@ pub(crate) async fn create_session_with(
         {
             return (
                 StatusCode::FORBIDDEN,
-                crate::daemon::ApiErrorCode::CityhallMode.header(),
+                aoe_core::daemon::ApiErrorCode::CityhallMode.header(),
             )
                 .into_response();
         }
-        let projects = crate::session::projects::load_merged(&default_profile).unwrap_or_default();
+        let projects =
+            aoe_core::session::projects::load_merged(&default_profile).unwrap_or_default();
         if projects.is_empty() {
             return api_error(
                 StatusCode::BAD_REQUEST,
@@ -1818,7 +1824,7 @@ pub(crate) async fn create_session_with(
         body.extra_repo_paths = paths.collect();
         body.workspace = false;
         // CityHall owns the view, so the caller cannot leave it unset and have it fall back.
-        body.view = Some(crate::session::View::Structured);
+        body.view = Some(aoe_core::session::View::Structured);
         // Fork and import resume an existing agent session and would bypass the
         // server-derived path and ACP gate, so they are not honored here.
         body.fork_from = None;
@@ -1962,10 +1968,11 @@ pub(crate) async fn create_session_with(
             let Some(host) = host else {
                 return Ok(None);
             };
-            let providers = crate::plugin::suggestions::providers();
+            let providers = aoe_core::plugin::suggestions::providers();
             host.with_suggestions_db(|conn, profile| {
-                let published =
-                    crate::plugin::suggestions::is_published(conn, profile, &providers, &origin)?;
+                let published = aoe_core::plugin::suggestions::is_published(
+                    conn, profile, &providers, &origin,
+                )?;
                 Ok::<_, anyhow::Error>(published.then(|| profile.to_string()))
             })
         })
@@ -2016,18 +2023,18 @@ pub(crate) async fn create_session_with(
         std::path::Path::new(&body.path),
     ) else {
         // A configured custom agent of that name would have resolved above.
-        let registry = crate::plugin::registry();
+        let registry = aoe_core::plugin::registry();
         // Create takes only a tool name, so match a held agent by tool alone.
-        let message = crate::plugin::agent_integration::remote_held_catalog(
+        let message = aoe_core::plugin::agent_integration::remote_held_catalog(
             &registry,
-            crate::agents::builtin_tool_names(),
+            aoe_core::agents::builtin_tool_names(),
             std::iter::empty(),
         )
         .into_iter()
         .find(|agent| agent.tool == body.tool)
         .map_or_else(
             || format!("Unknown agent '{}'", body.tool),
-            |agent| crate::plugin::agent_integration::remote_held_reason(&agent),
+            |agent| aoe_core::plugin::agent_integration::remote_held_reason(&agent),
         );
         return api_error(StatusCode::BAD_REQUEST, "validation_failed", message);
     };
@@ -2043,19 +2050,19 @@ pub(crate) async fn create_session_with(
     let implicit_view = body.view.is_none() && !bundled;
     if body.view.is_none() {
         body.view = Some(if bundled {
-            crate::session::View::Structured
+            aoe_core::session::View::Structured
         } else {
             resolve_omitted_view(&body, validation_profile).await
         });
     }
-    if bundled && body.view != Some(crate::session::View::Structured) {
+    if bundled && body.view != Some(aoe_core::session::View::Structured) {
         return api_error(
             StatusCode::BAD_REQUEST,
             "validation_failed",
             format!("{} runs only in Structured view", body.tool),
         );
     }
-    let account_pinned = body.view == Some(crate::session::View::Structured)
+    let account_pinned = body.view == Some(aoe_core::session::View::Structured)
         && pins_account(
             acp_agent_key(&body.tool, body.agent_name.as_deref()),
             validation_profile,
@@ -2065,7 +2072,7 @@ pub(crate) async fn create_session_with(
     let requested_tool = body.tool.clone();
     if !derived
         && !account_pinned
-        && body.view == Some(crate::session::View::Structured)
+        && body.view == Some(aoe_core::session::View::Structured)
         && !body.sandbox
         && body.command_override.trim().is_empty()
         && body.agent_name.as_deref().is_none_or(str::is_empty)
@@ -2079,7 +2086,7 @@ pub(crate) async fn create_session_with(
 
     // A structured fork runs the agent that recorded the conversation, so the
     // policy and capability checks below judge that agent.
-    if body.view == Some(crate::session::View::Structured) {
+    if body.view == Some(aoe_core::session::View::Structured) {
         if let Some(parent_id) = body
             .fork_from
             .as_deref()
@@ -2110,10 +2117,10 @@ pub(crate) async fn create_session_with(
     // A defaulted view is a preference, not a request: an Agent whose adapter is missing
     // opens terminal. Judged here, before the policy refusal below, because the policy only
     // governs Sessions that actually run ACP.
-    if implicit_view && !importing && body.view == Some(crate::session::View::Structured) {
+    if implicit_view && !importing && body.view == Some(aoe_core::session::View::Structured) {
         if let Some(msg) = missing_structured_adapter(&body, validation_profile).await {
             resolution_warnings.push(format!("{msg}; using terminal view"));
-            body.view = Some(crate::session::View::Terminal);
+            body.view = Some(aoe_core::session::View::Terminal);
             // The pool order places structured sessions only.
             body.tool = requested_tool;
             // An effort is an ACP setting, and a terminal Session would keep it without
@@ -2130,7 +2137,7 @@ pub(crate) async fn create_session_with(
     // tool-identity check so an unknown agent reports a 400 about the request
     // rather than a 403 about policy, and gated on the session actually running
     // ACP, since terminal sessions are out of scope.
-    if body.view == Some(crate::session::View::Structured) {
+    if body.view == Some(aoe_core::session::View::Structured) {
         let agent_key = acp_agent_key(&body.tool, body.agent_name.as_deref());
         let profile = validation_profile.to_string();
         let project_path = std::path::PathBuf::from(&body.path);
@@ -2145,7 +2152,7 @@ pub(crate) async fn create_session_with(
             return api_error(
                 StatusCode::FORBIDDEN,
                 "agent_not_allowed",
-                crate::acp::supervisor::SupervisorError::AgentNotAllowed(agent_key.to_string())
+                aoe_core::acp::supervisor::SupervisorError::AgentNotAllowed(agent_key.to_string())
                     .to_string(),
             );
         }
@@ -2153,7 +2160,7 @@ pub(crate) async fn create_session_with(
 
     // A structured session whose adapter resolves nowhere could only fail to
     // start, so refuse it before anything is provisioned.
-    if (body.view == Some(crate::session::View::Structured) && !implicit_view) || importing {
+    if (body.view == Some(aoe_core::session::View::Structured) && !implicit_view) || importing {
         let missing = missing_structured_adapter(&body, validation_profile).await;
         if let Some(msg) = missing {
             return api_error(StatusCode::BAD_REQUEST, "acp_adapter_missing", msg);
@@ -2264,7 +2271,7 @@ pub(crate) async fn create_session_with(
     // later. The builder applies the seed: a structured seed forces the
     // structured view and sets the one-shot `fork_pending`/`import_pending`
     // markers; a terminal seed pre-pins the child id and the Fork intent.
-    let mut fork_toggles = crate::session::mcp::mcp_toggle::McpToggles::new();
+    let mut fork_toggles = aoe_core::session::mcp::mcp_toggle::McpToggles::new();
     let mut fork_workspace = None;
     let mut fork_seed = match body
         .fork_from
@@ -2275,14 +2282,14 @@ pub(crate) async fn create_session_with(
         Some(parent_id) => {
             // `build_fork_flags` fails closed on an invalid id, which would
             // otherwise start a fresh, non-forked session with no error.
-            if !crate::session::capture::is_valid_session_id(parent_id) {
+            if !aoe_core::session::capture::is_valid_session_id(parent_id) {
                 return api_error(
                     StatusCode::BAD_REQUEST,
                     "fork_invalid",
                     "fork_from is not a valid session id",
                 );
             }
-            let structured = body.view == Some(crate::session::View::Structured);
+            let structured = body.view == Some(aoe_core::session::View::Structured);
             // A structured fork needs a live ACP connection. Reject it here, or
             // the post-build capability check silently downgrades it to a
             // non-forked terminal session, dropping the fork.
@@ -2299,7 +2306,7 @@ pub(crate) async fn create_session_with(
                 let profile = validation_profile.to_string();
                 let file_watch = state.file_watch.clone();
                 match tokio::task::spawn_blocking(move || {
-                    crate::session::Storage::new(&profile, file_watch)?.load()
+                    aoe_core::session::Storage::new(&profile, file_watch)?.load()
                 })
                 .await
                 {
@@ -2315,7 +2322,7 @@ pub(crate) async fn create_session_with(
             };
             match resolve_create_fork_seed(parent_id, structured, &parents) {
                 Ok(seed) => {
-                    let inherited = |row: &crate::session::Instance| {
+                    let inherited = |row: &aoe_core::session::Instance| {
                         (row.mcp_toggles.clone(), row.workspace_info.clone())
                     };
                     (fork_toggles, fork_workspace) = if structured {
@@ -2436,7 +2443,7 @@ pub(crate) async fn create_session_with(
         cli: body.cli,
         acp_mode_id: None,
         requested_mode_id: None,
-        view: body.view.unwrap_or(crate::session::View::Terminal),
+        view: body.view.unwrap_or(aoe_core::session::View::Terminal),
         agent_name: body.agent_name,
         agent_model: body.agent_model,
         agent_effort: body.agent_effort,
@@ -2454,9 +2461,9 @@ pub(crate) async fn create_session_with(
     // A suggestion has one primary Session: claim its link before provisioning
     // anything, and free it again if the create fails.
     if spec.suggestion.is_some() {
-        spec.session_id = Some(crate::session::generate_id());
+        spec.session_id = Some(aoe_core::session::generate_id());
     }
-    let wizard = matches!(via, crate::plugin::suggestions::StartedVia::Wizard);
+    let wizard = matches!(via, aoe_core::plugin::suggestions::StartedVia::Wizard);
     let link = match claim_suggestion_link(
         &state,
         spec.suggestion.as_ref(),
@@ -2539,7 +2546,7 @@ pub(crate) async fn create_session_with(
             let failure = match failure {
                 Some(failure)
                     if failure.code
-                        == crate::daemon::ApiErrorCode::CreateOutcomeUnknown.as_str() =>
+                        == aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown.as_str() =>
                 {
                     tracing::warn!(target: "http.api.sessions", error = ?e, "CLI creation outcome unknown");
                     return create_failure_response(failure);
@@ -2548,18 +2555,18 @@ pub(crate) async fn create_session_with(
             };
             if e.is::<crate::server::session_service::CreationCancelled>() {
                 return crate::server::api::api_error_with_code_header(
-                    crate::daemon::ApiErrorCode::CreationCancelled,
+                    aoe_core::daemon::ApiErrorCode::CreationCancelled,
                     "The creation was cancelled; nothing was provisioned",
                 );
             }
             if e.is::<CreationTrustChanged>() {
                 return crate::server::api::api_error_with_code_header(
-                    crate::daemon::ApiErrorCode::CreationTrustChanged,
+                    aoe_core::daemon::ApiErrorCode::CreationTrustChanged,
                     "Repository hook configuration changed; review it again",
                 );
             }
-            if e.is::<crate::session::NativeStoreUnavailable>()
-                || e.is::<crate::session::LaunchFinalizationPending>()
+            if e.is::<aoe_core::session::NativeStoreUnavailable>()
+                || e.is::<aoe_core::session::LaunchFinalizationPending>()
             {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
@@ -2597,10 +2604,10 @@ pub(super) fn create_failure_response(
     failure: crate::server::create_progress::CreateFailure,
 ) -> axum::response::Response {
     let code = [
-        crate::daemon::ApiErrorCode::AgentHooksNotApproved,
-        crate::daemon::ApiErrorCode::CreateOutcomeUnknown,
-        crate::daemon::ApiErrorCode::WorkingDirMissing,
-        crate::daemon::ApiErrorCode::BranchNotFound,
+        aoe_core::daemon::ApiErrorCode::AgentHooksNotApproved,
+        aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown,
+        aoe_core::daemon::ApiErrorCode::WorkingDirMissing,
+        aoe_core::daemon::ApiErrorCode::BranchNotFound,
     ]
     .into_iter()
     .find(|code| failure.code == code.as_str());
@@ -2648,7 +2655,7 @@ pub(super) async fn run_create_task<T>(
 /// A create whose image pull was cancelled for everyone provisioned nothing, so a same-key
 /// retry may run again once the image can be pulled.
 fn lost_shared_pull(e: &anyhow::Error) -> bool {
-    use crate::containers::error::DockerError;
+    use aoe_core::containers::error::DockerError;
     create_cause(e).0.chain().any(|cause| {
         cause
             .downcast_ref::<crate::server::session_spawn::ImageUpdateFailed>()
@@ -2683,7 +2690,7 @@ pub(super) fn create_failure(
 ) -> Option<crate::server::create_progress::CreateFailure> {
     use crate::server::create_progress::CreateFailure;
     if e.is::<crate::server::session_spawn::CliCreationOutcomeUnknown>() {
-        let code = crate::daemon::ApiErrorCode::CreateOutcomeUnknown;
+        let code = aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown;
         return Some(CreateFailure::new(
             code.status(),
             code.as_str(),
@@ -2692,8 +2699,8 @@ pub(super) fn create_failure(
             reference,
         ));
     }
-    if let Some(refusal) = e.downcast_ref::<crate::session::HostHookApprovalRequired>() {
-        let code = crate::daemon::ApiErrorCode::AgentHooksNotApproved;
+    if let Some(refusal) = e.downcast_ref::<aoe_core::session::HostHookApprovalRequired>() {
+        let code = aoe_core::daemon::ApiErrorCode::AgentHooksNotApproved;
         return Some(CreateFailure::new(
             code.status(),
             code.as_str(),
@@ -2703,8 +2710,8 @@ pub(super) fn create_failure(
         ));
     }
     if let Some(
-        refusal @ crate::session::builder::structured::StructuredChoiceError::AdapterMissing(_),
-    ) = e.downcast_ref::<crate::session::builder::structured::StructuredChoiceError>()
+        refusal @ aoe_core::session::builder::structured::StructuredChoiceError::AdapterMissing(_),
+    ) = e.downcast_ref::<aoe_core::session::builder::structured::StructuredChoiceError>()
     {
         return Some(CreateFailure::new(
             StatusCode::BAD_REQUEST,
@@ -2722,9 +2729,9 @@ pub(super) fn create_failure(
         || e.downcast_ref::<CreationTrustChanged>().is_some()
         || e.downcast_ref::<crate::server::session_service::CreationCancelled>()
             .is_some()
-        || e.downcast_ref::<crate::session::NativeStoreUnavailable>()
+        || e.downcast_ref::<aoe_core::session::NativeStoreUnavailable>()
             .is_some()
-        || e.downcast_ref::<crate::session::LaunchFinalizationPending>()
+        || e.downcast_ref::<aoe_core::session::LaunchFinalizationPending>()
             .is_some()
     {
         return None;
@@ -2778,7 +2785,7 @@ pub async fn create_session_progress(
     };
     if creating().await && !state.create_progress.is_registered(&key) && creating().await {
         return crate::server::api::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::CreateOutcomeUnknown,
+            aoe_core::daemon::ApiErrorCode::CreateOutcomeUnknown,
             "This session's creation did not finish, so whether it was created is unknown.",
         );
     }
@@ -2821,7 +2828,7 @@ pub(super) fn local_create_hook_error_response(
     Some(
         (
             StatusCode::BAD_REQUEST,
-            crate::daemon::ApiErrorCode::CreateHookFailed.header(),
+            aoe_core::daemon::ApiErrorCode::CreateHookFailed.header(),
             hook_failed.to_string(),
         )
             .into_response(),
@@ -2878,13 +2885,13 @@ pub(super) fn public_create_session_error(e: &anyhow::Error) -> (&'static str, S
     {
         return (refused.code(), refused.to_string());
     }
-    use crate::containers::error::DockerError;
-    use crate::session::builder::BuildRefusal;
-    use crate::session::config::repo_config::HookFailed;
+    use aoe_core::containers::error::DockerError;
+    use aoe_core::session::builder::BuildRefusal;
+    use aoe_core::session::config::repo_config::HookFailed;
 
     let (e, create_hook) = create_cause(e);
     let from_repo = create_hook.is_some_and(|hook| hook.from_repo);
-    let runtime = || crate::containers::get_container_runtime().display_name();
+    let runtime = || aoe_core::containers::get_container_runtime().display_name();
     let unavailable = |why: String| ("sandbox_unavailable", why);
     for cause in e.chain() {
         if let Some(hook) = cause.downcast_ref::<HookFailed>() {
@@ -2925,7 +2932,7 @@ pub(super) fn public_create_session_error(e: &anyhow::Error) -> (&'static str, S
             return ("sandbox_image_update_failed", message);
         }
         if let Some(both) =
-            cause.downcast_ref::<crate::containers::sandbox_image::AutomaticImagesUnavailable>()
+            cause.downcast_ref::<aoe_core::containers::sandbox_image::AutomaticImagesUnavailable>()
         {
             return (
                 "sandbox_image_pull_failed",

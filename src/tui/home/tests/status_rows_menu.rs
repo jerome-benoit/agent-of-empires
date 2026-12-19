@@ -66,7 +66,7 @@ async fn trash_then_restore_round_trip() {
     assert!(
         items.iter().any(|it| matches!(
             it,
-            Item::Group { path, .. } if crate::session::is_trash_section_path(path)
+            Item::Group { path, .. } if aoe_core::session::is_trash_section_path(path)
         )),
         "Trash section header must be present after trashing"
     );
@@ -98,12 +98,12 @@ async fn trash_relocation_warning_reaches_the_dialog() {
     )
     .await;
     assert!(status.is_success(), "{status}: {value}");
-    let mut outcome: crate::daemon::TrashOutcome =
+    let mut outcome: aoe_core::daemon::TrashOutcome =
         serde_json::from_value(value["outcome"].clone()).unwrap();
-    outcome.relocation = crate::daemon::TrashRelocationOutcome::Relocated {
+    outcome.relocation = aoe_core::daemon::TrashRelocationOutcome::Relocated {
         warning: Some("submodule x is not repointed".to_string()),
     };
-    let receipt = crate::daemon::MutationReceipt {
+    let receipt = aoe_core::daemon::MutationReceipt {
         cursor: super::pickers_groups_sort::receipt_cursor(&headers),
         outcome,
     };
@@ -160,7 +160,7 @@ fn right_click_trash_header_shows_bulk_menu() {
             .iter()
             .position(|it| {
                 matches!(it, Item::Group { path, .. }
-                    if crate::session::is_trash_section_path(path))
+                    if aoe_core::session::is_trash_section_path(path))
             })
             .expect("Trash header must render");
         render_geometry(&mut env.view);
@@ -194,7 +194,7 @@ fn right_click_trash_header_shows_bulk_menu() {
             .iter()
             .position(|it| {
                 matches!(it, Item::Group { path, .. }
-                    if crate::session::is_archived_section_path(path))
+                    if aoe_core::session::is_archived_section_path(path))
             })
             .expect("Archived header must render");
         render_geometry(&mut env.view);
@@ -287,7 +287,7 @@ fn trash_header_d_and_palette_open_empty_trash_confirm() {
                 .iter()
                 .position(|it| {
                     matches!(it, Item::Group { path, .. }
-                        if crate::session::is_trash_section_path(path))
+                        if aoe_core::session::is_trash_section_path(path))
                 })
                 .expect("Trash header must render");
             env.view.update_selected();
@@ -311,8 +311,8 @@ fn trash_header_d_and_palette_open_empty_trash_confirm() {
 #[tokio::test]
 #[serial]
 async fn empty_trash_escalates_a_row_that_keeps_failing() {
-    use crate::daemon::{DeleteSessionBody, MutationReceipt};
     use crate::tui::session_feed::{SessionCommandOutcome, SessionRequest};
+    use aoe_core::daemon::{DeleteSessionBody, MutationReceipt};
     for peer in ["idle", "restores", "holds_lock"] {
         let mut env = create_test_env_with_sessions(2);
         let id = env.view.instance_at(0).id.clone();
@@ -320,11 +320,11 @@ async fn empty_trash_escalates_a_row_that_keeps_failing() {
         storage
             .update(|rows, _| {
                 let row = rows.iter_mut().find(|row| row.id == id).unwrap();
-                row.worktree_info = Some(crate::session::WorktreeInfo {
+                row.worktree_info = Some(aoe_core::session::WorktreeInfo {
                     branch: "gone".into(),
                     main_repo_path: "/nonexistent/aoe-test-repo".into(),
                     managed_by_aoe: true,
-                    created_at: crate::time::Timestamp::now(),
+                    created_at: aoe_core::time::Timestamp::now(),
                     base_branch: None,
                 });
                 row.trash();
@@ -351,7 +351,7 @@ async fn empty_trash_escalates_a_row_that_keeps_failing() {
             let body = DeleteSessionBody {
                 expected_trash: true,
                 expected_trashed_at: Some(
-                    crate::time::Timestamp::parse_rfc3339(row.trashed_at.as_ref().unwrap())
+                    aoe_core::time::Timestamp::parse_rfc3339(row.trashed_at.as_ref().unwrap())
                         .unwrap(),
                 ),
                 expected_generation: Some(row.lifecycle_generation),
@@ -449,8 +449,8 @@ async fn empty_trash_escalates_a_row_that_keeps_failing() {
 #[tokio::test]
 #[serial]
 async fn captured_trash_purge_keeps_a_peer_restored_or_retrashed_row() {
-    use crate::daemon::PurgeOutcome;
     use crate::tui::session_feed::SessionRequest;
+    use aoe_core::daemon::PurgeOutcome;
     for retrash in [false, true] {
         let mut env = create_test_env_with_sessions(1);
         let id = env.view.instance_at(0).id.clone();
@@ -510,8 +510,8 @@ async fn captured_trash_purge_keeps_a_peer_restored_or_retrashed_row() {
 #[tokio::test]
 #[serial]
 async fn failed_purge_retry_identity_survives_storage_and_rejects_peer_retrash() {
-    use crate::daemon::DeleteSessionBody;
     use crate::tui::session_feed::SessionRequest;
+    use aoe_core::daemon::DeleteSessionBody;
 
     let mut env = create_test_env_with_sessions(1);
     let id = env.view.instance_at(0).id.clone();
@@ -625,7 +625,7 @@ async fn failed_purge_retry_identity_survives_storage_and_rejects_peer_retrash()
 async fn empty_trash_confirm_purges_every_trashed_row() {
     use crate::tui::session_feed::{SessionCommandOutcome, SessionRequest};
     for purge in [false, true] {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut a = Instance::new("trash-a", "/tmp/trash-a");
         a.trash();
         let mut b = Instance::new("trash-b", "/tmp/trash-b");
@@ -639,7 +639,7 @@ async fn empty_trash_confirm_purges_every_trashed_row() {
         let mut view = HomeView::new_for_test(
             Some("bulk".into()),
             AvailableTools::with_tools(&["claude"]),
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         apply_published(&mut view, &state).await;
@@ -664,11 +664,11 @@ async fn empty_trash_confirm_purges_every_trashed_row() {
                 (
                     "DELETE",
                     format!("/api/sessions/{id}"),
-                    serde_json::to_value(crate::daemon::DeleteSessionBody {
+                    serde_json::to_value(aoe_core::daemon::DeleteSessionBody {
                         expected_trash: true,
                         use_cleanup_defaults: true,
                         expected_trashed_at: Some(
-                            crate::time::Timestamp::parse_rfc3339(
+                            aoe_core::time::Timestamp::parse_rfc3339(
                                 view.session_feed
                                     .applied_session(id)
                                     .unwrap()
@@ -706,12 +706,12 @@ async fn empty_trash_confirm_purges_every_trashed_row() {
             assert!(status.is_success(), "{status}: {value}");
             let cursor = super::pickers_groups_sort::receipt_cursor(&headers);
             let outcome = if purge {
-                SessionCommandOutcome::Purged(crate::daemon::MutationReceipt {
+                SessionCommandOutcome::Purged(aoe_core::daemon::MutationReceipt {
                     cursor,
                     outcome: serde_json::from_value(value).unwrap(),
                 })
             } else {
-                SessionCommandOutcome::Restored(crate::daemon::MutationReceipt {
+                SessionCommandOutcome::Restored(aoe_core::daemon::MutationReceipt {
                     cursor,
                     outcome: serde_json::from_value(value["outcome"].clone()).unwrap(),
                 })
@@ -754,7 +754,7 @@ async fn empty_trash_confirm_purges_every_trashed_row() {
         assert!(view.info_dialog.is_some());
     }
     // Archived Restore All uses real mutation receipts and leaves active rows untouched.
-    let _home = crate::session::test_support::isolate_app_dir();
+    let _home = aoe_core::session::test_support::isolate_app_dir();
     let mut a = Instance::new("archived-a", "/tmp/archived-a");
     a.archive();
     let mut b = Instance::new("archived-b", "/tmp/archived-b");
@@ -767,7 +767,7 @@ async fn empty_trash_confirm_purges_every_trashed_row() {
     let mut view = HomeView::new_for_test(
         Some("bulk".into()),
         AvailableTools::with_tools(&["claude"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     apply_published(&mut view, &state).await;
@@ -804,7 +804,7 @@ async fn empty_trash_confirm_purges_every_trashed_row() {
 #[test]
 #[serial]
 fn trashed_preview_surfaces_delete_failure() {
-    use crate::session::Status;
+    use aoe_core::session::Status;
     let mut env = create_test_env_with_sessions(2);
     env.view.trashed_section_collapsed = false;
     let id = env.view.instance_at(0).id.clone();
@@ -855,7 +855,7 @@ fn restart_on_trashed_row_surfaces_refusal() {
 #[test]
 #[serial]
 fn restart_on_deleting_trashed_row_stays_silent() {
-    use crate::session::Status;
+    use aoe_core::session::Status;
     let mut env = create_test_env_with_sessions(2);
     env.view.trashed_section_collapsed = false;
     let id = env.view.instance_at(0).id.clone();
@@ -896,7 +896,7 @@ async fn d_then_d_confirms_the_trash_and_persists_the_marker() {
         &mut env.view,
         &id,
         crate::tui::session_feed::SessionRequest::Trash {
-            body: crate::daemon::TrashSessionBody {
+            body: aoe_core::daemon::TrashSessionBody {
                 kill_pane: true,
                 expected_generation: Some(generation),
                 expected_profile: Some("test".into()),
@@ -968,8 +968,8 @@ fn confirm_delete_dialog_cancel_leaves_session() {
 #[test]
 #[serial]
 fn web_link_shows_only_for_a_served_dashboard_and_yields_to_the_title() {
-    use crate::session::config::GroupByMode;
     use crate::tui::session_feed::SidebarSource;
+    use aoe_core::session::config::GroupByMode;
     let url = "http://127.0.0.1:8080/?token=secret";
     let link = "web \u{2197}";
     let mut env = create_test_env_with_sessions(1);
@@ -1024,7 +1024,7 @@ fn web_link_click_and_palette_entry_open_the_dashboard() {
     let url = "http://127.0.0.1:8080/?token=secret";
     let dir = tempfile::tempdir().unwrap();
     let opened = dir.path().join("opened.txt");
-    let _env = crate::session::test_support::EnvGuard::set(&[("AOE_OPEN_URL_TO", &opened)]);
+    let _env = aoe_core::session::test_support::EnvGuard::set(&[("AOE_OPEN_URL_TO", &opened)]);
     let read = || std::fs::read_to_string(&opened).unwrap_or_default();
     let mut env = create_test_env_with_sessions(1);
     let _runtime = env.view.session_feed.terminal_driver_for_test();

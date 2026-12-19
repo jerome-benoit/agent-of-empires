@@ -2,7 +2,7 @@
 //! must reach the pane intact, since `send-keys -l` reads a trailing `;` as a
 //! command separator (#1942).
 
-use agent_of_empires::tmux::{self, Session};
+use aoe_core::tmux::{self, Session};
 use serial_test::serial;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -29,7 +29,7 @@ impl Drop for KillSession<'_> {
 fn send_keys_keeps_a_trailing_semicolon() {
     let mut _env = agent_of_empires::server::test_support::RuntimeEnvGuard::read_lock();
     if Command::new("tmux").arg("-V").output().is_err() {
-        agent_of_empires::test_require::skip_or_fail("tmux not on PATH");
+        aoe_core::test_require::skip_or_fail("tmux not on PATH");
         return;
     }
     let home = tempfile::tempdir().expect("owned home");

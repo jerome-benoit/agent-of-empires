@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::telemetry::feature_use::FeatureUse;
+use aoe_core::telemetry::feature_use::FeatureUse;
 
 /// What happened to the latest consent change.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,10 +36,10 @@ fn guard<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 async fn post(path: &'static str, body: serde_json::Value) -> Result<(), String> {
-    let endpoint = crate::acp::client::locate_daemon()
+    let endpoint = aoe_core::acp::client::locate_daemon()
         .await
         .map_err(|e| e.to_string())?;
-    crate::acp::client::HttpClient::new(endpoint)
+    aoe_core::acp::client::HttpClient::new(endpoint)
         .map_err(|e| e.to_string())?
         .mutate(reqwest::Method::POST, path, Some(body))
         .await

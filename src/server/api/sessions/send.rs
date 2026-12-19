@@ -25,7 +25,7 @@ pub(crate) enum SendKeysError {
     Transient(Status),
     StructuredView,
     Ignored,
-    Blocked(crate::session::StartBlocked),
+    Blocked(aoe_core::session::StartBlocked),
     /// The agent's input box held a person's unsent text for the whole wait.
     InputLineBusy,
     /// The agent is showing a dialog of its own, drawn over that input box.
@@ -55,20 +55,20 @@ pub(crate) struct SendPane {
 #[derive(Debug)]
 pub(crate) struct CheckedSendPane {
     id: String,
-    created: crate::time::Timestamp,
+    created: aoe_core::time::Timestamp,
     generation: u64,
     profile: String,
     profile_identity: Option<(u64, u64)>,
-    physical: crate::session::LegacyToolObservation,
+    physical: aoe_core::session::LegacyToolObservation,
 }
 
 impl CheckedSendPane {
     pub(crate) fn capture(
         instance: &Instance,
-        session: &crate::tmux::Session,
+        session: &aoe_core::tmux::Session,
         pane: &str,
     ) -> anyhow::Result<Self> {
-        let profile_identity = crate::session::Storage::open_reference(&instance.source_profile)
+        let profile_identity = aoe_core::session::Storage::open_reference(&instance.source_profile)
             .and_then(|storage| storage.bound_profile_identity())
             .ok();
         Ok(Self {
@@ -93,7 +93,7 @@ impl CheckedSendPane {
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             self.generation == row.lifecycle_generation,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         self.check_scope(native, row)
     }
@@ -103,13 +103,13 @@ impl CheckedSendPane {
         native: &crate::server::session_store::NativeSessionStore,
         row: &Instance,
     ) -> anyhow::Result<()> {
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         anyhow::ensure!(
             self.id == row.id
                 && self.created == row.created_at
                 && self.profile == row.source_profile
                 && self.profile_identity == Some(native.storage().bound_profile_identity()?),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         Ok(())
     }
@@ -153,21 +153,21 @@ pub(crate) async fn send_terminal_message(
 pub(super) struct SendAdmission {
     row: Instance,
     profile_identity: (u64, u64),
-    pub(super) pane: Option<crate::session::LegacyToolObservation>,
-    pub(super) live_pane: Option<crate::session::LegacyToolObservation>,
+    pub(super) pane: Option<aoe_core::session::LegacyToolObservation>,
+    pub(super) live_pane: Option<aoe_core::session::LegacyToolObservation>,
 }
 
 impl SendAdmission {
     fn capture(row: Instance) -> anyhow::Result<Self> {
-        let storage = crate::session::Storage::open_reference(&row.source_profile)?;
+        let storage = aoe_core::session::Storage::open_reference(&row.source_profile)?;
         let pane = row.capture_revival_target()?;
         let live_pane = if pane
             .as_ref()
-            .is_some_and(|target| target.state == crate::tmux::utils::PaneProbe::Alive)
+            .is_some_and(|target| target.state == aoe_core::tmux::utils::PaneProbe::Alive)
         {
             let session = row.tmux_session()?;
-            let target =
-                session.live_pane_target_with_deadline(&crate::tmux::TmuxCommandDeadline::new())?;
+            let target = session
+                .live_pane_target_with_deadline(&aoe_core::tmux::TmuxCommandDeadline::new())?;
             Some(session.observe_input_pane(&target)?)
         } else {
             None
@@ -188,7 +188,7 @@ impl SendAdmission {
         self.check_identity(native, row, self.row.lifecycle_generation)?;
         anyhow::ensure!(
             self.row.conversation_state().matches(row),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         self.check_launch_fields(row)
     }
@@ -202,7 +202,7 @@ impl SendAdmission {
                 && self.row.agent_provider == row.agent_provider
                 && self.row.project_path == row.project_path
                 && self.row.is_sandboxed() == row.is_sandboxed(),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         Ok(())
     }
@@ -223,7 +223,7 @@ impl SendAdmission {
         row: &Instance,
         generation: u64,
     ) -> anyhow::Result<()> {
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         anyhow::ensure!(
             row.id == self.row.id
                 && row.created_at == self.row.created_at
@@ -231,7 +231,7 @@ impl SendAdmission {
                 && row.title == self.row.title
                 && row.lifecycle_generation == generation
                 && native.storage().bound_profile_identity()? == self.profile_identity,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         Ok(())
     }
@@ -244,7 +244,7 @@ impl SendAdmission {
 #[derive(Clone)]
 pub(super) struct PreparedSend {
     pub(super) generation: u64,
-    pub(super) pane: crate::session::LegacyToolObservation,
+    pub(super) pane: aoe_core::session::LegacyToolObservation,
 }
 
 /// What a send did before it failed: the revive it committed, and whether tmux took the text.
@@ -289,7 +289,7 @@ async fn send_terminal_message_inner(
         let state = state.clone();
         let id = id.to_owned();
         tokio::task::spawn_blocking(move || {
-            use crate::session::SessionStore;
+            use aoe_core::session::SessionStore;
             let native = crate::server::session_store::NativeSessionStore::open(
                 state,
                 &projected.source_profile,
@@ -335,7 +335,7 @@ async fn send_terminal_message_inner(
             tokio::task::spawn_blocking(move || {
                 let session = initial.tmux_session()?;
                 let pane = session
-                    .live_pane_target_with_deadline(&crate::tmux::TmuxCommandDeadline::new())?;
+                    .live_pane_target_with_deadline(&aoe_core::tmux::TmuxCommandDeadline::new())?;
                 session.observe_input_pane(&pane)
             })
             .await
@@ -349,7 +349,7 @@ async fn send_terminal_message_inner(
                 .await
                 .map_err(|error| SendKeysError::Tmux(error.into()))?
                 .map_err(|error| {
-                    if let Some(cause) = error.downcast_ref::<crate::session::LaunchIndeterminateCause>() {
+                    if let Some(cause) = error.downcast_ref::<aoe_core::session::LaunchIndeterminateCause>() {
                         SendKeysError::Preparation {
                             response: Box::new(super::ensure::indeterminate_launch_response(*cause)),
                             detail: serde_json::json!({"error": "launch_indeterminate", "cause": cause.as_str(), "message": cause.message()}),
@@ -388,12 +388,12 @@ async fn send_terminal_message_inner(
         if prepared.generation != before.lifecycle_generation {
             progress.committed_cursor = response
                 .headers()
-                .get(crate::daemon::RUNTIME_EPOCH_HEADER)
+                .get(aoe_core::daemon::RUNTIME_EPOCH_HEADER)
                 .cloned()
                 .zip(
                     response
                         .headers()
-                        .get(crate::daemon::RUNTIME_REVISION_HEADER)
+                        .get(aoe_core::daemon::RUNTIME_REVISION_HEADER)
                         .cloned(),
                 );
         }
@@ -402,9 +402,9 @@ async fn send_terminal_message_inner(
         drop(initial_namespace);
     }
     let namespace = state.profile_namespace.clone().read_owned().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return Err(SendKeysError::Tmux(
-            crate::session::NativeStoreUnavailable.into(),
+            aoe_core::session::NativeStoreUnavailable.into(),
         ));
     }
     let submission = service
@@ -440,7 +440,7 @@ async fn send_terminal_message_inner(
         let _submission = submission;
         let _guard = guard;
         let _namespace = namespace;
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         let send_state = worker_state.clone();
         let in_flight = typed.clone();
         let (instance, ownership, delivery) = tokio::task::spawn_blocking(move || {
@@ -464,7 +464,7 @@ async fn send_terminal_message_inner(
                             || instance.lifecycle_generation == before.lifecycle_generation)
                         && native.storage().profile() == before_profile
                         && instance.title == before.title,
-                    crate::session::LifecycleReservationError::Superseded
+                    aoe_core::session::LifecycleReservationError::Superseded
                 );
             }
             // The snapshot pre-check races a local CLI or another process; the row
@@ -494,7 +494,7 @@ async fn send_terminal_message_inner(
                         checked.check(&native, &instance)?;
                         anyhow::ensure!(
                             checked.physical == prepared.pane,
-                            crate::session::LifecycleReservationError::Superseded
+                            aoe_core::session::LifecycleReservationError::Superseded
                         );
                     }
                     prepared.pane
@@ -510,12 +510,12 @@ async fn send_terminal_message_inner(
                                 Status::Stopped | Status::Starting | Status::Error
                             ) && instance.tool == before.tool
                                 && instance.active_execution == before.active_execution,
-                            crate::session::LifecycleReservationError::Superseded
+                            aoe_core::session::LifecycleReservationError::Superseded
                         );
                         anyhow::ensure!(
                             session.observe_input_pane(&checked.physical.identity.pane_id)?
                                 == checked.physical,
-                            crate::tmux::InputTargetChanged
+                            aoe_core::tmux::InputTargetChanged
                         );
                     }
                     checked.physical
@@ -539,15 +539,15 @@ async fn send_terminal_message_inner(
                 &instance.ready_markers(),
                 is_declared,
             ) {
-                crate::tmux::ReadyIn::Blocked => {
+                aoe_core::tmux::ReadyIn::Blocked => {
                     return Err(anyhow::Error::new(
                         crate::server::session_service::TerminalPromptBlocker::DeclaredBlock,
                     ))
                 }
-                crate::tmux::ReadyIn::PaneGone => {
+                aoe_core::tmux::ReadyIn::PaneGone => {
                     return Err(anyhow::Error::new(TerminalNotRunning))
                 }
-                crate::tmux::ReadyIn::Ready | crate::tmux::ReadyIn::TimedOut => {}
+                aoe_core::tmux::ReadyIn::Ready | aoe_core::tmux::ReadyIn::TimedOut => {}
             }
             let declarations = (!blocked.is_empty()).then_some(is_declared);
             let waited = instance.wait_for_input_line_unless(
@@ -557,20 +557,22 @@ async fn send_terminal_message_inner(
                 declarations,
             );
             match waited {
-                crate::tmux::InputLineWait::Cleared => {}
-                crate::tmux::InputLineWait::Busy => return Err(anyhow::Error::new(InputLineBusy)),
-                crate::tmux::InputLineWait::Blocked => {
+                aoe_core::tmux::InputLineWait::Cleared => {}
+                aoe_core::tmux::InputLineWait::Busy => {
+                    return Err(anyhow::Error::new(InputLineBusy))
+                }
+                aoe_core::tmux::InputLineWait::Blocked => {
                     return Err(anyhow::Error::new(
                         crate::server::session_service::TerminalPromptBlocker::DeclaredBlock,
                     ))
                 }
                 // The pane went unreadable, so nothing shows it is free of a dialog. Same
                 // refusal the readiness wait gives a pane it cannot reach.
-                crate::tmux::InputLineWait::Unreadable => {
+                aoe_core::tmux::InputLineWait::Unreadable => {
                     return Err(anyhow::Error::new(TerminalNotRunning))
                 }
             }
-            let delivery = crate::tmux::Session::send_keys_to_observed_pane(
+            let delivery = aoe_core::tmux::Session::send_keys_to_observed_pane(
                 &receipt,
                 &message,
                 instance.send_keys_enter_delay(),
@@ -596,10 +598,10 @@ async fn send_terminal_message_inner(
                 let row = rows
                     .iter_mut()
                     .find(|row| row.id == instance.id)
-                    .ok_or(crate::session::SessionGone)?;
+                    .ok_or(aoe_core::session::SessionGone)?;
                 anyhow::ensure!(
                     row.lifecycle_generation == instance.lifecycle_generation,
-                    crate::session::LifecycleReservationError::Superseded
+                    aoe_core::session::LifecycleReservationError::Superseded
                 );
                 row.touch_after_input();
                 Ok(())
@@ -614,11 +616,11 @@ async fn send_terminal_message_inner(
     .map_err(anyhow::Error::from)
     .and_then(|result| result);
     result.map_err(|error| {
-        if let Some(blocked) = error.downcast_ref::<crate::session::StartBlocked>() {
+        if let Some(blocked) = error.downcast_ref::<aoe_core::session::StartBlocked>() {
             SendKeysError::Blocked(*blocked)
         } else if error.is::<IgnoredSession>() {
             SendKeysError::Ignored
-        } else if error.is::<crate::session::SessionGone>() {
+        } else if error.is::<aoe_core::session::SessionGone>() {
             SendKeysError::Gone
         } else if error.is::<TerminalNotRunning>() {
             SendKeysError::NotRunning
@@ -660,15 +662,15 @@ impl IntoResponse for TerminalSendError {
         let mut response = match self.error {
             SendKeysError::NotFound | SendKeysError::Gone => bare_not_found(),
             SendKeysError::NotRunning => crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::SessionNotRunning,
+                aoe_core::daemon::ApiErrorCode::SessionNotRunning,
                 "Terminal session is not running",
             ),
             SendKeysError::InputLineBusy => crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::InputLineBusy,
-                crate::tmux::InputLine::BUSY_MESSAGE,
+                aoe_core::daemon::ApiErrorCode::InputLineBusy,
+                aoe_core::tmux::InputLine::BUSY_MESSAGE,
             ),
             SendKeysError::AgentBlocked => crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::AgentBlocked,
+                aoe_core::daemon::ApiErrorCode::AgentBlocked,
                 "The agent is showing a dialog of its own, so the message was not typed",
             ),
             SendKeysError::Preparation { response, .. } => *response,
@@ -692,7 +694,7 @@ impl IntoResponse for TerminalSendError {
             SendKeysError::Blocked(blocked) => crate::server::api::start_blocked_response(blocked),
             SendKeysError::Tmux(error) => {
                 tracing::warn!(target: "http.api.sessions", %error, "terminal send failed");
-                if error.is::<crate::session::NativeStoreUnavailable>() {
+                if error.is::<aoe_core::session::NativeStoreUnavailable>() {
                     StatusCode::SERVICE_UNAVAILABLE.into_response()
                 } else {
                     api_error(
@@ -712,10 +714,10 @@ impl IntoResponse for TerminalSendError {
             let (epoch, revision) = *cursor;
             response
                 .headers_mut()
-                .insert(crate::daemon::RUNTIME_EPOCH_HEADER, epoch);
+                .insert(aoe_core::daemon::RUNTIME_EPOCH_HEADER, epoch);
             response
                 .headers_mut()
-                .insert(crate::daemon::RUNTIME_REVISION_HEADER, revision);
+                .insert(aoe_core::daemon::RUNTIME_REVISION_HEADER, revision);
         }
         response
     }
@@ -843,10 +845,12 @@ fn write_paste_image(
 /// reuse `compute_volume_paths` so the pasted path matches that mount.
 fn pane_visible_paste_path(project_path: &str, is_sandboxed: bool, file_name: &str) -> String {
     if is_sandboxed {
-        if let Ok((_, working_dir)) = crate::session::config::container_config::compute_volume_paths(
-            std::path::Path::new(project_path),
-            project_path,
-        ) {
+        if let Ok((_, working_dir)) =
+            aoe_core::session::config::container_config::compute_volume_paths(
+                std::path::Path::new(project_path),
+                project_path,
+            )
+        {
             return format!("{working_dir}/{PASTE_IMAGE_DIR}/{file_name}");
         }
     }
@@ -992,7 +996,7 @@ pub(crate) enum CaptureError {
 /// The last `lines` lines of a terminal session's pane, with ANSI escapes stripped
 /// unless `ansi`.
 pub(crate) async fn capture_terminal_output(
-    instance: crate::session::Instance,
+    instance: aoe_core::session::Instance,
     lines: usize,
     ansi: bool,
 ) -> Result<String, CaptureError> {
@@ -1007,7 +1011,7 @@ pub(crate) async fn capture_terminal_output(
         if ansi {
             Ok(raw)
         } else {
-            Ok(crate::tmux::utils::strip_ansi(&raw))
+            Ok(aoe_core::tmux::utils::strip_ansi(&raw))
         }
     })
     .await
@@ -1096,15 +1100,15 @@ mod send_output_tests {
         .into_response();
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(
-            response.headers()[crate::daemon::ERROR_CODE_HEADER],
+            response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             "session_not_running"
         );
         assert_eq!(
-            response.headers()[crate::daemon::RUNTIME_EPOCH_HEADER],
+            response.headers()[aoe_core::daemon::RUNTIME_EPOCH_HEADER],
             "committed-epoch"
         );
         assert_eq!(
-            response.headers()[crate::daemon::RUNTIME_REVISION_HEADER],
+            response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER],
             "19"
         );
         let bytes = axum::body::to_bytes(response.into_body(), 4096)
@@ -1123,7 +1127,7 @@ mod send_output_tests {
         .into_response();
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(
-            response.headers()[crate::daemon::ERROR_CODE_HEADER],
+            response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             "input_line_busy"
         );
 
@@ -1131,7 +1135,7 @@ mod send_output_tests {
             error: SendKeysError::Preparation {
                 response: Box::new((
                     StatusCode::CONFLICT,
-                    crate::daemon::ApiErrorCode::ResumeFailed.header(),
+                    aoe_core::daemon::ApiErrorCode::ResumeFailed.header(),
                     Json(serde_json::json!({"error": "resume_failed", "resume_session_id": "sid"})),
                 )
                     .into_response()),
@@ -1143,7 +1147,7 @@ mod send_output_tests {
         .into_response();
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(
-            response.headers()[crate::daemon::ERROR_CODE_HEADER],
+            response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             "resume_failed"
         );
     }

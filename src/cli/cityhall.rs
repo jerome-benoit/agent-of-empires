@@ -5,7 +5,7 @@ use clap::{Args, Subcommand, ValueHint};
 use reqwest::Method;
 use std::path::PathBuf;
 
-use crate::session::cityhall_bundle::{self, CityHallBundle};
+use aoe_core::session::cityhall_bundle::{self, CityHallBundle};
 
 #[derive(Subcommand)]
 pub enum CityHallCommands {
@@ -72,7 +72,7 @@ async fn run_apply(args: ApplyArgs) -> Result<()> {
         })
         .await
         .map_err(|error| match error {
-            crate::acp::client::HttpError::Transport => anyhow::anyhow!(
+            aoe_core::acp::client::HttpError::Transport => anyhow::anyhow!(
                 "no reply from the Daemon; the apply may still be running there, so check before retrying"
             ),
             error => error.into(),

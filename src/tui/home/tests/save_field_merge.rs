@@ -94,7 +94,7 @@ async fn canonical_access_unsinks_both_states_with_one_persisted_timestamp() {
         assert_eq!(submitted.0, victim.id);
         assert!(matches!(
             submitted.1,
-            crate::daemon::SessionMutation::Access
+            aoe_core::daemon::SessionMutation::Access
         ));
         let disk = Storage::new_unwatched("test").unwrap().load().unwrap();
         let stored = &disk[0];
@@ -211,15 +211,17 @@ async fn canonical_profile_collision_rejects_before_any_effect_or_partial_commit
         let new = repo.path().join("new-name");
         std::fs::create_dir_all(&old).unwrap();
         std::fs::write(old.join("sentinel"), b"untouched").unwrap();
-        crate::session::config::update_config(|config| config.session.tie_workdir_to_name = tied)
-            .unwrap();
+        aoe_core::session::config::update_config(|config| {
+            config.session.tie_workdir_to_name = tied
+        })
+        .unwrap();
         let mut victim = row("source", "old-name", old.to_str().unwrap());
         if tied {
-            crate::session::config::update_config(|config| {
+            aoe_core::session::config::update_config(|config| {
                 config.session.tie_workdir_to_name = true
             })
             .unwrap();
-            victim.worktree_info = Some(crate::session::WorktreeInfo {
+            victim.worktree_info = Some(aoe_core::session::WorktreeInfo {
                 branch: "old-name".into(),
                 main_repo_path: repo
                     .path()
@@ -227,7 +229,7 @@ async fn canonical_profile_collision_rejects_before_any_effect_or_partial_commit
                     .to_string_lossy()
                     .into_owned(),
                 managed_by_aoe: true,
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
                 base_branch: None,
             });
         }
@@ -312,7 +314,7 @@ async fn canonical_refused_restart_preserves_launch_fields_and_snooze() {
     victim.lifecycle_reservation = Some(LifecycleReservation {
         op: LifecycleOperation::Launch,
         generation: 1,
-        at: crate::time::Timestamp::now(),
+        at: aoe_core::time::Timestamp::now(),
         owner: None,
     });
     seed_profile("test", std::slice::from_ref(&victim));
@@ -345,7 +347,8 @@ async fn canonical_refused_restart_preserves_launch_fields_and_snooze() {
 async fn native_delete_admission_does_not_take_lifecycle_flock_and_only_snapshot_removes_row() {
     for snapshot_first in [false, true] {
         let (_temp, _guard) = test_home();
-        crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+        aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+            .unwrap();
         let victim = row("test", "delete", "/tmp/delete-lock");
         seed_profile("test", std::slice::from_ref(&victim));
         let state = native_state(&["test"]).await;
@@ -372,10 +375,11 @@ async fn native_delete_admission_does_not_take_lifecycle_flock_and_only_snapshot
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        let outcome: crate::daemon::PurgeOutcome = serde_json::from_value(reply.clone()).unwrap();
+        let outcome: aoe_core::daemon::PurgeOutcome =
+            serde_json::from_value(reply.clone()).unwrap();
         assert!(matches!(
             &outcome,
-            crate::daemon::PurgeOutcome::Deleted { .. }
+            aoe_core::daemon::PurgeOutcome::Deleted { .. }
         ));
         assert!(storage.load().unwrap().is_empty());
         let committed = payload_bytes("test");
@@ -383,7 +387,7 @@ async fn native_delete_admission_does_not_take_lifecycle_flock_and_only_snapshot
             apply_published(&mut view, &state).await;
         }
         let submitted = drive(Ok(crate::tui::session_feed::SessionCommandOutcome::Purged(
-            crate::daemon::MutationReceipt {
+            aoe_core::daemon::MutationReceipt {
                 cursor: serde_json::from_value(reply["cursor"].clone()).unwrap(),
                 outcome,
             },
@@ -395,7 +399,7 @@ async fn native_delete_admission_does_not_take_lifecycle_flock_and_only_snapshot
         };
         assert_eq!(
             serde_json::to_value(body).unwrap(),
-            serde_json::to_value(crate::daemon::DeleteSessionBody::default()).unwrap()
+            serde_json::to_value(aoe_core::daemon::DeleteSessionBody::default()).unwrap()
         );
         view.apply_session_feed();
         if !snapshot_first {

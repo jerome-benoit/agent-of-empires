@@ -1,9 +1,9 @@
 //! Group/notification/diff-base updates and the shared persist helper.
 
 use super::*;
-use crate::daemon::SetBaseRefusal;
 use crate::server::api::api_error_with_code_header;
-use crate::session::diff_base::{apply_diff_base_update, DiffBaseUpdateError};
+use aoe_core::daemon::SetBaseRefusal;
+use aoe_core::session::diff_base::{apply_diff_base_update, DiffBaseUpdateError};
 
 /// Assign an implicit group, or move a Session and persist its destination.
 pub async fn update_session_group(
@@ -12,7 +12,7 @@ pub async fn update_session_group(
     headers: axum::http::HeaderMap,
     body: Result<Json<UpdateGroupBody>, axum::extract::rejection::JsonRejection>,
 ) -> impl IntoResponse {
-    use crate::daemon::{ApiErrorCode, MoveSessionGroupOutcome, RUNTIME_EPOCH_HEADER};
+    use aoe_core::daemon::{ApiErrorCode, MoveSessionGroupOutcome, RUNTIME_EPOCH_HEADER};
 
     if state.read_only {
         return crate::server::api::read_only_response();
@@ -100,7 +100,8 @@ pub async fn update_session_group(
             let persist_group = !group.is_empty();
             let previous_group = std::mem::replace(&mut rows[index].group_path, group);
             if persist_group {
-                *groups = crate::session::GroupTree::new_with_groups(rows, groups).get_all_groups();
+                *groups =
+                    aoe_core::session::GroupTree::new_with_groups(rows, groups).get_all_groups();
             }
             Ok(Some(MoveSessionGroupOutcome { previous_group }))
         },
@@ -319,7 +320,7 @@ fn settle_if_applied(
     level: Option<aoe_daemon_client::McpAccess>,
     response: axum::response::Response,
 ) -> axum::response::Response {
-    let (name, value) = crate::daemon::ApiErrorCode::OutcomeUnconfirmed.header()[0];
+    let (name, value) = aoe_core::daemon::ApiErrorCode::OutcomeUnconfirmed.header()[0];
     if response.headers().get(name).is_some_and(|v| v == value) {
         state.access_requests.resolve_if(
             id,
@@ -504,7 +505,7 @@ pub async fn resolve_access_request(
         .await
     {
         return api_error_with_code_header(
-            crate::daemon::ApiErrorCode::ElevationRequired,
+            aoe_core::daemon::ApiErrorCode::ElevationRequired,
             "Re-enter the passphrase to continue",
         );
     }
@@ -559,7 +560,7 @@ pub async fn resolve_plugin_prompt(
         .await
     {
         return api_error_with_code_header(
-            crate::daemon::ApiErrorCode::ElevationRequired,
+            aoe_core::daemon::ApiErrorCode::ElevationRequired,
             "Re-enter the passphrase to continue",
         );
     }
@@ -622,9 +623,9 @@ pub async fn remove_session_link(
 pub(crate) async fn persist_session_update<F, R>(
     profile: String,
     label: &'static str,
-    file_watch: std::sync::Arc<crate::file_watch::FileWatchService>,
+    file_watch: std::sync::Arc<aoe_core::file_watch::FileWatchService>,
     mutate: F,
-) -> Result<(R, Vec<Instance>, Vec<crate::session::Group>), ()>
+) -> Result<(R, Vec<Instance>, Vec<aoe_core::session::Group>), ()>
 where
     F: FnOnce(&mut Vec<Instance>) -> R + Send + 'static,
     R: Send + 'static,
@@ -725,13 +726,13 @@ async fn commit_profile_update_with_store<F, R>(
 where
     F: FnOnce(
             &mut Vec<Instance>,
-            &mut Vec<crate::session::Group>,
+            &mut Vec<aoe_core::session::Group>,
         ) -> Result<R, axum::response::Response>
         + Send
         + 'static,
     R: Send + 'static,
 {
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return Err(StatusCode::SERVICE_UNAVAILABLE.into_response());
     }
     let commit_state = state.clone();
@@ -751,7 +752,7 @@ where
         };
         let mut mutate = Some(mutate);
         let mut refusal = None;
-        let result = (&store as &dyn crate::session::SessionStore).update(|rows, groups| {
+        let result = (&store as &dyn aoe_core::session::SessionStore).update(|rows, groups| {
             let mutate = mutate.take().expect("profile mutation invoked twice");
             match mutate(rows, groups) {
                 Ok(value) => Ok(value),
@@ -767,10 +768,10 @@ where
     match persisted {
         Ok((Ok(result), _)) => Ok(result),
         Ok((Err(_), Some(response))) => Err(response),
-        Ok((Err(error), None)) if error.is::<crate::session::SessionCommitApplied>() => {
+        Ok((Err(error), None)) if error.is::<aoe_core::session::SessionCommitApplied>() => {
             Err(outcome_unconfirmed_response())
         }
-        Ok((Err(error), None)) if error.is::<crate::session::NativeStoreUnavailable>() => {
+        Ok((Err(error), None)) if error.is::<aoe_core::session::NativeStoreUnavailable>() => {
             Err(StatusCode::SERVICE_UNAVAILABLE.into_response())
         }
         Ok((Err(error), None)) => {
@@ -780,8 +781,8 @@ where
         Err(error) => {
             tracing::error!(target: "http.api.sessions", %error, %label, "session commit task failed");
             state
-                .mark_reload_failure(crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::ProfileData,
+                .mark_reload_failure(aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                     profiles: vec![profile],
                 })
                 .await;
@@ -792,7 +793,7 @@ where
 
 pub(super) fn outcome_unconfirmed_response() -> axum::response::Response {
     super::super::api_error_with_code_header(
-        crate::daemon::ApiErrorCode::OutcomeUnconfirmed,
+        aoe_core::daemon::ApiErrorCode::OutcomeUnconfirmed,
         "The change committed, but runtime publication is unconfirmed. Check canonical state before retrying.",
     )
 }
@@ -800,7 +801,7 @@ pub(super) fn outcome_unconfirmed_response() -> axum::response::Response {
 pub(super) async fn adopt_profile_update<R>(
     state: &Arc<AppState>,
     profile: String,
-    result: Result<(R, Vec<Instance>, Vec<crate::session::Group>), ()>,
+    result: Result<(R, Vec<Instance>, Vec<aoe_core::session::Group>), ()>,
     committed_status: impl Fn(&str) -> bool,
     reload: &tokio::sync::OwnedRwLockWriteGuard<()>,
     publication: &tokio::sync::RwLockWriteGuard<'_, ()>,
@@ -816,8 +817,8 @@ pub(super) async fn adopt_profile_update<R>(
         .await
         .map(|()| result),
         Err(()) => Err(crate::server::reload::ReloadFailure {
-            health: crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::ProfileData,
+            health: aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                 profiles: vec![profile],
             },
             source: anyhow::anyhow!("session commit failed"),
@@ -914,7 +915,7 @@ pub(crate) async fn set_session_mcp_toggle(
 ) -> axum::response::Response {
     let unknown = || {
         api_error_with_code_header(
-            crate::daemon::ApiErrorCode::SessionNotFound,
+            aoe_core::daemon::ApiErrorCode::SessionNotFound,
             "Session not found",
         )
     };
@@ -960,7 +961,7 @@ pub(crate) async fn set_session_mcp_toggle(
 }
 
 fn diff_base_refusal(error: DiffBaseUpdateError) -> axum::response::Response {
-    use crate::daemon::ApiErrorCode;
+    use aoe_core::daemon::ApiErrorCode;
     match error {
         DiffBaseUpdateError::SessionNotFound => crate::server::api::session_not_found(),
         DiffBaseUpdateError::Trashed => {
@@ -1047,9 +1048,11 @@ pub async fn update_session_diff_base(
 pub async fn select_session_diff_base(
     State(state): State<Arc<AppState>>,
     headers: axum::http::HeaderMap,
-    axum::extract::Query(query): axum::extract::Query<crate::daemon::SetBaseSelectionQuery>,
+    axum::extract::Query(query): axum::extract::Query<aoe_core::daemon::SetBaseSelectionQuery>,
 ) -> axum::response::Response {
-    use crate::daemon::{ApiErrorCode, SessionLookupError, SetBaseSelection, RUNTIME_EPOCH_HEADER};
+    use aoe_core::daemon::{
+        ApiErrorCode, SessionLookupError, SetBaseSelection, RUNTIME_EPOCH_HEADER,
+    };
     if !headers.contains_key(RUNTIME_EPOCH_HEADER) {
         return api_error_with_code_header(
             ApiErrorCode::RuntimeEpochMismatch,
@@ -1060,7 +1063,7 @@ pub async fn select_session_diff_base(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let contents = &snapshot.value.contents;
-    if contents.health != crate::daemon::RuntimeHealth::Healthy {
+    if contents.health != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let refusal = |error| {
@@ -1119,10 +1122,10 @@ pub async fn set_session_diff_base(
     Path(id): Path<String>,
     headers: axum::http::HeaderMap,
     #[cfg(test)] after_validation: Option<axum::Extension<AfterSetBaseValidation>>,
-    body: Result<Json<crate::daemon::SetBaseBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<Json<aoe_core::daemon::SetBaseBody>, axum::extract::rejection::JsonRejection>,
 ) -> axum::response::Response {
-    use crate::daemon::{ApiErrorCode, SetBaseOutcome, RUNTIME_EPOCH_HEADER};
-    use crate::session::SessionStore;
+    use aoe_core::daemon::{ApiErrorCode, SetBaseOutcome, RUNTIME_EPOCH_HEADER};
+    use aoe_core::session::SessionStore;
 
     if state.read_only {
         return crate::server::api::read_only_response();
@@ -1218,7 +1221,7 @@ pub async fn set_session_diff_base(
                 let managed = target.managed;
                 let probe_ref = reference.clone();
                 let proof = run_set_base_probe(target.validate_path.clone(), 5, move |path| {
-                    crate::git::diff::validate_ref(
+                    aoe_core::git::diff::validate_ref(
                         path,
                         &probe_ref,
                         main_repo_path.as_deref().map(std::path::Path::new),
@@ -1361,9 +1364,14 @@ async fn check_set_base_profile(
 fn lock_set_base_checkout(
     storage: &Storage,
     id: &str,
-) -> Result<(crate::session::StorageFlock, crate::session::StorageFlock), axum::response::Response>
-{
-    use crate::session::try_acquire_session_identity_lock;
+) -> Result<
+    (
+        aoe_core::session::StorageFlock,
+        aoe_core::session::StorageFlock,
+    ),
+    axum::response::Response,
+> {
+    use aoe_core::session::try_acquire_session_identity_lock;
 
     // A shared checkout can move under another session's lifecycle lock.
     let identity = try_acquire_session_identity_lock()
@@ -1375,7 +1383,7 @@ fn lock_set_base_checkout(
 
 fn set_base_branch_not_found() -> axum::response::Response {
     api_error_with_code_header(
-        crate::daemon::ApiErrorCode::BranchNotFound,
+        aoe_core::daemon::ApiErrorCode::BranchNotFound,
         "Branch does not resolve in the selected checkout",
     )
 }
@@ -1428,7 +1436,7 @@ async fn run_set_base_probe<R: Send + 'static>(
 fn try_set_base_lifecycle_lock(
     storage: &Storage,
     id: &str,
-) -> Result<crate::session::StorageFlock, axum::response::Response> {
+) -> Result<aoe_core::session::StorageFlock, axum::response::Response> {
     storage
         .try_acquire_instance_lifecycle_lock(id)
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())?
@@ -1437,7 +1445,7 @@ fn try_set_base_lifecycle_lock(
 
 fn set_base_lifecycle_busy() -> axum::response::Response {
     api_error_with_code_header(
-        crate::daemon::ApiErrorCode::LifecycleLocked,
+        aoe_core::daemon::ApiErrorCode::LifecycleLocked,
         "Session is busy with another operation",
     )
 }
@@ -1545,8 +1553,8 @@ fn resolve_base_target(inst: &Instance, repo: Option<&str>) -> Result<BaseTarget
 #[cfg(test)]
 mod set_base_target_tests {
     use super::resolve_base_target;
-    use crate::daemon::SetBaseRefusal;
-    use crate::session::{Instance, WorkspaceInfo, WorkspaceRepo};
+    use aoe_core::daemon::SetBaseRefusal;
+    use aoe_core::session::{Instance, WorkspaceInfo, WorkspaceRepo};
 
     fn workspace_instance() -> Instance {
         let mut inst = Instance::new("ws", "/ws");
@@ -1568,7 +1576,7 @@ mod set_base_target_tests {
                     diff_base_generation: 0,
                 })
                 .collect(),
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             cleanup_on_delete: true,
         });
         inst
@@ -1597,12 +1605,12 @@ mod set_base_target_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn strict_set_base_validates_target_and_clears_without_git() -> anyhow::Result<()> {
-        use crate::daemon::{ApiErrorCode, RUNTIME_EPOCH_HEADER};
+        use aoe_core::daemon::{ApiErrorCode, RUNTIME_EPOCH_HEADER};
         use tower::ServiceExt;
 
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::purge_owners::initialize(&crate::session::get_app_dir()?)?;
-        crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir()?)?;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir()?)?;
+        aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir()?)?;
         let dir = tempfile::tempdir()?;
         let git = git2::Repository::init(dir.path())?;
         let tree = git.find_tree(git.index()?.write_tree()?)?;
@@ -1713,12 +1721,12 @@ mod set_base_target_tests {
         assert_eq!(request(Some(&epoch), unchecked).await?.status(), 422);
         let missing_epoch = selection("profile=default&repo=api", None).await?;
         assert_eq!(
-            missing_epoch.headers()[crate::daemon::ERROR_CODE_HEADER],
+            missing_epoch.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::RuntimeEpochMismatch.as_str()
         );
         let wrong_profile = selection("profile=missing&repo=api", Some(&epoch)).await?;
         assert_eq!(
-            wrong_profile.headers()[crate::daemon::ERROR_CODE_HEADER],
+            wrong_profile.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::SetBaseSelectionRefused.as_str()
         );
         let wrong_repo = selection("profile=default&repo=missing", Some(&epoch)).await?;
@@ -1731,7 +1739,7 @@ mod set_base_target_tests {
         for invalid in [None, Some("replaced")] {
             let refused = request(invalid, body("api", None, 0)).await?;
             assert_eq!(
-                refused.headers()[crate::daemon::ERROR_CODE_HEADER],
+                refused.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
                 ApiErrorCode::RuntimeEpochMismatch.as_str()
             );
         }
@@ -1743,7 +1751,7 @@ mod set_base_target_tests {
             let response = request(Some(&epoch), changed).await?;
             assert_eq!(response.status(), 409);
             assert_eq!(
-                response.headers()[crate::daemon::ERROR_CODE_HEADER],
+                response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
                 ApiErrorCode::DiffBaseSuperseded.as_str()
             );
             assert_eq!(
@@ -1753,7 +1761,7 @@ mod set_base_target_tests {
         }
         let wrong = request(Some(&epoch), body("web", Some("HEAD"), 0)).await?;
         assert_eq!(
-            wrong.headers()[crate::daemon::ERROR_CODE_HEADER],
+            wrong.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::BranchNotFound.as_str()
         );
         let misplaced = checkouts.path().join("misplaced");
@@ -1765,14 +1773,14 @@ mod set_base_target_tests {
         std::fs::copy(misplaced.join(".git"), unrelated.join(".git"))?;
         let wrong = request(Some(&epoch), body("web", Some("HEAD"), 0)).await?;
         assert_eq!(
-            wrong.headers()[crate::daemon::ERROR_CODE_HEADER],
+            wrong.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::BranchNotFound.as_str()
         );
         assert_eq!(std::fs::read(storage.sessions_path())?, saved);
         let lifecycle = storage.acquire_instance_lifecycle_lock(&id)?;
         let busy = request(Some(&epoch), body("api", Some("HEAD"), 0)).await?;
         assert_eq!(
-            busy.headers()[crate::daemon::ERROR_CODE_HEADER],
+            busy.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::LifecycleLocked.as_str()
         );
         assert_eq!(std::fs::read(storage.sessions_path())?, saved);
@@ -1784,15 +1792,15 @@ mod set_base_target_tests {
         )
         .await??;
         assert_eq!(
-            busy.headers()[crate::daemon::ERROR_CODE_HEADER],
+            busy.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::LifecycleLocked.as_str()
         );
         assert_eq!(std::fs::read(storage.sessions_path())?, saved);
         drop(outer);
-        let identity = crate::session::acquire_session_identity_lock()?;
+        let identity = aoe_core::session::acquire_session_identity_lock()?;
         let busy = request(Some(&epoch), body("api", Some("HEAD"), 0)).await?;
         assert_eq!(
-            busy.headers()[crate::daemon::ERROR_CODE_HEADER],
+            busy.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::LifecycleLocked.as_str()
         );
         assert_eq!(std::fs::read(storage.sessions_path())?, saved);
@@ -1805,7 +1813,7 @@ mod set_base_target_tests {
         );
         let stale = request(Some(&epoch), body("api", None, 0)).await?;
         assert_eq!(
-            stale.headers()[crate::daemon::ERROR_CODE_HEADER],
+            stale.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::DiffBaseSuperseded.as_str()
         );
         assert_eq!(
@@ -1819,7 +1827,7 @@ mod set_base_target_tests {
         git.branch("vanishing-base", &git.head()?.peel_to_commit()?, false)?;
         let main = dir.path().to_owned();
         let rename = super::AfterSetBaseValidation(std::sync::Arc::new(move || {
-            let _identity = crate::session::acquire_session_identity_lock().unwrap();
+            let _identity = aoe_core::session::acquire_session_identity_lock().unwrap();
             git2::Repository::open(&main)
                 .unwrap()
                 .find_branch("vanishing-base", git2::BranchType::Local)
@@ -1834,7 +1842,7 @@ mod set_base_target_tests {
         )
         .await?;
         assert_eq!(
-            missing.headers()[crate::daemon::ERROR_CODE_HEADER],
+            missing.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
             ApiErrorCode::BranchNotFound.as_str()
         );
         assert_eq!(std::fs::read(storage.sessions_path())?, before);
@@ -1842,7 +1850,7 @@ mod set_base_target_tests {
         let from = checkout.clone();
         let to = checkouts.path().join("moved");
         let move_checkout = super::AfterSetBaseValidation(std::sync::Arc::new(move || {
-            let _identity = crate::session::acquire_session_identity_lock().unwrap();
+            let _identity = aoe_core::session::acquire_session_identity_lock().unwrap();
             std::fs::rename(&from, &to).unwrap();
         }));
         let changed = request_with_hook(
@@ -1920,11 +1928,11 @@ mod set_base_target_tests {
     #[tokio::test]
     async fn set_base_rejects_same_path_branch_rename_after_validation() -> anyhow::Result<()> {
         let mut inst = Instance::new("solo", "/tmp/solo");
-        inst.worktree_info = Some(crate::session::WorktreeInfo {
+        inst.worktree_info = Some(aoe_core::session::WorktreeInfo {
             branch: "old".into(),
             main_repo_path: "/tmp/repo".into(),
             managed_by_aoe: true,
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             base_branch: None,
         });
         let validated = resolve_base_target(&inst, None).unwrap();

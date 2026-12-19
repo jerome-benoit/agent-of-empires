@@ -6,12 +6,12 @@ use anyhow::Result;
 use clap::{Args, Subcommand};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 
-use crate::migrations::progress::format_bytes;
-use crate::session::config::container_config::{sandbox_login_status, SandboxLoginStatus};
-use crate::session::config::SharedCredentialMode;
-use crate::session::sandbox_login::code::LoginCode;
-use crate::session::sandbox_login::helper::{LoginError, LoginHelper};
-use crate::session::sandbox_store_reclaim as reclaim;
+use aoe_core::migrations::progress::format_bytes;
+use aoe_core::session::config::container_config::{sandbox_login_status, SandboxLoginStatus};
+use aoe_core::session::config::SharedCredentialMode;
+use aoe_core::session::sandbox_login::code::LoginCode;
+use aoe_core::session::sandbox_login::helper::{LoginError, LoginHelper};
+use aoe_core::session::sandbox_store_reclaim as reclaim;
 
 #[derive(Subcommand)]
 pub enum SandboxCommands {
@@ -114,10 +114,10 @@ fn resolve_tool(profile: &str, tool: Option<String>) -> Result<String> {
     if let Some(tool) = tool {
         return Ok(tool);
     }
-    crate::session::config::container_config::default_login_tool(profile).ok_or_else(|| {
+    aoe_core::session::config::container_config::default_login_tool(profile).ok_or_else(|| {
         anyhow::anyhow!(
             "no default agent has a sandbox login: pass --tool (agents with one: {})",
-            crate::session::config::container_config::login_capable_agents()
+            aoe_core::session::config::container_config::login_capable_agents()
                 .collect::<Vec<_>>()
                 .join(", ")
         )
@@ -126,7 +126,7 @@ fn resolve_tool(profile: &str, tool: Option<String>) -> Result<String> {
 
 /// The `--check` line and exit status for `tool` under `profile`.
 fn check_login(profile: &str, tool: &str, command: Option<&str>) -> (String, i32) {
-    let mode = crate::session::config::profile_config::resolve_config_or_warn(profile)
+    let mode = aoe_core::session::config::profile_config::resolve_config_or_warn(profile)
         .sandbox
         .shared_credential;
     check_report(sandbox_login_status(profile, tool, command), mode, tool)
@@ -143,11 +143,11 @@ fn check_report(
         SandboxLoginStatus::Ok { refresh_expires_at } => {
             let expiry = refresh_expires_at
                 .and_then(|ms| i64::try_from(ms).ok())
-                .and_then(crate::time::Timestamp::from_millis)
+                .and_then(aoe_core::time::Timestamp::from_millis)
                 .map(|at| {
                     format!(
                         " (refresh token expires {})",
-                        at.to_rfc3339_opts(crate::time::SecondsFormat::Secs, true)
+                        at.to_rfc3339_opts(aoe_core::time::SecondsFormat::Secs, true)
                     )
                 })
                 .unwrap_or_default();
@@ -157,7 +157,7 @@ fn check_report(
         SandboxLoginStatus::Unsupported => (
             format!(
                 "sandbox login for {tool}: not applicable ({})",
-                crate::session::SandboxLoginUnsupported
+                aoe_core::session::SandboxLoginUnsupported
             ),
             3,
         ),
@@ -300,8 +300,8 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn sandbox_login_cli_check_names_the_cause_of_not_applicable() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let profile = crate::session::config::effective_profile("");
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let profile = aoe_core::session::config::effective_profile("");
         assert_eq!(
             check_login(&profile, "claude", None),
             (
@@ -311,7 +311,7 @@ mod tests {
             )
         );
 
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential = SharedCredentialMode::SeparateLogin;
         })
         .unwrap();
@@ -328,9 +328,9 @@ mod tests {
             "a real tool still needs the login"
         );
 
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.container_runtime =
-                crate::session::config::ContainerRuntimeName::AppleContainer;
+                aoe_core::session::config::ContainerRuntimeName::AppleContainer;
         })
         .unwrap();
         assert_eq!(
@@ -396,7 +396,8 @@ mod tests {
         let (result, err) = read(&sink, "has space\ngood\n").await;
         assert!(result.is_ok(), "{result:?}");
         assert_eq!(sink.submitted(), ["good"]);
-        let invalid = crate::session::sandbox_login::code::CodeError::InvalidCharacter.to_string();
+        let invalid =
+            aoe_core::session::sandbox_login::code::CodeError::InvalidCharacter.to_string();
         assert_eq!(
             err,
             format!("Paste the code: {invalid}\nPaste the code: "),

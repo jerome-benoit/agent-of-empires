@@ -18,8 +18,8 @@
 
 use std::time::{Duration, Instant};
 
-use agent_of_empires::acp::acp_client::{AcpClient, CancelClaim};
-use agent_of_empires::acp::state::{AcpSessionId, Event, TurnIdentity};
+use aoe_core::acp::acp_client::{AcpClient, CancelClaim};
+use aoe_core::acp::state::{AcpSessionId, Event, TurnIdentity};
 
 use crate::common::{shim_ready, spawn_runner_with_shim};
 
@@ -190,8 +190,8 @@ async fn attach_in_flight_disarms_after_first_inbound_notification() {
 
 async fn read_typed_control(
     stream: &mut tokio::net::UnixStream,
-) -> agent_of_empires::acp::control_protocol::ControlBody {
-    use agent_of_empires::acp::control_protocol::{self, ControlBody};
+) -> aoe_core::acp::control_protocol::ControlBody {
+    use aoe_core::acp::control_protocol::{self, ControlBody};
 
     loop {
         let frame = control_protocol::read_frame(stream)
@@ -205,7 +205,7 @@ async fn read_typed_control(
 }
 
 async fn replay_completion_after_disconnect(session: &str, in_flight_turn: bool) -> Option<String> {
-    use agent_of_empires::acp::control_protocol::{self, ControlBody};
+    use aoe_core::acp::control_protocol::{self, ControlBody};
 
     let completion_dir = tempfile::tempdir().expect("completion observation directory");
     let completed = completion_dir.path().join("completed");
@@ -224,7 +224,7 @@ async fn replay_completion_after_disconnect(session: &str, in_flight_turn: bool)
         ],
     )
     .await;
-    let control_path = agent_of_empires::process::worker::control_socket_sibling(&socket_path);
+    let control_path = aoe_core::process::worker::control_socket_sibling(&socket_path);
     let mut first = tokio::net::UnixStream::connect(&control_path)
         .await
         .expect("connect first daemon");

@@ -1,7 +1,7 @@
 /// Tests for `default_attach_mode`, which decides whether Enter or a double-click on an
 /// existing Structured-view row attaches to tmux or enters live-send.
 use super::*;
-use crate::session::config::{update_config, AttachMode};
+use aoe_core::session::config::{update_config, AttachMode};
 
 fn add_session(view: &mut HomeView, title: &str) -> String {
     let mut inst = Instance::new(title, "/tmp/test");
@@ -69,7 +69,7 @@ fn enter_and_tab_route_by_default_attach_mode() {
         let structured = matches!(expect, Expect::Structured);
         if structured {
             env.view.mutate_instance(&id, |inst| {
-                inst.view = crate::session::View::Structured;
+                inst.view = aoe_core::session::View::Structured;
             });
         }
         env.view.flat_items = env.view.build_flat_items();
@@ -133,7 +133,7 @@ fn structured_session_env() -> (TestEnv, String) {
     let mut env = create_test_env_empty();
     let id = add_session(&mut env.view, "acp-one");
     env.view.mutate_instance(&id, |inst| {
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
     });
     env.view.flat_items = env.view.build_flat_items();
     env.view.cursor = 0;
@@ -147,7 +147,7 @@ fn structured_session_env() -> (TestEnv, String) {
 #[test]
 #[serial]
 fn switch_view_target_gates_by_view_and_state() {
-    use crate::session::config::update_config;
+    use aoe_core::session::config::update_config;
     let (mut env, id) = structured_session_env();
     env.view.prompt_switch_view_for_selected();
     assert!(
@@ -160,18 +160,18 @@ fn switch_view_target_gates_by_view_and_state() {
         "expected SwitchSessionView({id}), got {action:?}"
     );
     update_config(|config| {
-        config.acp.structured_view = crate::session::config::StructuredView::Terminal;
+        config.acp.structured_view = aoe_core::session::config::StructuredView::Terminal;
     })
     .unwrap();
     assert_eq!(env.view.session_switch_view_target(&id), Some(true));
     // Terminal row with an ACP-capable tool (claude): offer structured.
     env.view.mutate_instance(&id, |inst| {
-        inst.view = crate::session::View::Terminal;
+        inst.view = aoe_core::session::View::Terminal;
     });
     assert_eq!(env.view.session_switch_view_target(&id), Some(false));
     // Mid-lifecycle rows are excluded.
     env.view.mutate_instance(&id, |inst| {
-        inst.status = crate::session::Status::Creating;
+        inst.status = aoe_core::session::Status::Creating;
     });
     assert_eq!(env.view.session_switch_view_target(&id), None);
 }
@@ -222,7 +222,7 @@ fn send_message_keeps_buffered_paste_per_session() {
     env.view.handle_key(key(KeyCode::Char('m')), None);
     let other = add_session(&mut env.view, "acp-two");
     env.view.mutate_instance(&other, |inst| {
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
     });
     env.view.flat_items = env.view.build_flat_items();
     env.view.pending_paste = Some("session b draft".to_string());

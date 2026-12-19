@@ -16,7 +16,7 @@ use serde_json::json;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::time::Instant;
 
-use crate::daemon::RuntimeCursor;
+use aoe_core::daemon::RuntimeCursor;
 
 use super::push::{NotificationEvent, StatusChange};
 use super::runtime::PublishedSnapshot;
@@ -204,8 +204,8 @@ async fn serve(mut socket: WebSocket, state: Arc<AppState>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::Status;
-    use crate::time::Timestamp;
+    use aoe_core::session::Status;
+    use aoe_core::time::Timestamp;
 
     fn change(id: &str, new: Status) -> StatusChange {
         StatusChange {
@@ -222,11 +222,11 @@ mod tests {
 
     #[tokio::test]
     async fn cityhall_drops_a_native_sessions_cue_and_keeps_a_structured_one() {
-        let mut native = crate::session::Instance::new("n", "/tmp/aoe-ws-n");
+        let mut native = aoe_core::session::Instance::new("n", "/tmp/aoe-ws-n");
         native.status = Status::Waiting;
-        let mut structured = crate::session::Instance::new("s", "/tmp/aoe-ws-s");
+        let mut structured = aoe_core::session::Instance::new("s", "/tmp/aoe-ws-s");
         structured.status = Status::Waiting;
-        structured.view = crate::session::View::Structured;
+        structured.view = aoe_core::session::View::Structured;
         let (native_id, structured_id) = (native.id.clone(), structured.id.clone());
         let due = vec![
             (native_id.clone(), NotificationEvent::Waiting),
@@ -251,7 +251,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_move_is_published_before_its_frame_so_a_later_read_is_never_staler() {
-        let mut row = crate::session::Instance::new("m", "/tmp/aoe-ws-m");
+        let mut row = aoe_core::session::Instance::new("m", "/tmp/aoe-ws-m");
         row.status = Status::Running;
         let id = row.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![row]);
@@ -284,7 +284,7 @@ mod tests {
     /// The web orders Last activity by the frame's `last_idle_at`, so it must be the listed one.
     #[tokio::test]
     async fn a_status_frame_carries_the_listed_last_idle_at() {
-        let mut row = crate::session::Instance::new("i", "/tmp/aoe-ws-i");
+        let mut row = aoe_core::session::Instance::new("i", "/tmp/aoe-ws-i");
         row.status = Status::Idle;
         row.last_idle_at = Some(Timestamp::now());
         let id = row.id.clone();
@@ -295,7 +295,7 @@ mod tests {
 
         let response = crate::server::api::list_sessions(
             State(state.clone()),
-            axum::extract::Query(crate::daemon::ListSessionsQuery { state: None }),
+            axum::extract::Query(aoe_core::daemon::ListSessionsQuery { state: None }),
             axum::http::HeaderMap::new(),
         )
         .await;

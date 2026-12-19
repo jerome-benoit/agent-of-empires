@@ -6,7 +6,7 @@ use rmcp::model::CallToolResult;
 use super::control::not_found;
 use super::scope::in_tree;
 use super::tool_error;
-use crate::session::Instance;
+use aoe_core::session::Instance;
 
 /// Held from the ancestry check to the write of an adoption, so two adoptions that each look
 /// acyclic cannot together close a cycle.

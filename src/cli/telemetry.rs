@@ -5,7 +5,7 @@ use clap::Subcommand;
 
 use reqwest::Method;
 
-use crate::session::Config;
+use aoe_core::session::Config;
 
 #[derive(Subcommand)]
 pub enum TelemetryCommands {
@@ -31,9 +31,9 @@ pub async fn run(command: TelemetryCommands) -> Result<()> {
 
 fn run_status() -> Result<()> {
     let enabled = Config::load_or_warn().telemetry.enabled;
-    let dnt = crate::telemetry::do_not_track();
-    let id = crate::telemetry::install_id();
-    let endpoint = crate::telemetry::endpoint();
+    let dnt = aoe_core::telemetry::do_not_track();
+    let id = aoe_core::telemetry::install_id();
+    let endpoint = aoe_core::telemetry::endpoint();
 
     if dnt {
         println!("Telemetry: suppressed by DO_NOT_TRACK");

@@ -1,7 +1,7 @@
 //! Integration tests for the migration pipeline: execution, versioning, and idempotency.
 
-use agent_of_empires::acp::event_store::EventStore;
 use anyhow::Result;
+use aoe_core::acp::event_store::EventStore;
 use serde_json::json;
 use serial_test::serial;
 use std::fs;
@@ -31,7 +31,7 @@ fn pipeline_never_runs_the_ambient_docker() -> Result<()> {
     path.set("PATH", std::env::join_paths(dirs)?);
 
     let _temp = hermetic_home();
-    agent_of_empires::migrations::run_migrations()?;
+    aoe_core::migrations::run_migrations()?;
 
     assert!(!called.exists(), "the pipeline reached the ambient docker");
     Ok(())
@@ -41,8 +41,8 @@ fn pipeline_never_runs_the_ambient_docker() -> Result<()> {
 #[serial]
 fn post_v029_migrations_run_together_before_version_advances() -> Result<()> {
     let _temp = hermetic_home();
-    let app = agent_of_empires::session::get_app_dir()?;
-    let profile = agent_of_empires::session::get_profile_dir("work")?.join("config.toml");
+    let app = aoe_core::session::get_app_dir()?;
+    let profile = aoe_core::session::get_profile_dir("work")?.join("config.toml");
     let sessions = profile.with_file_name("sessions.json");
     fs::write(app.join(".schema_version"), "29")?;
     fs::write(app.join("config.toml"), "default_profile = 'work'\n")?;
@@ -52,16 +52,16 @@ fn post_v029_migrations_run_together_before_version_advances() -> Result<()> {
         &sessions,
         r#"[{"agent_session_id":"legacy","retroactive_capture_excludes":["excluded"]}]"#,
     )?;
-    assert!(agent_of_empires::migrations::run_migrations().is_err());
+    assert!(aoe_core::migrations::run_migrations().is_err());
     assert_eq!(fs::read_to_string(app.join(".schema_version"))?, "29");
     assert_eq!(fs::read_to_string(&profile)?, "[invalid");
 
     fs::write(&profile, "[theme]\nname = 'dracula'\n[session]\nconfirm_before_quit = false\ndefault_tool = 'codex'\n")?;
-    agent_of_empires::migrations::run_migrations()?;
-    let global = agent_of_empires::session::Config::load()?;
+    aoe_core::migrations::run_migrations()?;
+    let global = aoe_core::session::Config::load()?;
     assert_eq!(global.theme.name, "dracula");
     assert!(!global.session.confirm_before_quit);
-    let effective = agent_of_empires::session::resolve_config("work")?;
+    let effective = aoe_core::session::resolve_config("work")?;
     assert_eq!(effective.theme.name, "dracula");
     assert!(!effective.session.confirm_before_quit);
     assert_eq!(effective.session.default_tool.as_deref(), Some("codex"));
@@ -76,7 +76,7 @@ fn post_v029_migrations_run_together_before_version_advances() -> Result<()> {
     assert_eq!(saved["session"].as_table().unwrap().len(), 1);
     assert_eq!(
         fs::read_to_string(app.join(".schema_version"))?.parse::<u32>()?,
-        agent_of_empires::migrations::current_schema_version()
+        aoe_core::migrations::current_schema_version()
     );
     Ok(())
 }
@@ -107,8 +107,8 @@ const STRUCTURED_SESSION: &str = "0126000000000007";
 
 /// Every typed view of the app dir a client reads, as JSON for comparison.
 fn load_app_dir(app: &Path) -> Result<serde_json::Value> {
-    use agent_of_empires::session::config::AppStateConfig;
-    use agent_of_empires::session::{Config, Storage};
+    use aoe_core::session::config::AppStateConfig;
+    use aoe_core::session::{Config, Storage};
     let mut profiles = serde_json::Map::new();
     for profile in ["default", "work"] {
         let (rows, groups) = Storage::new_unwatched(profile)?.load_with_groups()?;
@@ -124,9 +124,9 @@ fn load_app_dir(app: &Path) -> Result<serde_json::Value> {
     Ok(json!({
         "profiles": profiles,
         "config": Config::load()?,
-        "work_config": agent_of_empires::session::resolve_config("work")?,
+        "work_config": aoe_core::session::resolve_config("work")?,
         "state": AppStateConfig::load()?,
-        "ordering": agent_of_empires::session::load_workspace_ordering()?,
+        "ordering": aoe_core::session::load_workspace_ordering()?,
         "events": events,
         "account_limits": limits,
     }))
@@ -152,16 +152,16 @@ fn files_under(dir: &Path) -> Result<Vec<std::path::PathBuf>> {
 #[serial]
 fn frozen_v1_26_0_app_dir_upgrades_to_current_schema() -> Result<()> {
     let _temp = hermetic_home();
-    let app = agent_of_empires::session::get_app_dir()?;
+    let app = aoe_core::session::get_app_dir()?;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/app-dirs/v1.26.0");
     copy_tree(&fixture, &app)?;
 
-    agent_of_empires::migrations::run_migrations()?;
+    aoe_core::migrations::run_migrations()?;
     assert_eq!(
         fs::read_to_string(app.join(".schema_version"))?
             .trim()
             .parse::<u32>()?,
-        agent_of_empires::migrations::current_schema_version()
+        aoe_core::migrations::current_schema_version()
     );
     let upgraded = load_app_dir(&app)?;
     let files = files_under(&app)?;
@@ -294,7 +294,7 @@ fn frozen_v1_26_0_app_dir_upgrades_to_current_schema() -> Result<()> {
         ])
     );
 
-    agent_of_empires::migrations::run_migrations()?;
+    aoe_core::migrations::run_migrations()?;
     assert_eq!(load_app_dir(&app)?, upgraded);
     assert_eq!(files_under(&app)?, files);
     Ok(())
@@ -307,14 +307,14 @@ fn frozen_v1_26_0_app_dir_upgrades_to_current_schema() -> Result<()> {
 #[serial]
 fn missing_schema_marker_replays_safely_over_a_current_dir() -> Result<()> {
     let _temp = hermetic_home();
-    let app = agent_of_empires::session::get_app_dir()?;
+    let app = aoe_core::session::get_app_dir()?;
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/app-dirs/v1.26.0");
     copy_tree(&fixture, &app)?;
-    agent_of_empires::migrations::run_migrations()?;
+    aoe_core::migrations::run_migrations()?;
     let current = load_app_dir(&app)?;
 
     fs::remove_file(app.join(".schema_version"))?;
-    agent_of_empires::migrations::run_migrations()?;
+    aoe_core::migrations::run_migrations()?;
 
     let mut after = load_app_dir(&app)?;
     // v008 cannot tell a lost marker from a pre-v008 install, so it pins the empty
@@ -329,7 +329,7 @@ fn missing_schema_marker_replays_safely_over_a_current_dir() -> Result<()> {
         fs::read_to_string(app.join(".schema_version"))?
             .trim()
             .parse::<u32>()?,
-        agent_of_empires::migrations::current_schema_version()
+        aoe_core::migrations::current_schema_version()
     );
     Ok(())
 }

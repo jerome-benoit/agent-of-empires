@@ -1,6 +1,6 @@
 use super::*;
-use crate::session::config::AppStateConfig;
 use crate::tui::{responsive, styles::load_theme};
+use aoe_core::session::config::AppStateConfig;
 use ratatui::{backend::TestBackend, layout::Rect, Terminal};
 
 fn render(view: &mut HomeView, width: u16, height: u16) {

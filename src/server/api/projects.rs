@@ -12,27 +12,14 @@ use axum::{
 use serde::Deserialize;
 
 use super::{api_error_with_code_header, AppState};
-use crate::daemon::{
-    CreateProjectBody, ProfileSnapshot, ProjectResponse, ReloadFailureCode, RuntimeHealth,
-};
 use crate::server::auth::{handler_elevated, AuthenticatedBrowserSession};
 use crate::server::principal::{authorize, Capability, Principal};
-use crate::session::config::settings_schema::validate_project_plugin_setting;
-use crate::session::projects::{self, ProjectPatch, RegistryError};
-use crate::session::{Project, ProjectScope};
-
-impl From<Project> for ProjectResponse {
-    fn from(project: Project) -> Self {
-        Self {
-            name: project.name,
-            path: projects::canonical_key(project.path),
-            scope: project.scope,
-            default_base_branch: project.default_base_branch,
-            pinned: project.pinned,
-            overrides: project.overrides,
-        }
-    }
-}
+use aoe_core::daemon::{
+    CreateProjectBody, ProfileSnapshot, ProjectResponse, ReloadFailureCode, RuntimeHealth,
+};
+use aoe_core::session::config::settings_schema::validate_project_plugin_setting;
+use aoe_core::session::projects::{self, ProjectPatch, RegistryError};
+use aoe_core::session::{Project, ProjectScope};
 
 #[derive(Deserialize)]
 pub struct ProjectQuery {
@@ -180,7 +167,7 @@ async fn commit_project(
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
         let suppressed =
-            crate::session::recovery::snapshot_recently_restarted(&state.recently_restarted);
+            aoe_core::session::recovery::snapshot_recently_restarted(&state.recently_restarted);
         crate::server::reload::merge_loaded_rows(
             &mut *state.instances.write().await,
             loaded.instances,
@@ -374,7 +361,7 @@ pub(super) async fn set_mcp_toggle(
     key: String,
     enabled: Option<bool>,
 ) -> Response {
-    let lookup_profile = crate::session::config::effective_profile(&profile);
+    let lookup_profile = aoe_core::session::config::effective_profile(&profile);
     let found = tokio::task::spawn_blocking(move || {
         projects::find_by_canonical_path_strict(&lookup_profile, std::path::Path::new(&path))
     })
@@ -402,7 +389,7 @@ pub(super) async fn set_mcp_toggle(
     commit_project(
         state,
         project.scope,
-        Some(crate::session::config::effective_profile(&profile)),
+        Some(aoe_core::session::config::effective_profile(&profile)),
         StatusCode::OK,
         move |profile, scope, _| {
             projects::set_mcp_toggle(profile, scope, &project.path, key, enabled)
@@ -413,7 +400,7 @@ pub(super) async fn set_mcp_toggle(
 }
 
 fn invalid_mcp_toggle_keys<'a>(mut keys: impl Iterator<Item = &'a String>) -> Option<Response> {
-    keys.find(|key| !crate::session::mcp::mcp_toggle::is_valid_key(key))
+    keys.find(|key| !aoe_core::session::mcp::mcp_toggle::is_valid_key(key))
         .map(|key| super::mcp::invalid_toggle_key(key))
 }
 
@@ -676,7 +663,7 @@ const PROJECT_OVERRIDES_ELEVATION: &str =
 fn elevation_required() -> axum::response::Response {
     tracing::warn!(target: "http.api.projects", reason = "elevation_required", "rejected project override write");
     api_error_with_code_header(
-        crate::daemon::ApiErrorCode::ElevationRequired,
+        aoe_core::daemon::ApiErrorCode::ElevationRequired,
         PROJECT_OVERRIDES_ELEVATION,
     )
 }
@@ -684,7 +671,7 @@ fn elevation_required() -> axum::response::Response {
 /// Reject any value for a setting its plugin does not declare `per_project`, or that
 /// fails the same validation a global write gets. Clears (`None`) are always allowed.
 fn validate_plugin_settings(patch: &PluginSettingsPatch) -> Result<(), String> {
-    let registry = crate::plugin::registry();
+    let registry = aoe_core::plugin::registry();
     for (plugin_id, settings) in patch {
         let plugin = registry.get(plugin_id).filter(|p| p.active());
         for (key, value) in settings {
@@ -827,13 +814,13 @@ fn resolve_project_tool(
     if super::sessions::session_tool_identity(tool, profile, project_path).is_some() {
         return Ok(tool.to_string());
     }
-    if let Some(name) = crate::agents::canonical_agent_name(tool) {
+    if let Some(name) = aoe_core::agents::canonical_agent_name(tool) {
         return Ok(name.to_string());
     }
     let config =
-        crate::session::config::repo_config::resolve_config_with_repo(profile, project_path)
+        aoe_core::session::config::repo_config::resolve_config_with_repo(profile, project_path)
             .map_err(|error| {
-                crate::logging::redact(&format!(
+                aoe_core::logging::redact(&format!(
                     "Can't check tool '{tool}': the configuration did not load: {error:#}"
                 ))
             })?;
@@ -843,16 +830,17 @@ fn resolve_project_tool(
         .iter()
         .filter(|(_, command)| !command.trim().is_empty())
         .map(|(name, _)| name.as_str());
-    let registry = crate::plugin::registry();
-    crate::plugin::agent_integration::resolve_declared_tool(&registry, tool, custom_agents.clone())
-        .map_err(|held| {
-            held.unwrap_or_else(|| {
-                super::sessions::unknown_agent_message(
-                    &format!("Unknown tool: {tool}"),
-                    custom_agents,
-                )
-            })
+    let registry = aoe_core::plugin::registry();
+    aoe_core::plugin::agent_integration::resolve_declared_tool(
+        &registry,
+        tool,
+        custom_agents.clone(),
+    )
+    .map_err(|held| {
+        held.unwrap_or_else(|| {
+            super::sessions::unknown_agent_message(&format!("Unknown tool: {tool}"), custom_agents)
         })
+    })
 }
 
 #[tracing::instrument(target = "http.api.projects", skip_all)]
@@ -940,7 +928,7 @@ mod tests {
         create_project, projects, update_project, AppState, Arc, CreateProjectBody, Json, Path,
         ProjectQuery, Query, Response, State, StatusCode,
     };
-    use crate::session::ProjectOverrides;
+    use aoe_core::session::ProjectOverrides;
     use serde_json::json;
 
     #[tokio::test]
@@ -948,7 +936,7 @@ mod tests {
     async fn plugin_setting_and_mcp_toggle_writes_need_elevation_but_other_overrides_do_not() {
         use super::*;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         crate::server::test_support::seed_instances_on_disk_for_test("test", Vec::new());
         let repo = home.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
@@ -1035,7 +1023,7 @@ mod tests {
     async fn creating_shadowing_or_removing_a_reach_override_needs_elevation() {
         use super::*;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         crate::server::test_support::seed_instances_on_disk_for_test("test", Vec::new());
         let repo = home.path().join("repo");
         let other = home.path().join("other");
@@ -1132,7 +1120,7 @@ mod tests {
     async fn dropping_or_shadowing_stored_plugin_settings_needs_elevation() {
         use super::*;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         crate::server::test_support::seed_instances_on_disk_for_test("test", Vec::new());
         let repo = home.path().join("repo");
         let plain = home.path().join("plain");
@@ -1247,7 +1235,7 @@ mod tests {
     async fn removing_an_empty_shadow_needs_elevation_when_it_reveals_values() {
         use super::*;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         crate::server::test_support::seed_instances_on_disk_for_test("test", Vec::new());
         let repo = home.path().join("repo");
         std::fs::create_dir_all(&repo).unwrap();
@@ -1311,7 +1299,7 @@ mod tests {
     async fn create_and_delete_refuse_to_guess_when_a_registry_is_unreadable() {
         use super::*;
         let home = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(home.path());
+        let _home = aoe_core::session::test_support::isolate_home(home.path());
         crate::server::test_support::seed_instances_on_disk_for_test("test", Vec::new());
         let repo = home.path().join("repo");
         let other = home.path().join("other");
@@ -1328,7 +1316,9 @@ mod tests {
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
         // The global registry is the unreadable one; the writes below only touch the profile one.
         std::fs::write(
-            crate::session::get_app_dir().unwrap().join("projects.json"),
+            aoe_core::session::get_app_dir()
+                .unwrap()
+                .join("projects.json"),
             "{ not json",
         )
         .unwrap();
@@ -1385,8 +1375,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn project_commit_publishes_its_complete_explicit_scope() -> anyhow::Result<()> {
-        use crate::session::projects;
-        use crate::session::{Project, ProjectScope, Storage};
+        use aoe_core::session::projects;
+        use aoe_core::session::{Project, ProjectScope, Storage};
         use axum::{
             body::Body,
             http::Request,
@@ -1395,7 +1385,7 @@ mod tests {
         };
         use tower::ServiceExt;
         let temp = tempfile::tempdir()?;
-        let _guard = crate::session::test_support::isolate_app_dir_at(temp.path());
+        let _guard = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
         let state = crate::server::test_support::build_test_app_state(Vec::new());
 
         for profile in ["alpha", "beta"] {
@@ -1453,11 +1443,11 @@ mod tests {
         );
         let published = state.runtime.snapshot(&state).await?;
         assert_eq!(
-            response.headers()[crate::daemon::RUNTIME_EPOCH_HEADER].to_str()?,
+            response.headers()[aoe_core::daemon::RUNTIME_EPOCH_HEADER].to_str()?,
             published.value.cursor.epoch
         );
         assert_eq!(
-            response.headers()[crate::daemon::RUNTIME_REVISION_HEADER]
+            response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER]
                 .to_str()?
                 .parse::<u64>()?,
             published.value.cursor.revision
@@ -1596,14 +1586,14 @@ mod tests {
                 )
                 .await?;
             assert_eq!(response.status(), axum::http::StatusCode::OK);
-            let receipt_epoch = response.headers()[crate::daemon::RUNTIME_EPOCH_HEADER]
+            let receipt_epoch = response.headers()[aoe_core::daemon::RUNTIME_EPOCH_HEADER]
                 .to_str()?
                 .to_owned();
-            let receipt_revision = response.headers()[crate::daemon::RUNTIME_REVISION_HEADER]
+            let receipt_revision = response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER]
                 .to_str()?
                 .parse::<u64>()?;
             let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024 * 1024).await?;
-            let project: crate::daemon::ProjectResponse = serde_json::from_slice(&bytes)?;
+            let project: aoe_core::daemon::ProjectResponse = serde_json::from_slice(&bytes)?;
             assert!(!project.pinned);
             assert_eq!(project.default_base_branch.as_deref(), expected_base);
             assert_eq!(project.overrides.worktree_enabled, Some(true));
@@ -1617,7 +1607,7 @@ mod tests {
             assert_eq!(receipt_revision, snapshot.value.cursor.revision);
             assert_eq!(
                 projects::load_profile("alpha")?[0].overrides,
-                crate::session::ProjectOverrides::default()
+                aoe_core::session::ProjectOverrides::default()
             );
             assert_eq!(
                 persisted
@@ -1685,24 +1675,24 @@ mod tests {
                 .await?;
             assert_eq!(rejected.status(), status);
         }
-        assert!(!crate::session::get_profile_dir_path("missing")?.exists());
+        assert!(!aoe_core::session::get_profile_dir_path("missing")?.exists());
         Ok(())
     }
 
     struct ToolFixture {
         home: tempfile::TempDir,
         state: Arc<AppState>,
-        _home: crate::session::test_support::HomeGuard,
+        _home: aoe_core::session::test_support::HomeGuard,
     }
 
     impl ToolFixture {
         async fn new() -> Self {
             let home = tempfile::TempDir::new().unwrap();
-            let guard = crate::session::test_support::isolate_home(home.path());
+            let guard = aoe_core::session::test_support::isolate_home(home.path());
             crate::server::test_support::seed_instances_on_disk_for_test("test", Vec::new());
-            crate::session::create_profile("other").unwrap();
-            crate::session::set_default_profile("other").unwrap();
-            crate::session::update_config(|config| {
+            aoe_core::session::create_profile("other").unwrap();
+            aoe_core::session::set_default_profile("other").unwrap();
+            aoe_core::session::update_config(|config| {
                 config
                     .session
                     .custom_agents
@@ -1710,7 +1700,7 @@ mod tests {
             })
             .unwrap();
             for (profile, agent) in [("test", "test-agent"), ("other", "other-agent")] {
-                crate::session::update_profile_config(profile, |config| {
+                aoe_core::session::update_profile_config(profile, |config| {
                     config.overrides.insert(
                         "session".into(),
                         json!({ "custom_agents": { agent: "true" } }),
@@ -1736,7 +1726,7 @@ mod tests {
         }
 
         fn add(&self, name: &str) -> std::path::PathBuf {
-            use crate::session::{Project, ProjectScope};
+            use aoe_core::session::{Project, ProjectScope};
             let path = self.dir(name);
             projects::add(
                 "test",

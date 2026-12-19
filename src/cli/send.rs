@@ -3,10 +3,10 @@
 use anyhow::{bail, Result};
 use clap::Args;
 
-use crate::acp::client::http::PromptDispositionWire;
-use crate::acp::client::{HttpClient, HttpError};
 use crate::cli::daemon_start::require_daemon;
-use crate::session::{StartBlocked, View};
+use aoe_core::acp::client::http::PromptDispositionWire;
+use aoe_core::acp::client::{HttpClient, HttpError};
+use aoe_core::session::{StartBlocked, View};
 
 #[derive(Args)]
 pub struct SendArgs {
@@ -42,7 +42,7 @@ pub async fn run(profile: &str, args: SendArgs) -> Result<()> {
                 &args.message,
                 None,
                 args.no_revive,
-                crate::daemon::PromptOrigin::Cli,
+                aoe_core::daemon::PromptOrigin::Cli,
             )
             .await
             .map(|dispatch| match dispatch.disposition {
@@ -106,9 +106,9 @@ fn refusal(error: HttpError, identifier: &str) -> anyhow::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::ApiErrorCode;
-    use crate::daemon::DaemonEndpoint;
     use crate::server::api::{api_error_with_code_header, start_blocked_response};
+    use aoe_core::daemon::ApiErrorCode;
+    use aoe_core::daemon::DaemonEndpoint;
     use axum::{extract::Path, routing::post, Router};
 
     /// Drives the real client against the refusals the daemon actually emits.
@@ -138,7 +138,7 @@ mod tests {
         let client = HttpClient::new(DaemonEndpoint::new(
             format!("http://{address}"),
             Some("secret".to_string()),
-            crate::daemon::Source::Env,
+            aoe_core::daemon::Source::Env,
         ))
         .unwrap();
 
@@ -171,7 +171,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn profile_lookup_keeps_passphrase_credentials() {
-        use crate::acp::client::passphrase_session::test_daemon::{TestDaemon, PASSPHRASE};
+        use aoe_core::acp::client::passphrase_session::test_daemon::{TestDaemon, PASSPHRASE};
 
         let daemon = TestDaemon::start(PASSPHRASE).await;
         let client = HttpClient::new(daemon.endpoint.clone()).unwrap();

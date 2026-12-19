@@ -1,4 +1,4 @@
-//! Tips overlay: a browsable list of the hints from [`crate::tips`].
+//! Tips overlay: a browsable list of the hints from [`aoe_core::tips`].
 //!
 //! Unseen tips lead; seen ones collapse into an expandable "Seen" section.
 //! Focusing a tip counts as viewing it, and a "don't show tips again" toggle
@@ -13,11 +13,11 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 
 use super::{centered_rect, DialogResult};
-use crate::tips::Tip;
 use crate::tui::components::hint_buttons::HintButtons;
 use crate::tui::components::hover::{paint_hover_bg, HoverState};
 use crate::tui::home::bindings::{self, ActionId};
 use crate::tui::styles::Theme;
+use aoe_core::tips::Tip;
 
 /// What the home view persists when the tips overlay closes.
 pub struct TipsOutcome {

@@ -9,11 +9,11 @@ use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 
 use super::{contains, dialog_block, hit, navigate_list, render_dialog_frame, DialogResult};
-use crate::session::Status;
 use crate::tui::components::hint_buttons::HintButtons;
 use crate::tui::components::{prefix_within_width, rendered_width};
 use crate::tui::home::session_filter::{FilterCounts, SessionsFilter};
 use crate::tui::styles::Theme;
+use aoe_core::session::Status;
 
 const MIN_WIDTH: u16 = 40;
 /// The `> ` cursor and `[x] ` mark before the label.

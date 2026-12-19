@@ -20,11 +20,11 @@ use super::{
     principal::{authorize, Capability, Principal},
     AppState,
 };
-use crate::daemon::{
+use aoe_core::daemon::{
     CreationProgress, RuntimeCapabilities, RuntimeContents, RuntimeCursor, RuntimeFrame,
     RuntimeHealth, RuntimeInfo, RuntimeSnapshot, RUNTIME_PROTOCOL_VERSION,
 };
-pub(crate) use crate::runtime_work::{RuntimeWork, RuntimeWorkError};
+pub(crate) use aoe_core::runtime_work::{RuntimeWork, RuntimeWorkError};
 
 pub(crate) struct NativeRuntime {
     epoch: String,
@@ -34,8 +34,8 @@ pub(crate) struct NativeRuntime {
     /// Latest advisory creation progress. Only local-owner streams are sent
     /// it, so it stays a `watch` full-state value rather than a log.
     creation_progress: watch::Sender<Arc<Vec<CreationProgress>>>,
-    sandbox_progress: watch::Sender<Vec<crate::daemon::SandboxProgress>>,
-    owner_diagnostics: watch::Sender<Arc<Vec<crate::daemon::OwnerLoadDiagnostic>>>,
+    sandbox_progress: watch::Sender<Vec<aoe_core::daemon::SandboxProgress>>,
+    owner_diagnostics: watch::Sender<Arc<Vec<aoe_core::daemon::OwnerLoadDiagnostic>>>,
     purge_namespace: watch::Sender<std::sync::Weak<tokio::sync::OwnedRwLockReadGuard<()>>>,
     publish_lane: Mutex<()>,
     wake: Notify,
@@ -46,10 +46,10 @@ pub(crate) struct NativeRuntime {
     projection_generation: std::sync::atomic::AtomicU64,
     /// Inputs the last projection started from, and when.
     projected: std::sync::Mutex<Option<(ProjectionInputs, Instant)>>,
-    hooks: crate::status_hooks::StatusHooks,
+    hooks: aoe_core::status_hooks::StatusHooks,
     /// Boot seed corrections since the last publish: the boot status and the seeded one.
     boot_seeded:
-        std::sync::Mutex<HashMap<String, (crate::session::Status, crate::session::Status)>>,
+        std::sync::Mutex<HashMap<String, (aoe_core::session::Status, aoe_core::session::Status)>>,
     pub(crate) work: Arc<RuntimeWork>,
 }
 
@@ -66,8 +66,8 @@ struct ProjectionInputs {
     workers: HashMap<
         String,
         (
-            crate::daemon::AcpWorkerState,
-            Option<crate::daemon::AcpWorkerStart>,
+            aoe_core::daemon::AcpWorkerState,
+            Option<aoe_core::daemon::AcpWorkerStart>,
         ),
     >,
 }
@@ -106,10 +106,10 @@ pub(crate) fn sandbox_reporter(
     state: Arc<AppState>,
     session_id: &str,
     profile: &str,
-) -> (crate::migrations::progress::Reporter, impl Drop) {
+) -> (aoe_core::migrations::progress::Reporter, impl Drop) {
     let operation_id = uuid::Uuid::new_v4().to_string();
     state.runtime.sandbox_progress.send_modify(|progress| {
-        progress.push(crate::daemon::SandboxProgress {
+        progress.push(aoe_core::daemon::SandboxProgress {
             operation_id: operation_id.clone(),
             session_id: session_id.to_owned(),
             profile: profile.to_owned(),
@@ -120,9 +120,9 @@ pub(crate) fn sandbox_reporter(
         state: state.clone(),
         operation_id: operation_id.clone(),
     };
-    let console = std::sync::Mutex::new(crate::migrations::progress::ConsoleProgress::default());
-    let log = crate::migrations::progress::tracing_reporter();
-    let reporter = Arc::new(move |event: crate::migrations::progress::Event| {
+    let console = std::sync::Mutex::new(aoe_core::migrations::progress::ConsoleProgress::default());
+    let log = aoe_core::migrations::progress::tracing_reporter();
+    let reporter = Arc::new(move |event: aoe_core::migrations::progress::Event| {
         log(event.clone());
         update_sandbox_progress(
             &state.runtime.sandbox_progress,
@@ -135,10 +135,10 @@ pub(crate) fn sandbox_reporter(
 }
 
 fn update_sandbox_progress(
-    progress: &watch::Sender<Vec<crate::daemon::SandboxProgress>>,
+    progress: &watch::Sender<Vec<aoe_core::daemon::SandboxProgress>>,
     operation_id: &str,
-    console: &std::sync::Mutex<crate::migrations::progress::ConsoleProgress>,
-    event: crate::migrations::progress::Event,
+    console: &std::sync::Mutex<aoe_core::migrations::progress::ConsoleProgress>,
+    event: aoe_core::migrations::progress::Event,
 ) {
     let Ok(mut console) = console.lock() else {
         return;
@@ -272,7 +272,7 @@ impl NativeRuntime {
             placed_workspaces: metadata.workspace_ordering.clone(),
             repository_order: metadata.repository_order.clone(),
             global_projects: metadata.global_projects.clone(),
-            sidebar_view: crate::session::config::SidebarView {
+            sidebar_view: aoe_core::session::config::SidebarView {
                 web_plugin_sort: state
                     .web_plugin_sort
                     .lock()
@@ -347,7 +347,7 @@ impl NativeRuntime {
                 .iter()
                 .map(|row| (row.id.as_str(), row.status.as_str()))
                 .collect();
-            let changed_at = crate::time::Timestamp::now();
+            let changed_at = aoe_core::time::Timestamp::now();
             for row in &published.value.contents.sessions {
                 let Some(config) = metadata
                     .status_hooks
@@ -358,19 +358,19 @@ impl NativeRuntime {
                 };
                 let Some(old) = old_statuses
                     .get(row.id.as_str())
-                    .and_then(|status| crate::session::Status::from_api_str(status))
+                    .and_then(|status| aoe_core::session::Status::from_api_str(status))
                 else {
                     continue;
                 };
                 let Some(new) =
-                    crate::session::Status::from_api_str(&row.status).filter(|new| *new != old)
+                    aoe_core::session::Status::from_api_str(&row.status).filter(|new| *new != old)
                 else {
                     continue;
                 };
                 if boot_seeded.get(&row.id) == Some(&(old, new)) {
                     continue;
                 }
-                let context = crate::status_hooks::StatusHookContext {
+                let context = aoe_core::status_hooks::StatusHookContext {
                     session_id: row.id.clone(),
                     session_title: row.title.clone(),
                     project_path: row.project_path.clone(),
@@ -459,8 +459,8 @@ impl NativeRuntime {
     pub(crate) fn note_boot_seed(
         &self,
         id: String,
-        boot: crate::session::Status,
-        seeded: crate::session::Status,
+        boot: aoe_core::session::Status,
+        seeded: aoe_core::session::Status,
     ) {
         self.boot_seeded
             .lock()
@@ -565,11 +565,11 @@ pub(super) async fn epoch_gate(
 ) -> Response {
     let mut epochs = request
         .headers()
-        .get_all(crate::daemon::RUNTIME_EPOCH_HEADER)
+        .get_all(aoe_core::daemon::RUNTIME_EPOCH_HEADER)
         .iter();
     if let Some(epoch) = epochs.next() {
         if epochs.next().is_some() || epoch.as_bytes() != state.runtime.epoch.as_bytes() {
-            let code = crate::daemon::ApiErrorCode::RuntimeEpochMismatch;
+            let code = aoe_core::daemon::ApiErrorCode::RuntimeEpochMismatch;
             return (
                 code.status(),
                 code.header(),
@@ -593,7 +593,7 @@ pub(crate) async fn session_mutation_response<T: serde::Serialize>(
     #[derive(serde::Serialize)]
     struct Body<'a, T> {
         #[serde(flatten)]
-        session: &'a crate::daemon::SessionResponse,
+        session: &'a aoe_core::daemon::SessionResponse,
         #[serde(skip_serializing_if = "Option::is_none")]
         outcome: Option<T>,
     }
@@ -618,7 +618,7 @@ pub(crate) async fn accepted_session_mutation_response(
 async fn published_session_response(
     state: &Arc<AppState>,
     id: &str,
-    respond: impl FnOnce(&crate::daemon::SessionResponse) -> Response,
+    respond: impl FnOnce(&aoe_core::daemon::SessionResponse) -> Response,
 ) -> Response {
     let snapshot = match state.runtime.publish(state).await {
         Ok(snapshot) => snapshot,
@@ -664,8 +664,11 @@ pub(crate) fn mutation_response(cursor: &RuntimeCursor, body: impl IntoResponse)
     let revision = cursor.revision.to_string();
     (
         [
-            (crate::daemon::RUNTIME_EPOCH_HEADER, cursor.epoch.as_str()),
-            (crate::daemon::RUNTIME_REVISION_HEADER, revision.as_str()),
+            (
+                aoe_core::daemon::RUNTIME_EPOCH_HEADER,
+                cursor.epoch.as_str(),
+            ),
+            (aoe_core::daemon::RUNTIME_REVISION_HEADER, revision.as_str()),
         ],
         body,
     )
@@ -882,12 +885,13 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn cached_status_poll_publishes_disk_change_on_the_next_tick() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-        let storage = crate::session::Storage::new_unwatched("test").unwrap();
-        let mut row = crate::session::Instance::new("before", "/repo");
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+            .unwrap();
+        let storage = aoe_core::session::Storage::new_unwatched("test").unwrap();
+        let mut row = aoe_core::session::Instance::new("before", "/repo");
         row.source_profile = "test".into();
-        row.status = crate::session::Status::Stopped;
+        row.status = aoe_core::session::Status::Stopped;
         storage
             .update(|rows, _| {
                 rows.push(row.clone());
@@ -921,7 +925,7 @@ mod tests {
         storage
             .update(|rows, _| {
                 rows[0].title = "after".into();
-                rows[0].status = crate::session::Status::Creating;
+                rows[0].status = aoe_core::session::Status::Creating;
                 Ok(())
             })
             .unwrap();
@@ -948,12 +952,13 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn status_changing_ticks_each_publish_behind_a_held_lane() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-        let storage = crate::session::Storage::new_unwatched("test").unwrap();
-        let mut row = crate::session::Instance::new("moves", "/repo");
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+            .unwrap();
+        let storage = aoe_core::session::Storage::new_unwatched("test").unwrap();
+        let mut row = aoe_core::session::Instance::new("moves", "/repo");
         row.source_profile = "test".into();
-        row.status = crate::session::Status::Stopped;
+        row.status = aoe_core::session::Status::Stopped;
         storage
             .update(|rows, _| {
                 rows.push(row.clone());
@@ -999,14 +1004,14 @@ mod tests {
 
         // Two status-changing ticks while a publication is in flight must not collapse.
         let lane = state.runtime.publish_lane.lock().await;
-        set_status(crate::session::Status::Creating);
+        set_status(aoe_core::session::Status::Creating);
         state.runtime.terminal_wake.notify_one();
         tokio::time::timeout(deadline, async {
             tokio::select! {
                 _ = &mut polling => panic!("poll loop stopped"),
                 _ = async {
                     while state.instances.read().await[0].status
-                        != crate::session::Status::Creating
+                        != aoe_core::session::Status::Creating
                     {
                         tokio::time::sleep(Duration::from_millis(5)).await;
                     }
@@ -1015,7 +1020,7 @@ mod tests {
         })
         .await
         .unwrap();
-        set_status(crate::session::Status::Stopped);
+        set_status(aoe_core::session::Status::Stopped);
         state.runtime.terminal_wake.notify_one();
         drop(lane);
         next_tick(&mut polling).await;
@@ -1061,12 +1066,12 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn shutdown_drains_an_abandoned_routed_native_commit() -> anyhow::Result<()> {
-        use crate::session::{Instance, Storage};
         use anyhow::Context;
+        use aoe_core::session::{Instance, Storage};
         use fs2::FileExt;
         use tower::ServiceExt;
 
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let mut row = Instance::new("retained-commit", "/repo");
         row.source_profile = "test".into();
         let id = row.id.clone();
@@ -1090,8 +1095,8 @@ mod tests {
             "the isolated fixture must not register background producers"
         );
         let transition_probe = std::fs::OpenOptions::new().read(true).write(true).open(
-            crate::session::get_app_dir()?
-                .join(crate::migrations::v027_isolate_sandbox_stores::LOCK),
+            aoe_core::session::get_app_dir()?
+                .join(aoe_core::migrations::v027_isolate_sandbox_stores::LOCK),
         )?;
         transition_probe.try_lock_exclusive()?;
         fs2::FileExt::unlock(&transition_probe)?;
@@ -1197,12 +1202,12 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn owner_diagnostics_name_actual_source_without_parser_contents() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let app = crate::session::get_app_dir().unwrap();
-        crate::session::get_profile_dir("test").unwrap();
-        crate::session::config::update_config(|config| config.default_profile = "test".into())
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let app = aoe_core::session::get_app_dir().unwrap();
+        aoe_core::session::get_profile_dir("test").unwrap();
+        aoe_core::session::config::update_config(|config| config.default_profile = "test".into())
             .unwrap();
-        let storage = crate::session::Storage::new_unwatched("test").unwrap();
+        let storage = aoe_core::session::Storage::new_unwatched("test").unwrap();
         storage.update(|_, _| Ok(())).unwrap();
         let state = crate::server::test_support::build_test_app_state_with_policy(
             Vec::new(),
@@ -1255,13 +1260,14 @@ mod tests {
     #[cfg(unix)]
     async fn report_degraded(state: &Arc<AppState>, tag: &str) {
         *state.canonical_health.write().await = RuntimeHealth::Degraded {
-            code: crate::daemon::ReloadFailureCode::ProfileData,
+            code: aoe_core::daemon::ReloadFailureCode::ProfileData,
             profiles: vec![tag.into()],
         };
-        *state.canonical_diagnostics.write().unwrap() = vec![crate::daemon::OwnerLoadDiagnostic {
-            path: format!("/{tag}"),
-            message: tag.into(),
-        }];
+        *state.canonical_diagnostics.write().unwrap() =
+            vec![aoe_core::daemon::OwnerLoadDiagnostic {
+                path: format!("/{tag}"),
+                message: tag.into(),
+            }];
         state
             .runtime
             .publish_creation_progress(vec![CreationProgress {
@@ -1269,7 +1275,7 @@ mod tests {
                 request_key: None,
                 title: tag.into(),
                 profile: "test".into(),
-                phase: crate::daemon::CreationPhase::CreateHooks,
+                phase: aoe_core::daemon::CreationPhase::CreateHooks,
                 command: None,
                 output: vec!["HOOK_SECRET".into()],
                 cancelled: false,
@@ -1277,7 +1283,7 @@ mod tests {
         state
             .runtime
             .sandbox_progress
-            .send_replace(vec![crate::daemon::SandboxProgress {
+            .send_replace(vec![aoe_core::daemon::SandboxProgress {
                 operation_id: tag.into(),
                 session_id: "s".into(),
                 profile: "test".into(),
@@ -1311,8 +1317,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn runtime_ws_sends_progress_and_owner_diagnostics_only_to_the_local_owner() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let app = crate::session::get_app_dir()
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let app = aoe_core::session::get_app_dir()
             .unwrap()
             .canonicalize()
             .unwrap();
@@ -1433,8 +1439,10 @@ mod tests {
                 "worker state changed",
                 last.as_ref(),
                 &changed(|i| {
-                    i.workers
-                        .insert("s".into(), (crate::daemon::AcpWorkerState::Running, None));
+                    i.workers.insert(
+                        "s".into(),
+                        (aoe_core::daemon::AcpWorkerState::Running, None),
+                    );
                 }),
                 at(1),
                 true,
@@ -1454,30 +1462,35 @@ mod tests {
     #[ignore = "bench"]
     async fn bench_runtime_idle_publish() {
         const TICKS: u32 = 360;
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+            .unwrap();
         let rows: Vec<_> = (0..300)
             .map(|i| {
-                let mut row = crate::session::Instance::new(&format!("s{i}"), "/repo");
+                let mut row = aoe_core::session::Instance::new(&format!("s{i}"), "/repo");
                 row.source_profile = "test".into();
                 match i {
                     0..100 => row.archive(),
                     100..200 => {}
-                    _ => row.view = crate::session::View::Structured,
+                    _ => row.view = aoe_core::session::View::Structured,
                 }
                 row
             })
             .collect();
         let state = crate::server::test_support::build_test_app_state(rows.clone());
         for row in rows.iter().filter(|row| row.is_structured()) {
-            let plan = crate::acp::state::Plan {
+            let plan = aoe_core::acp::state::Plan {
                 plan_id: "p".into(),
                 version: 1,
                 steps: Vec::new(),
             };
             state
                 .acp_event_store
-                .record(&row.id, 1, &crate::acp::state::Event::PlanUpdated { plan })
+                .record(
+                    &row.id,
+                    1,
+                    &aoe_core::acp::state::Event::PlanUpdated { plan },
+                )
                 .unwrap();
         }
         state.runtime.publish(&state).await.unwrap();

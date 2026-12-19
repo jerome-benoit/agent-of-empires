@@ -108,7 +108,7 @@ pub(super) async fn plaintext_gate(
         if ingress.plaintext_remote && !state.allow_plaintext_remote {
             tracing::debug!(target: "http.access", peer = %peer.ip(), "rejected plaintext remote request");
             return super::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::TlsRequired,
+                aoe_core::daemon::ApiErrorCode::TlsRequired,
                 "HTTPS is required for non-loopback connections",
             );
         }
@@ -237,8 +237,8 @@ mod tests {
         use axum::http::{Request, StatusCode};
         use tower::ServiceExt;
 
-        use crate::daemon::ApiErrorCode;
         use crate::server::test_support::{build_router_for_test, build_test_app_state_ingress};
+        use aoe_core::daemon::ApiErrorCode;
 
         const TOKEN: &str = "secret-token";
 

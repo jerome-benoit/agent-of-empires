@@ -6,8 +6,8 @@
 //! terminal-native drag-select from reaching the preview.
 
 use super::*;
-use crate::session::config::SidebarPosition;
 use crate::tui::home::{live_send::LiveSendState, PreviewSelection, PreviewTextView};
+use aoe_core::session::config::SidebarPosition;
 use ratatui::layout::Rect;
 use ratatui::text::{Line, Text};
 

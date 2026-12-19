@@ -5,7 +5,10 @@ use super::*;
 pub async fn stop_auxiliary(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    body: Result<Json<crate::daemon::StopAuxiliaryBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<
+        Json<aoe_core::daemon::StopAuxiliaryBody>,
+        axum::extract::rejection::JsonRejection,
+    >,
 ) -> impl IntoResponse {
     if state.read_only {
         return crate::server::api::read_only_response();
@@ -29,7 +32,7 @@ pub async fn stop_auxiliary(
             if let Some(response) = lifecycle_rejection(&state, &error) {
                 return response;
             }
-            if error.is::<crate::tmux::LegacyToolUnavailable>() {
+            if error.is::<aoe_core::tmux::LegacyToolUnavailable>() {
                 return (StatusCode::CONFLICT,
                     Json(serde_json::json!({"error":"legacy_tool_ownership_unavailable", "message":error.to_string()})))
                     .into_response();
@@ -41,7 +44,7 @@ pub async fn stop_auxiliary(
                 )
                     .into_response();
             }
-            if error.is::<crate::session::NativeStoreUnavailable>() {
+            if error.is::<aoe_core::session::NativeStoreUnavailable>() {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
             tracing::warn!(target: "http.api.sessions", session = %id, %error, "auxiliary stop failed");
@@ -53,7 +56,7 @@ pub async fn stop_auxiliary(
 pub async fn ensure_tool(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
-    body: Result<Json<crate::daemon::EnsureToolBody>, axum::extract::rejection::JsonRejection>,
+    body: Result<Json<aoe_core::daemon::EnsureToolBody>, axum::extract::rejection::JsonRejection>,
 ) -> impl IntoResponse {
     if state.read_only {
         return crate::server::api::read_only_response();
@@ -66,7 +69,7 @@ pub async fn ensure_tool(
         Err(rejection) => return rejection.into_response(),
     };
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let lock = state.instance_lock(&id).await;
@@ -90,7 +93,11 @@ pub async fn ensure_tool(
         )?;
         let legacy_scope = if body.adoption.is_some() {
             let loaded = crate::server::reload::load_all_profiles(&worker_state.file_watch)
-                .map_err(|error| error.source.context(crate::session::NativeStoreUnavailable))?;
+                .map_err(|error| {
+                    error
+                        .source
+                        .context(aoe_core::session::NativeStoreUnavailable)
+                })?;
             Some(crate::server::pane::legacy_tool_scope(
                 &loaded.instances,
                 &loaded.metadata.raw_tool_names,
@@ -134,7 +141,7 @@ pub async fn ensure_tool(
             crate::server::pane::publish_auxiliary_after_ensure(
                 &state,
                 instance,
-                crate::session::AuxiliaryTarget::Tool { tool_name },
+                aoe_core::session::AuxiliaryTarget::Tool { tool_name },
                 tool.session_name().to_owned(),
             )
             .await
@@ -148,7 +155,7 @@ pub async fn ensure_tool(
             if let Some(response) = lifecycle_rejection(&state, &error) {
                 return response;
             }
-            if error.is::<crate::session::NativeStoreUnavailable>() {
+            if error.is::<aoe_core::session::NativeStoreUnavailable>() {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
             if let Some(response) =
@@ -156,12 +163,12 @@ pub async fn ensure_tool(
             {
                 return response;
             }
-            if error.is::<crate::tmux::LegacyToolUnavailable>() {
+            if error.is::<aoe_core::tmux::LegacyToolUnavailable>() {
                 return (StatusCode::CONFLICT,
                     Json(serde_json::json!({"error":"legacy_tool_ownership_unavailable", "message":error.to_string()})))
                     .into_response();
             }
-            if error.is::<crate::session::ToolLaunchUnavailable>() {
+            if error.is::<aoe_core::session::ToolLaunchUnavailable>() {
                 return (
                     StatusCode::BAD_REQUEST,
                     Json(serde_json::json!({"error": "tool_unavailable"})),
@@ -174,12 +181,12 @@ pub async fn ensure_tool(
     };
     crate::server::runtime::mutation_response(
         &cursor,
-        Json(crate::daemon::TerminalTarget {
+        Json(aoe_core::daemon::TerminalTarget {
             tmux_session: tool.session_name().to_owned(),
             status: if created {
-                crate::daemon::TerminalTargetStatus::Created
+                aoe_core::daemon::TerminalTargetStatus::Created
             } else {
-                crate::daemon::TerminalTargetStatus::Exists
+                aoe_core::daemon::TerminalTargetStatus::Exists
             },
             lifecycle_generation,
             profile,
@@ -195,7 +202,7 @@ pub async fn ensure_session(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     body: Result<
-        Option<Json<crate::daemon::StartSessionBody>>,
+        Option<Json<aoe_core::daemon::StartSessionBody>>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> impl IntoResponse {
@@ -233,15 +240,15 @@ pub(crate) fn ready_agent_pane_for_automatic_input(
 fn agent_pane_in<T>(
     instance: &Instance,
     trust_hook_status: bool,
-    ready: impl FnOnce(&str, &crate::tmux::PaneMetadata, bool) -> T,
+    ready: impl FnOnce(&str, &aoe_core::tmux::PaneMetadata, bool) -> T,
 ) -> anyhow::Result<Option<T>> {
     anyhow::ensure!(
         instance.terminal_handoff.is_none(),
-        crate::session::LaunchIndeterminateCause::OwnershipUnproven
+        aoe_core::session::LaunchIndeterminateCause::OwnershipUnproven
     );
-    let panes = crate::tmux::batch_pane_metadata()?;
+    let panes = aoe_core::tmux::batch_pane_metadata()?;
     let Some((name, pane)) =
-        crate::tmux::agent_pane_metadata_in(&panes, &instance.id, &instance.title)?
+        aoe_core::tmux::agent_pane_metadata_in(&panes, &instance.id, &instance.title)?
     else {
         return Ok(None);
     };
@@ -250,7 +257,7 @@ fn agent_pane_in<T>(
     }
     let agent_process_confirmed = !instance.expects_shell()
         && pane.pane_current_command.as_deref().is_some_and(|command| {
-            !crate::tmux::utils::is_pane_running_shell_command(
+            !aoe_core::tmux::utils::is_pane_running_shell_command(
                 command,
                 pane.pane_start_command_is_protected,
             )
@@ -263,11 +270,11 @@ fn agent_pane_in<T>(
 struct AgentTargetUnavailable;
 
 pub(super) fn indeterminate_launch_response(
-    cause: crate::session::LaunchIndeterminateCause,
+    cause: aoe_core::session::LaunchIndeterminateCause,
 ) -> axum::response::Response {
     (
         StatusCode::CONFLICT,
-        crate::daemon::ApiErrorCode::LaunchIndeterminate.header(),
+        aoe_core::daemon::ApiErrorCode::LaunchIndeterminate.header(),
         Json(serde_json::json!({
             "error": "launch_indeterminate", "cause": cause.as_str(), "message": cause.message(),
         })),
@@ -278,9 +285,9 @@ pub(super) fn indeterminate_launch_response(
 pub(super) async fn agent_target_response(
     state: &Arc<AppState>,
     id: &str,
-    outcome: Option<crate::session::StartOutcome>,
+    outcome: Option<aoe_core::session::StartOutcome>,
 ) -> axum::response::Response {
-    use crate::session::StartOutcome;
+    use aoe_core::session::StartOutcome;
     let already_running = outcome.is_none();
     let (resume_outcome, prior_session_id) = match outcome {
         None => (None, None),
@@ -322,7 +329,7 @@ pub(super) async fn agent_target_response(
     let guard = lock.lock().await;
     let worker_state = state.clone();
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         let native = crate::server::session_store::NativeSessionStore::open(
             worker_state,
             &instance.source_profile,
@@ -333,7 +340,7 @@ pub(super) async fn agent_target_response(
         let ownership = instance.acquire_auxiliary_locks_in(&native)?;
         anyhow::ensure!(
             instance.lifecycle_generation == generation && instance.title == title,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         anyhow::ensure!(!instance.is_structured(), AgentTargetUnavailable);
         native.configuration(Some(&instance.source_profile))?;
@@ -341,10 +348,10 @@ pub(super) async fn agent_target_response(
             agent_pane_in(&instance, true, |name, pane, confirmed| {
                 let eligible = already_running && confirmed;
                 let identity = if eligible && pane.pane_pid.is_some() {
-                    crate::tmux::Session::from_name(name)
+                    aoe_core::tmux::Session::from_name(name)
                         .agent_pane_identity(
                             &pane.pane_id,
-                            &crate::tmux::TmuxCommandDeadline::new(),
+                            &aoe_core::tmux::TmuxCommandDeadline::new(),
                         )
                         .ok()
                         .flatten()
@@ -356,7 +363,7 @@ pub(super) async fn agent_target_response(
                 } else {
                     None
                 };
-                let input_pane = crate::tmux::Session::from_name(name)
+                let input_pane = aoe_core::tmux::Session::from_name(name)
                     .observe_input_pane(&pane.pane_id)
                     .ok()
                     .filter(|receipt| receipt.identity.pane_pid == pane.pane_pid);
@@ -371,20 +378,20 @@ pub(super) async fn agent_target_response(
             .ok_or(AgentTargetUnavailable)?;
         native.adopt_agent_observation(
             &instance,
-            crate::session::PaneObservation {
-                state: crate::session::PanePresence::Alive,
+            aoe_core::session::PaneObservation {
+                state: aoe_core::session::PanePresence::Alive,
                 tmux_session: Some(name.clone()),
                 legacy_tool: None,
             },
         )?;
         Ok((
             title,
-            crate::daemon::TerminalTarget {
+            aoe_core::daemon::TerminalTarget {
                 tmux_session: name,
                 status: if already_running {
-                    crate::daemon::TerminalTargetStatus::Alive
+                    aoe_core::daemon::TerminalTargetStatus::Alive
                 } else {
-                    crate::daemon::TerminalTargetStatus::Restarted
+                    aoe_core::daemon::TerminalTargetStatus::Restarted
                 },
                 lifecycle_generation: generation,
                 profile: instance.source_profile,
@@ -418,14 +425,14 @@ pub(super) async fn agent_target_response(
     if !current {
         return agent_target_error(
             state,
-            crate::session::LifecycleReservationError::Superseded.into(),
+            aoe_core::session::LifecycleReservationError::Superseded.into(),
         );
     }
     let snapshot = match state.runtime.publish(state).await {
         Ok(snapshot) => snapshot,
         Err(error) => return agent_target_error(state, error),
     };
-    if snapshot.value.contents.health != crate::daemon::RuntimeHealth::Healthy {
+    if snapshot.value.contents.health != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     if !snapshot.value.contents.sessions.iter().any(|row| {
@@ -436,7 +443,7 @@ pub(super) async fn agent_target_response(
     }) {
         return agent_target_error(
             state,
-            crate::session::LifecycleReservationError::Superseded.into(),
+            aoe_core::session::LifecycleReservationError::Superseded.into(),
         );
     }
     let mut body = serde_json::json!(target);
@@ -454,14 +461,14 @@ pub(super) async fn agent_target_response(
 }
 
 fn agent_target_error(state: &AppState, error: anyhow::Error) -> axum::response::Response {
-    if let Some(cause) = error.downcast_ref::<crate::session::LaunchIndeterminateCause>() {
+    if let Some(cause) = error.downcast_ref::<aoe_core::session::LaunchIndeterminateCause>() {
         return indeterminate_launch_response(*cause);
     }
     if let Some(response) = lifecycle_rejection(state, &error) {
         return response;
     }
-    if error.is::<crate::session::NativeStoreUnavailable>()
-        || error.is::<crate::session::LaunchFinalizationPending>()
+    if error.is::<aoe_core::session::NativeStoreUnavailable>()
+        || error.is::<aoe_core::session::LaunchFinalizationPending>()
     {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
@@ -485,7 +492,7 @@ pub async fn ensure_terminal(
     Path(id): Path<String>,
     axum::extract::Query(query): axum::extract::Query<crate::server::live_ws::TerminalIndexQuery>,
     body: Result<
-        Option<Json<crate::daemon::StartSessionBody>>,
+        Option<Json<aoe_core::daemon::StartSessionBody>>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> impl IntoResponse {
@@ -508,7 +515,7 @@ pub async fn ensure_terminal(
             .into_response();
     }
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let lock = state.instance_lock(&id).await;
@@ -552,7 +559,7 @@ pub async fn ensure_terminal(
             crate::server::pane::publish_auxiliary_after_ensure(
                 &state,
                 instance,
-                crate::session::AuxiliaryTarget::Host { index },
+                aoe_core::session::AuxiliaryTarget::Host { index },
                 terminal.name().to_owned(),
             )
             .await
@@ -566,7 +573,7 @@ pub async fn ensure_terminal(
             if let Some(response) = lifecycle_rejection(&state, &error) {
                 return response;
             }
-            if error.is::<crate::session::NativeStoreUnavailable>() {
+            if error.is::<aoe_core::session::NativeStoreUnavailable>() {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
             tracing::warn!(target: "http.api.sessions", session = %id, %error, "terminal ensure failed");
@@ -581,12 +588,12 @@ pub async fn ensure_terminal(
             } else {
                 StatusCode::OK
             },
-            Json(crate::daemon::TerminalTarget {
+            Json(aoe_core::daemon::TerminalTarget {
                 tmux_session: terminal.name().to_owned(),
                 status: if created {
-                    crate::daemon::TerminalTargetStatus::Created
+                    aoe_core::daemon::TerminalTargetStatus::Created
                 } else {
-                    crate::daemon::TerminalTargetStatus::Exists
+                    aoe_core::daemon::TerminalTargetStatus::Exists
                 },
                 lifecycle_generation,
                 profile,
@@ -604,7 +611,7 @@ pub async fn ensure_container_terminal(
     Path(id): Path<String>,
     axum::extract::Query(q): axum::extract::Query<crate::server::live_ws::TerminalIndexQuery>,
     body: Result<
-        Option<Json<crate::daemon::StartSessionBody>>,
+        Option<Json<aoe_core::daemon::StartSessionBody>>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> impl IntoResponse {
@@ -626,7 +633,7 @@ pub async fn ensure_container_terminal(
         Err(error) => return error.into_response(),
     };
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let lock = state.instance_lock(&id).await;
@@ -641,7 +648,10 @@ pub async fn ensure_container_terminal(
         .await
     {
         Ok((target, cursor)) => {
-            let status = if matches!(&target.status, crate::daemon::TerminalTargetStatus::Created) {
+            let status = if matches!(
+                &target.status,
+                aoe_core::daemon::TerminalTargetStatus::Created
+            ) {
                 StatusCode::CREATED
             } else {
                 StatusCode::OK
@@ -652,7 +662,7 @@ pub async fn ensure_container_terminal(
             if let Some(response) = lifecycle_rejection(&state, &error) {
                 return response;
             }
-            if error.is::<crate::session::NativeStoreUnavailable>() {
+            if error.is::<aoe_core::session::NativeStoreUnavailable>() {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
             if let Some(response) =
@@ -691,7 +701,7 @@ pub async fn kill_terminal(
             .into_response();
     }
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let lock = state.instance_lock(&id).await;
@@ -722,7 +732,7 @@ pub async fn kill_terminal(
             if let Some(response) = lifecycle_rejection(&state, &error) {
                 return response;
             }
-            if error.is::<crate::session::NativeStoreUnavailable>() {
+            if error.is::<aoe_core::session::NativeStoreUnavailable>() {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
             tracing::error!(target: "http.api.sessions", session = %id, %error, "Terminal kill failed");
@@ -738,24 +748,24 @@ mod indeterminate_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn indeterminate_launch_never_returns_a_ready_target() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let row = Instance::new("uncertain", "/tmp");
         let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
         for cause in [
-            crate::session::LaunchIndeterminateCause::CommandTimedOut,
-            crate::session::LaunchIndeterminateCause::ObservationFailed,
-            crate::session::LaunchIndeterminateCause::StabilizationExpired,
-            crate::session::LaunchIndeterminateCause::OwnershipUnproven,
+            aoe_core::session::LaunchIndeterminateCause::CommandTimedOut,
+            aoe_core::session::LaunchIndeterminateCause::ObservationFailed,
+            aoe_core::session::LaunchIndeterminateCause::StabilizationExpired,
+            aoe_core::session::LaunchIndeterminateCause::OwnershipUnproven,
         ] {
             let response = agent_target_response(
                 &state,
                 &row.id,
-                Some(crate::session::StartOutcome::Indeterminate { cause }),
+                Some(aoe_core::session::StartOutcome::Indeterminate { cause }),
             )
             .await;
             assert_eq!(response.status(), StatusCode::CONFLICT);
             assert_eq!(
-                response.headers()[crate::daemon::ERROR_CODE_HEADER],
+                response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
                 "launch_indeterminate"
             );
             let body = axum::body::to_bytes(response.into_body(), 4096)
@@ -776,19 +786,19 @@ mod indeterminate_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tmux::test_helpers::{
+    use aoe_core::tmux::test_helpers::{
         only_pane_id, wait_for_pane_command, wait_for_pane_shell, TmuxTestSession,
     };
 
     #[test]
     #[serial_test::serial(hook_base)]
     fn ensure_agent_confirms_the_foreground_process_not_the_hook() -> anyhow::Result<()> {
-        if !crate::tmux::test_helpers::tmux_available() {
+        if !aoe_core::tmux::test_helpers::tmux_available() {
             return Ok(());
         }
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let mut instance = Instance::new("foreground-proof", "/tmp");
-        let name = crate::tmux::Session::generate_name(&instance.id, &instance.title);
+        let name = aoe_core::tmux::Session::generate_name(&instance.id, &instance.title);
         let pane = TmuxTestSession::from_name(name);
         let mut args = [
             "new-session",
@@ -801,16 +811,19 @@ mod tests {
         ]
         .map(String::from)
         .to_vec();
-        crate::tmux::utils::append_pane_base_index_args(&mut args, pane.name());
-        crate::tmux::test_helpers::settle_server();
-        assert!(crate::tmux::tmux_command().args(args).status()?.success());
+        aoe_core::tmux::utils::append_pane_base_index_args(&mut args, pane.name());
+        aoe_core::tmux::test_helpers::settle_server();
+        assert!(aoe_core::tmux::tmux_command()
+            .args(args)
+            .status()?
+            .success());
         let pane_id = only_pane_id(pane.name());
         wait_for_pane_shell(&pane_id);
 
         assert!(ready_agent_session(&instance)?.is_none());
         assert!(ready_agent_pane_for_automatic_input(&instance)?.is_none());
 
-        assert!(crate::tmux::tmux_command()
+        assert!(aoe_core::tmux::tmux_command()
             .args(["respawn-pane", "-k", "-t", &pane_id, "cat"])
             .status()?
             .success());

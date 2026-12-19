@@ -44,14 +44,14 @@ use std::collections::HashMap;
 use ratatui::prelude::Rect;
 use tui_input::Input;
 
-use crate::session::{
+use aoe_core::session::{
     append_archived_section, append_archived_section_by_project, append_hidden_section,
     append_trash_section,
     config::{load_config, update_app_state, update_config, GroupByMode, SortOrder},
     flatten_tree, flatten_tree_all_profiles, resolve_config_or_warn, DefaultTerminalMode, Group,
     GroupTree, Instance, Item, Storage,
 };
-use crate::tmux::AvailableTools;
+use aoe_core::tmux::AvailableTools;
 
 use super::dialogs::ServeView;
 use super::dialogs::{
@@ -115,14 +115,14 @@ pub(super) struct TrashDialogTarget {
 pub(super) struct SessionDeleteDialog {
     dialog: UnifiedDeleteDialog,
     target: SessionDialogTarget,
-    request: crate::daemon::DeleteSessionBody,
+    request: aoe_core::daemon::DeleteSessionBody,
 }
 
 pub(super) enum PermissionResponseTarget {
     Terminal(String),
     Declared {
         session_id: String,
-        agent: crate::plugin::agent_integration::DeclaredAgent,
+        agent: aoe_core::plugin::agent_integration::DeclaredAgent,
     },
     Structured {
         session_id: String,
@@ -205,8 +205,8 @@ pub(super) enum NamespaceIntent {
 }
 
 pub(super) enum CreationConfirmation {
-    Receipt(crate::daemon::MutationReceipt<crate::daemon::SessionResponse>),
-    Canonical(crate::daemon::SessionResponse),
+    Receipt(aoe_core::daemon::MutationReceipt<aoe_core::daemon::SessionResponse>),
+    Canonical(aoe_core::daemon::SessionResponse),
 }
 
 /// What the wizard submitted, kept so a creation refused by its `on_create` hook can be sent
@@ -215,7 +215,7 @@ pub(super) enum CreationConfirmation {
 pub(super) struct CreationRequest {
     pub(super) data: NewSessionData,
     pub(super) trust_hooks: Option<bool>,
-    pub(super) trust_review: Option<crate::daemon::CreationTrustFingerprint>,
+    pub(super) trust_review: Option<aoe_core::daemon::CreationTrustFingerprint>,
     pub(super) skip_on_create: bool,
 }
 
@@ -320,7 +320,7 @@ pub(in crate::tui) struct ReadyNativeAttachment {
     pub id: String,
     pub tmux_name: String,
     pub recovery: Option<crate::tui::session_feed::RecoveryPane>,
-    pub input_pane: Option<crate::session::LegacyToolObservation>,
+    pub input_pane: Option<aoe_core::session::LegacyToolObservation>,
     pub lease: crate::tui::session_feed::NativeLease,
     /// What the caller asked to do with this pane once it was ready.
     pub intent: crate::tui::home::panes::PaneIntent,
@@ -338,7 +338,7 @@ pub struct HomeView {
     repository_order: Vec<String>,
     /// The Daemon's grouping and sort as of the last applied snapshot. Cleared on reconnect,
     /// so the new connection's first value is adopted.
-    pub(in crate::tui) observed_sidebar_view: Option<crate::session::config::SidebarView>,
+    pub(in crate::tui) observed_sidebar_view: Option<aoe_core::session::config::SidebarView>,
     /// A web dashboard applies a plugin sort in place of the shared one.
     pub(super) web_plugin_sort: bool,
     /// An order write that offers Undo once it commits.
@@ -351,13 +351,13 @@ pub struct HomeView {
     /// even when the value came back.
     sort_changes: u64,
     session_feed_reload_retry_at: Option<std::time::Instant>,
-    session_feed_failed_cursor: Option<crate::daemon::RuntimeCursor>,
+    session_feed_failed_cursor: Option<aoe_core::daemon::RuntimeCursor>,
     canonical_metadata_lag: Option<CanonicalMetadataLagState>,
     pending_created_attach: Option<(String, String, String, u64, String)>,
     retained_reveal: Option<NamespaceIntent>,
-    runtime_diagnostics: Vec<crate::daemon::OwnerLoadDiagnostic>,
+    runtime_diagnostics: Vec<aoe_core::daemon::OwnerLoadDiagnostic>,
     pub(super) group_trees: HashMap<String, GroupTree>,
-    pub(super) legacy_duplicate_reports: Vec<crate::session::DuplicateIdReport>,
+    pub(super) legacy_duplicate_reports: Vec<aoe_core::session::DuplicateIdReport>,
     pub(super) flat_items: Vec<Item>,
 
     pub(super) cursor: usize,
@@ -377,7 +377,7 @@ pub struct HomeView {
     last_prompt_in_flight: bool,
     pub(super) sort_order: SortOrder,
     pub(super) group_by: GroupByMode,
-    pub(super) row_tag_mode: crate::session::config::RowTagMode,
+    pub(super) row_tag_mode: aoe_core::session::config::RowTagMode,
     pub(super) one_letter_profile_tags: bool,
     pub(super) show_activity_age: bool,
     pub(super) show_structured_badge: bool,
@@ -386,9 +386,9 @@ pub struct HomeView {
     pub(super) agent_clipboard_forward: bool,
     pub(super) hyperlink_cells: crate::tui::hyperlink::SharedHyperlinks,
     pub(super) vt_live_enabled: bool,
-    pub(super) profile_default_attach_mode: crate::session::AttachMode,
+    pub(super) profile_default_attach_mode: aoe_core::session::AttachMode,
     pub(super) project_group_collapsed: HashMap<String, bool>,
-    pub(super) registered_projects: Vec<crate::session::Project>,
+    pub(super) registered_projects: Vec<aoe_core::session::Project>,
 
     pub(super) show_help: bool,
     pub(super) help_scroll: u16,
@@ -411,7 +411,7 @@ pub struct HomeView {
     pub(super) pending_repo_trust_data: Option<NewSessionData>,
     /// Canonical daemon-reviewed configuration fingerprint for the pending
     /// approval. Approval is never persisted locally before daemon validation.
-    pub(super) pending_repo_trust_fingerprint: Option<crate::daemon::CreationTrustFingerprint>,
+    pub(super) pending_repo_trust_fingerprint: Option<aoe_core::daemon::CreationTrustFingerprint>,
     /// Create without setup, carried through the trust prompt a resubmit reopened.
     pub(super) pending_repo_trust_skip_on_create: bool,
     /// The setup-failed dialog whose resubmit reopened the trust prompt, so an answer the
@@ -476,12 +476,12 @@ pub struct HomeView {
     /// Click targets on that line: `true` shares, `false` declines.
     pub(super) telemetry_ask_targets: Vec<(bool, Rect)>,
     /// Pending setting notices the schema can describe, oldest first; the first one shows.
-    pub(super) setting_notices: Vec<crate::session::config::SettingNotice>,
+    pub(super) setting_notices: Vec<aoe_core::session::config::SettingNotice>,
     /// Click target of `dismiss` on that line while it is drawn.
     pub(super) setting_notice_dismiss: Option<Rect>,
     pub(super) tips_dialog: Option<super::dialogs::TipsDialog>,
     pub(super) tips_unseen: usize,
-    pub(super) pending_tip_pop: Option<&'static crate::tips::Tip>,
+    pub(super) pending_tip_pop: Option<&'static aoe_core::tips::Tip>,
     pub(super) tips_badge_rect: Option<ratatui::layout::Rect>,
     pub(super) tips_badge_hovered: bool,
     /// The sidebar header's web dashboard link, when drawn.
@@ -513,9 +513,9 @@ pub struct HomeView {
     /// mode starts again.
     pub(super) live_takeover: Option<live_send::TakenLive>,
     pub(super) sidebar_collapsed: bool,
-    pub(super) sidebar_position: crate::session::config::SidebarPosition,
+    pub(super) sidebar_position: aoe_core::session::config::SidebarPosition,
 
-    pub(super) narrow_layout: crate::session::config::NarrowLayout,
+    pub(super) narrow_layout: aoe_core::session::config::NarrowLayout,
     pub(super) narrow_breakpoint: u16,
     pub(super) passive_pane_synced: std::collections::HashMap<String, PassiveSynced>,
     pub(super) passive_pane_declined:
@@ -536,11 +536,11 @@ pub struct HomeView {
     pub(super) send_drafts: HashMap<(String, live_send::LiveSendTarget), String>,
     pub(super) pending_stop_session: Option<String>,
     /// Target captured when the auxiliary stop confirmation opens.
-    pub(super) pending_stop_auxiliary: Option<(String, crate::daemon::StopAuxiliaryBody)>,
+    pub(super) pending_stop_auxiliary: Option<(String, aoe_core::daemon::StopAuxiliaryBody)>,
     pending_legacy_tool_preparation: Option<panes::PendingLegacyToolPreparation>,
     pub(super) pending_image_pull: Option<String>,
     /// A running sandbox image pull whose line Ctrl+X hid; the key line keeps its progress.
-    pub(crate) hidden_pull: Option<crate::containers::pull_progress::ProgressSnapshot>,
+    pub(crate) hidden_pull: Option<aoe_core::containers::pull_progress::ProgressSnapshot>,
     /// Checkbox keys the last submitted confirm dialog had checked.
     pub(super) confirm_checked: Vec<&'static str>,
     pub(super) pending_switch_view_session: Option<String>,
@@ -570,7 +570,7 @@ pub struct HomeView {
     pub(super) bundled_ready: bool,
     /// What the detection worker found, for the first-run wizard. Cached for the
     /// same reason as `bundled_ready`.
-    pub(super) detection: crate::acp::quickstart::Detection,
+    pub(super) detection: aoe_core::acp::quickstart::Detection,
 
     pub(super) plugin_ui: crate::tui::plugin_ui_poller::PluginUiState,
     /// Daemon-resolved provider display names for sessions started from a suggestion.
@@ -580,7 +580,7 @@ pub struct HomeView {
     pub(super) preview_link_prefixes: Vec<String>,
     pub(super) metrics_poller: super::metrics_poller::MetricsPoller,
     pub(super) pending_metrics_refresh: bool,
-    pub(super) metrics: crate::process::metrics::MetricsSnapshot,
+    pub(super) metrics: aoe_core::process::metrics::MetricsSnapshot,
     pub(super) system_health_open: bool,
     pub(super) system_health_scroll: usize,
     pub(super) diagnostics_area: Rect,
@@ -599,10 +599,12 @@ pub struct HomeView {
     pending_namespace_intent: Option<NamespaceIntent>,
     namespace_unknown_message: Option<String>,
     runtime_outcome_messages: Vec<String>,
-    pub(super) structured_pending_approvals: HashMap<String, Vec<crate::daemon::PendingApproval>>,
+    pub(super) structured_pending_approvals:
+        HashMap<String, Vec<aoe_core::daemon::PendingApproval>>,
     /// Display-only child rows under a structured session's row, with the
     /// session's total subagent count, by session id.
-    pub(super) structured_subagents: HashMap<String, (Vec<crate::daemon::SubagentSummary>, usize)>,
+    pub(super) structured_subagents:
+        HashMap<String, (Vec<aoe_core::daemon::SubagentSummary>, usize)>,
     pub(super) structured_approval_poller: super::approval_poller::StructuredApprovalPoller,
 
     // Daemon start reservations: the daemon runs the start and its canonical
@@ -758,7 +760,7 @@ pub struct HomeView {
     pub(super) opener_exits: Vec<(String, std::sync::mpsc::Receiver<std::process::ExitStatus>)>,
     pub(super) restart_cooldown_at: std::collections::HashMap<String, std::time::Instant>,
 
-    pub(super) tool_configs: HashMap<String, crate::session::config::ToolSessionConfig>,
+    pub(super) tool_configs: HashMap<String, aoe_core::session::config::ToolSessionConfig>,
     /// Live mode's exit and leader, applied alongside the keymap.
     live_send_chords: live_send::LiveSendChords,
     pub(super) tool_hotkey_cache: Vec<(
@@ -768,7 +770,7 @@ pub struct HomeView {
     )>,
     pub(super) tool_picker_dialog: Option<super::dialogs::ToolPickerDialog>,
 
-    pub(super) file_watch: std::sync::Arc<crate::file_watch::FileWatchService>,
+    pub(super) file_watch: std::sync::Arc<aoe_core::file_watch::FileWatchService>,
     pub(super) disk_watch: DiskWatchState,
     pub(super) config_watch: ConfigWatchState,
     pub(super) watcher_config_refresh_count: std::sync::atomic::AtomicU64,
@@ -780,7 +782,7 @@ pub struct HomeView {
 pub(super) struct PendingExtensionOffer {
     pub(super) data: NewSessionData,
     pub(super) result:
-        std::sync::mpsc::Receiver<Result<Option<crate::daemon::AgentExtensionOffer>, String>>,
+        std::sync::mpsc::Receiver<Result<Option<aoe_core::daemon::AgentExtensionOffer>, String>>,
 }
 
 /// The companion extension answer sent to the Daemon.

@@ -35,7 +35,7 @@ pub fn shim_path() -> std::path::PathBuf {
 pub fn shim_ready() -> Result<(), String> {
     let ready = shim_check();
     if let Err(reason) = &ready {
-        agent_of_empires::test_require::fail_if_required(reason);
+        aoe_core::test_require::fail_if_required(reason);
     }
     ready
 }
@@ -314,7 +314,7 @@ async fn bootstrap_runner(
     method: &str,
     request: serde_json::Value,
 ) -> Result<(), String> {
-    use agent_of_empires::acp::control_protocol::{self, ControlBody};
+    use aoe_core::acp::control_protocol::{self, ControlBody};
     use std::io::ErrorKind;
 
     let mut last_error = None;
@@ -404,9 +404,9 @@ async fn send_frame(
     stream: &mut tokio::net::UnixStream,
     deadline: tokio::time::Instant,
     stage: &str,
-    body: agent_of_empires::acp::control_protocol::ControlBody,
+    body: aoe_core::acp::control_protocol::ControlBody,
 ) -> Result<(), String> {
-    let write = agent_of_empires::acp::control_protocol::write_frame(stream, &body);
+    let write = aoe_core::acp::control_protocol::write_frame(stream, &body);
     match tokio::time::timeout_at(deadline, write).await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => Err(format!("sending {stage}: {error:#}")),
@@ -422,9 +422,9 @@ async fn expect_frame(
     exited: &mut impl FnMut() -> Option<String>,
     stage: &str,
     skip_notify: bool,
-    wanted: impl Fn(&agent_of_empires::acp::control_protocol::ControlBody) -> bool,
+    wanted: impl Fn(&aoe_core::acp::control_protocol::ControlBody) -> bool,
 ) -> Result<(), String> {
-    use agent_of_empires::acp::control_protocol::{self, ControlBody};
+    use aoe_core::acp::control_protocol::{self, ControlBody};
     loop {
         let read = control_protocol::read_frame(stream);
         let frame = match tokio::time::timeout_at(deadline, read).await {

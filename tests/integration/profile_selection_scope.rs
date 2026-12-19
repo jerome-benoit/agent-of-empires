@@ -8,9 +8,7 @@
 //! treated an empty variable as a selection that resolves to the default, and
 //! this pins that: the read rule must not reach the write path.
 
-use agent_of_empires::session::{
-    create_profile, set_default_profile, Instance, Storage, APP_DIR_NAME_XDG,
-};
+use aoe_core::session::{create_profile, set_default_profile, Instance, Storage, APP_DIR_NAME_XDG};
 use serde_json::Value;
 use serial_test::serial;
 use std::path::{Path, PathBuf};
@@ -100,7 +98,7 @@ fn an_empty_profile_variable_writes_where_it_wrote_before_and_reads_as_the_defau
     create_profile("main").expect("main");
     create_profile("other").expect("other");
     set_default_profile("main").expect("default");
-    agent_of_empires::session::config::update_config(|config| config.systemd.enabled = false)
+    aoe_core::session::config::update_config(|config| config.systemd.enabled = false)
         .expect("disable scopes in the existing configuration");
 
     // A row registered in `other`, so the control below proves the row is

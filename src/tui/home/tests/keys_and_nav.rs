@@ -72,8 +72,8 @@ fn ctrl_c_in_live_mode_forwards_to_agent_and_flashes() {
 
     // Match the generated tmux name so the drift guard doesn't tear live mode
     // down before the key is translated.
-    let tmux_name = crate::tmux::Session::generate_name(&inst.id, &inst.title);
-    crate::tmux::test_inject_session_into_cache(&tmux_name);
+    let tmux_name = aoe_core::tmux::Session::generate_name(&inst.id, &inst.title);
+    aoe_core::tmux::test_inject_session_into_cache(&tmux_name);
     env.view.live_send = Some(LiveSendState {
         session_id: inst.id.clone(),
         title: inst.title.clone(),
@@ -112,7 +112,7 @@ fn stop_in_terminal_view_does_not_target_agent_session() {
     let mut env = create_test_env_with_sessions(1);
     let id = env.view.instance_at(0).id.clone();
     env.view
-        .mutate_instance(&id, |inst| inst.status = crate::session::Status::Idle);
+        .mutate_instance(&id, |inst| inst.status = aoe_core::session::Status::Idle);
     env.view.selected_session = Some(id.clone());
 
     // Agent view: Stop arms the agent-session stop and opens its confirm.
@@ -171,11 +171,11 @@ fn second_stop_key_press_confirms_the_stop() {
             env.view.strict_hotkeys = strict;
             let id = env.view.instance_at(0).id.clone();
             env.view.mutate_instance(&id, |inst| {
-                inst.status = crate::session::Status::Idle;
-                inst.auxiliary = vec![crate::session::AuxiliaryObservation {
-                    target: crate::session::AuxiliaryTarget::Host { index: 0 },
-                    pane: crate::session::PaneObservation {
-                        state: crate::session::PanePresence::Alive,
+                inst.status = aoe_core::session::Status::Idle;
+                inst.auxiliary = vec![aoe_core::session::AuxiliaryObservation {
+                    target: aoe_core::session::AuxiliaryTarget::Host { index: 0 },
+                    pane: aoe_core::session::PaneObservation {
+                        state: aoe_core::session::PanePresence::Alive,
                         tmux_session: Some("host".into()),
                         legacy_tool: None,
                     },
@@ -206,11 +206,11 @@ fn second_stop_key_press_confirms_the_stop() {
 #[test]
 #[serial]
 fn native_unread_respects_visits_and_canonical_feedback() {
-    use crate::daemon::{RuntimeCursor, SessionMutation};
     use crate::tui::session_feed::SessionFeedResult;
+    use aoe_core::daemon::{RuntimeCursor, SessionMutation};
     use std::time::{Duration, Instant};
 
-    crate::session::set_unread_enabled(true);
+    aoe_core::session::set_unread_enabled(true);
     let mut env = create_test_env_with_sessions(2);
     let a = env.view.instance_at(0).id.clone();
     let b = env.view.instance_at(1).id.clone();
@@ -234,7 +234,7 @@ fn native_unread_respects_visits_and_canonical_feedback() {
                     env.view.get_instance(id).unwrap(),
                 );
                 row.status = "Idle".into();
-                row.view = crate::session::View::Terminal;
+                row.view = aoe_core::session::View::Terminal;
                 row.unread = unread;
                 row
             })
@@ -263,7 +263,7 @@ fn native_unread_respects_visits_and_canonical_feedback() {
     publish(&mut env, 2, true, false);
     env.view.handle_key(key(KeyCode::Char('f')), None);
     assert!(
-        matches!(respond(Err("pin rejected".into())), Some((id, SessionMutation::Pin(body))) if id == a && matches!(body, crate::daemon::UpdatePinBody::Unscoped { pinned: true })),
+        matches!(respond(Err("pin rejected".into())), Some((id, SessionMutation::Pin(body))) if id == a && matches!(body, aoe_core::daemon::UpdatePinBody::Unscoped { pinned: true })),
         "f asks the Daemon to pin the row"
     );
     env.view.apply_session_feed();
@@ -355,7 +355,7 @@ fn test_quit_confirm_dont_ask_again_persists_opt_out() {
     assert_eq!(action, Some(Action::Quit));
     assert!(!env.view.confirm_before_quit);
     // The opt-out is persisted so it survives a restart.
-    let saved = crate::session::config::load_config()
+    let saved = aoe_core::session::config::load_config()
         .unwrap()
         .expect("config should have been written");
     assert!(!saved.session.confirm_before_quit);
@@ -378,7 +378,7 @@ fn test_quit_confirm_without_opt_out_keeps_flag() {
 #[test]
 #[serial]
 fn test_b_submit_opens_new_dialog_with_prefilled_path() {
-    use crate::session::projects::{self, Project, ProjectScope};
+    use aoe_core::session::projects::{self, Project, ProjectScope};
     let mut env = create_test_env_empty();
     let repo = env._temp.path().join("repoB");
     std::fs::create_dir_all(&repo).unwrap();
@@ -530,7 +530,8 @@ async fn telemetry_ask_defers_to_an_answer_given_elsewhere() {
         env.view.ask_telemetry();
         render_home_to_string(&mut env.view, 120, 24);
         let (_, share) = env.view.telemetry_ask_targets[0];
-        crate::session::update_app_state(|state| state.has_responded_to_telemetry = true).unwrap();
+        aoe_core::session::update_app_state(|state| state.has_responded_to_telemetry = true)
+            .unwrap();
 
         match via {
             "heartbeat" => env.view.reload(),
@@ -547,8 +548,8 @@ async fn telemetry_ask_defers_to_an_answer_given_elsewhere() {
     }
 }
 
-fn setting_notice(key: &str, from: &str, to: &str) -> crate::session::config::SettingNotice {
-    crate::session::config::SettingNotice {
+fn setting_notice(key: &str, from: &str, to: &str) -> aoe_core::session::config::SettingNotice {
+    aoe_core::session::config::SettingNotice {
         key: key.to_string(),
         from: from.to_string(),
         to: to.to_string(),
@@ -556,17 +557,17 @@ fn setting_notice(key: &str, from: &str, to: &str) -> crate::session::config::Se
     }
 }
 
-fn attach_mode_notice() -> crate::session::config::SettingNotice {
+fn attach_mode_notice() -> aoe_core::session::config::SettingNotice {
     setting_notice("session.default_attach_mode", "tmux", "live_send")
 }
 
-fn show_pending_notices(env: &mut TestEnv, notices: Vec<crate::session::config::SettingNotice>) {
-    crate::session::update_app_state(|state| state.setting_notices = notices.clone()).unwrap();
+fn show_pending_notices(env: &mut TestEnv, notices: Vec<aoe_core::session::config::SettingNotice>) {
+    aoe_core::session::update_app_state(|state| state.setting_notices = notices.clone()).unwrap();
     env.view.show_setting_notices(notices);
 }
 
 fn pending_notice_keys() -> Vec<String> {
-    crate::session::config::AppStateConfig::load()
+    aoe_core::session::config::AppStateConfig::load()
         .unwrap()
         .setting_notices
         .into_iter()
@@ -583,7 +584,7 @@ fn dismiss_cell(shown: &str) -> Option<(u16, u16)> {
 
 fn rebind_home_key_to_search_next(key: &str) {
     use crate::tui::home::keybinds;
-    let config = crate::session::Config {
+    let config = aoe_core::session::Config {
         keybinds: [("search-next".to_string(), vec![key.to_string()])].into(),
         ..Default::default()
     };
@@ -720,18 +721,18 @@ fn esc_in_the_form_during_an_extension_install_creates_no_session() {
 #[test]
 #[serial]
 fn enter_in_the_form_while_an_extension_answer_is_saved_submits_nothing() {
-    let _daemon = crate::session::test_support::EnvGuard::unset(&[
+    let _daemon = aoe_core::session::test_support::EnvGuard::unset(&[
         "AOE_DAEMON_URL",
         "AOE_DAEMON_TOKEN",
         "AOE_DAEMON_PASSPHRASE",
     ]);
     for (saving, submits) in [(true, false), (false, true)] {
         let mut env = create_test_env_empty();
-        crate::session::config::update_config(|config| {
-            config.acp.structured_view = crate::session::config::StructuredView::Off;
+        aoe_core::session::config::update_config(|config| {
+            config.acp.structured_view = aoe_core::session::config::StructuredView::Off;
         })
         .unwrap();
-        crate::session::config::update_app_state(|state| {
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true;
         })
         .unwrap();

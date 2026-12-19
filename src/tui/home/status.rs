@@ -1,7 +1,7 @@
 //! Canonical runtime projection and local system-health sampling.
 
 use super::*;
-use crate::session::Status;
+use aoe_core::session::Status;
 
 impl HomeView {
     /// Local health samples observe every canonical row; daemon recovery owns mutations.
@@ -23,7 +23,7 @@ impl HomeView {
         let instances = self.pollable_instances();
         let tip_candidate = !self.system_health_tip_earned
             && !self.system_health_discovered
-            && instances.len() >= crate::tips::SYSTEM_HEALTH_AGENT_THRESHOLD;
+            && instances.len() >= aoe_core::tips::SYSTEM_HEALTH_AGENT_THRESHOLD;
         if (self.show_diagnostics || self.system_health_open || tip_candidate)
             && !self.pending_metrics_refresh
         {
@@ -104,12 +104,12 @@ impl HomeView {
         if self.system_health_tip_earned || self.system_health_discovered {
             return;
         }
-        if self.metrics.counts.agents < crate::tips::SYSTEM_HEALTH_AGENT_THRESHOLD {
+        if self.metrics.counts.agents < aoe_core::tips::SYSTEM_HEALTH_AGENT_THRESHOLD {
             self.system_health_tip_high_samples = 0;
             return;
         }
         self.system_health_tip_high_samples = self.system_health_tip_high_samples.saturating_add(1);
-        if self.system_health_tip_high_samples < crate::tips::SYSTEM_HEALTH_SAMPLE_THRESHOLD {
+        if self.system_health_tip_high_samples < aoe_core::tips::SYSTEM_HEALTH_SAMPLE_THRESHOLD {
             return;
         }
 
@@ -131,7 +131,7 @@ impl HomeView {
                 .any(|id| id == "system-health")
             && self.pending_tip_pop.is_none()
         {
-            self.pending_tip_pop = crate::tips::catalog()
+            self.pending_tip_pop = aoe_core::tips::catalog()
                 .iter()
                 .find(|tip| tip.id == "system-health");
         }
@@ -303,7 +303,7 @@ impl HomeView {
     /// storage load before the revision is marked applied.
     fn snapshot_requires_storage_reload(
         &self,
-        snapshot: &crate::daemon::RuntimeSnapshot,
+        snapshot: &aoe_core::daemon::RuntimeSnapshot,
         persisted_ordering: &[String],
     ) -> bool {
         // The daemon appends unknown workspaces; acknowledge the persisted manual order instead.
@@ -489,7 +489,7 @@ impl HomeView {
 
     pub(super) fn apply_canonical_projection(
         &mut self,
-        snapshot: &crate::daemon::RuntimeSnapshot,
+        snapshot: &aoe_core::daemon::RuntimeSnapshot,
         refresh_metadata: bool,
     ) -> anyhow::Result<()> {
         let mut next = indexmap::IndexMap::new();
@@ -564,7 +564,7 @@ impl HomeView {
                 .chain(opened_storages.iter())
                 .map(|(name, storage)| (name.as_str(), storage))
                 .collect();
-            Some(crate::session::duplicate_reports(&loads, &stores))
+            Some(aoe_core::session::duplicate_reports(&loads, &stores))
         } else {
             None
         };
@@ -588,7 +588,7 @@ impl HomeView {
                 .unwrap_or(&self.legacy_duplicate_reports);
             if let Some(report) = reports.iter().find(|report| report.id == row.id) {
                 return Err(anyhow::Error::new(CanonicalMetadataConflict(
-                    crate::session::safe_load_label(&report.actionable_message()),
+                    aoe_core::session::safe_load_label(&report.actionable_message()),
                 )));
             }
             // A refreshed profile must contain the row, even if the old display did.
@@ -618,7 +618,7 @@ impl HomeView {
             };
             instance.title.clone_from(&row.title);
             if let Some(suggestion) = row.suggestion.as_ref() {
-                instance.suggestion = Some(crate::session::SuggestionOrigin {
+                instance.suggestion = Some(aoe_core::session::SuggestionOrigin {
                     provider_id: suggestion.provider_id.clone(),
                     id: suggestion.id.clone(),
                     profile: suggestion.profile.clone(),
@@ -690,12 +690,14 @@ impl HomeView {
                     &mut instance.idle_dormant_since,
                 ),
             ] {
-                *current = raw.map(crate::time::Timestamp::parse_rfc3339).transpose()?;
+                *current = raw
+                    .map(aoe_core::time::Timestamp::parse_rfc3339)
+                    .transpose()?;
             }
             let last_idle_at = row
                 .last_idle_at
                 .as_deref()
-                .map(crate::time::Timestamp::parse_rfc3339)
+                .map(aoe_core::time::Timestamp::parse_rfc3339)
                 .transpose()?;
             instance.last_idle_at = instance.last_idle_at.max(last_idle_at);
             next.insert(row.id.clone(), instance);
@@ -770,7 +772,7 @@ impl HomeView {
     }
     pub(super) fn record_canonical_projection_failure(
         &mut self,
-        cursor: &crate::daemon::RuntimeCursor,
+        cursor: &aoe_core::daemon::RuntimeCursor,
         error: &anyhow::Error,
     ) {
         let now = std::time::Instant::now();
@@ -795,25 +797,25 @@ impl HomeView {
                 return;
             }
             format!("Native metadata is still unavailable for profile '{}', session '{}'. Last complete state retained; waiting for a compatible canonical frame.",
-                crate::session::safe_load_label(&lag.profile), crate::session::safe_load_label(&lag.id))
+                aoe_core::session::safe_load_label(&lag.profile), aoe_core::session::safe_load_label(&lag.id))
         } else {
             self.canonical_metadata_lag = None;
             match error.downcast_ref::<CanonicalMetadataConflict>() {
                 Some(conflict) => conflict.to_string(),
-                None => crate::session::sanitized_load_failure(error),
+                None => aoe_core::session::sanitized_load_failure(error),
             }
         };
         self.reload_failure_state
             .record_canonical(&Err(anyhow::anyhow!(message)));
     }
 
-    fn record_runtime_diagnostics(&mut self, health: &crate::daemon::RuntimeHealth) {
+    fn record_runtime_diagnostics(&mut self, health: &aoe_core::daemon::RuntimeHealth) {
         let diagnostic = match health {
-            crate::daemon::RuntimeHealth::Healthy => Ok(()),
-            crate::daemon::RuntimeHealth::Degraded { profiles, .. } => {
+            aoe_core::daemon::RuntimeHealth::Healthy => Ok(()),
+            aoe_core::daemon::RuntimeHealth::Degraded { profiles, .. } => {
                 let owners = profiles
                     .iter()
-                    .map(|profile| crate::session::safe_load_label(profile))
+                    .map(|profile| aoe_core::session::safe_load_label(profile))
                     .collect::<Vec<_>>()
                     .join(", ");
                 let files = self
@@ -879,7 +881,7 @@ impl HomeView {
                     } else {
                         self.bind_in_flight_creation(&snapshot.contents.sessions);
                         let (persisted_ordering, ordering_error) =
-                            match crate::session::load_workspace_ordering() {
+                            match aoe_core::session::load_workspace_ordering() {
                                 Ok(ordering) => (ordering.order, None),
                                 Err(error) => (Vec::new(), Some(error)),
                             };
@@ -1038,9 +1040,9 @@ impl HomeView {
 
     pub(in crate::tui) fn apply_daemon_status_update(
         &mut self,
-        row: &crate::daemon::SessionResponse,
+        row: &aoe_core::daemon::SessionResponse,
     ) -> bool {
-        let Some(status) = crate::session::Status::from_api_str(&row.status) else {
+        let Some(status) = aoe_core::session::Status::from_api_str(&row.status) else {
             return false;
         };
         let Some(instance) = self.instances.get_mut(&row.id) else {
@@ -1057,7 +1059,7 @@ impl HomeView {
         }
         instance.last_error_evidence = row.last_error_evidence;
         instance.pane_dead_observed = row.pane_dead_observed;
-        if row.view != crate::session::View::Structured
+        if row.view != aoe_core::session::View::Structured
             || row.archived_at.is_some()
             || row.trashed_at.is_some()
             || row.pending_approvals.is_empty()
@@ -1068,7 +1070,7 @@ impl HomeView {
                 .insert(row.id.clone(), row.pending_approvals.clone());
             changed = true;
         }
-        if row.view != crate::session::View::Structured
+        if row.view != aoe_core::session::View::Structured
             || row.archived_at.is_some()
             || row.trashed_at.is_some()
             || row.subagents.is_empty()
@@ -1107,9 +1109,9 @@ impl HomeView {
     /// Map a dialog choice to the ACP wire decision. Pure and standalone so a
     pub(super) fn approval_decision_wire(
         choice: crate::tui::dialogs::PermissionResponseChoice,
-    ) -> crate::acp::protocol::ApprovalDecisionWire {
-        use crate::acp::protocol::ApprovalDecisionWire;
+    ) -> aoe_core::acp::protocol::ApprovalDecisionWire {
         use crate::tui::dialogs::PermissionResponseChoice;
+        use aoe_core::acp::protocol::ApprovalDecisionWire;
         match choice {
             PermissionResponseChoice::Allow => ApprovalDecisionWire::Allow,
             PermissionResponseChoice::AllowAlways => ApprovalDecisionWire::AllowAlways,
@@ -1198,8 +1200,8 @@ impl HomeView {
     pub(super) fn auxiliary_presence_for_view(
         &self,
         instance: &Instance,
-    ) -> crate::session::PanePresence {
-        use crate::session::{AuxiliaryTarget, PanePresence};
+    ) -> aoe_core::session::PanePresence {
+        use aoe_core::session::{AuxiliaryTarget, PanePresence};
         match &self.view_mode {
             ViewMode::Terminal => {
                 let target = if instance.is_sandboxed()
@@ -1223,11 +1225,11 @@ impl HomeView {
     pub(super) fn record_purge_outcome(
         &mut self,
         id: &str,
-        outcome: crate::daemon::PurgeOutcome,
+        outcome: aoe_core::daemon::PurgeOutcome,
         notes: &mut Vec<(String, String)>,
     ) {
         match outcome {
-            crate::daemon::PurgeOutcome::Deleted {
+            aoe_core::daemon::PurgeOutcome::Deleted {
                 messages,
                 cleanup_errors,
             } => {
@@ -1244,7 +1246,7 @@ impl HomeView {
                     ));
                 }
             }
-            crate::daemon::PurgeOutcome::Kept {
+            aoe_core::daemon::PurgeOutcome::Kept {
                 messages,
                 teardown_started,
             } => {
@@ -1264,8 +1266,8 @@ impl HomeView {
     }
 
     fn apply_runtime_outcomes(&mut self, promote_dialogs: bool) -> bool {
-        use crate::daemon::{NamespaceOutcome, ReorderOutcome};
         use crate::tui::session_feed::{CommandFailure, SessionCommandOutcome};
+        use aoe_core::daemon::{NamespaceOutcome, ReorderOutcome};
         let row_outcomes = self.session_feed.drain_session_outcomes();
         let namespace = self.session_feed.drain_namespace_result();
         let mut changed = !row_outcomes.is_empty() || namespace.is_some();
@@ -1319,17 +1321,17 @@ impl HomeView {
                         }
                     }
                     match receipt.outcome.relocation {
-                        crate::daemon::TrashRelocationOutcome::Failed { reason } => {
+                        aoe_core::daemon::TrashRelocationOutcome::Failed { reason } => {
                             self.record_runtime_message(format!("{id}: Session is in Trash, but its worktree relocation is incomplete: {reason}"));
                         }
-                        crate::daemon::TrashRelocationOutcome::TeardownFailed { reason } => {
+                        aoe_core::daemon::TrashRelocationOutcome::TeardownFailed { reason } => {
                             self.record_runtime_message(format!("{id}: Session is in Trash, but its tmux sessions could not be stopped: {reason}"));
                         }
-                        crate::daemon::TrashRelocationOutcome::Relocated {
+                        aoe_core::daemon::TrashRelocationOutcome::Relocated {
                             warning: Some(warning),
                         } => self.record_runtime_message(format!("{id}: {warning}")),
-                        crate::daemon::TrashRelocationOutcome::Relocated { warning: None }
-                        | crate::daemon::TrashRelocationOutcome::Skipped => {}
+                        aoe_core::daemon::TrashRelocationOutcome::Relocated { warning: None }
+                        | aoe_core::daemon::TrashRelocationOutcome::Skipped => {}
                     }
                 }
                 SessionCommandOutcome::Purged(receipt) => {
@@ -1373,13 +1375,13 @@ impl HomeView {
                         self.record_runtime_message(format!("{id}: {warning}"));
                     }
                     self.record_runtime_message(match receipt.outcome.worker {
-                        crate::daemon::AttachedWorkerOutcome::Restarted => format!("{id}: The agent restarted and sees the attached project."),
-                        crate::daemon::AttachedWorkerOutcome::NotRunning => format!("{id}: The stopped agent will see the project on its next start."),
-                        crate::daemon::AttachedWorkerOutcome::RestartFailed { message } => format!("{id}: Project attachment committed, but the agent restart failed: {message}"),
+                        aoe_core::daemon::AttachedWorkerOutcome::Restarted => format!("{id}: The agent restarted and sees the attached project."),
+                        aoe_core::daemon::AttachedWorkerOutcome::NotRunning => format!("{id}: The stopped agent will see the project on its next start."),
+                        aoe_core::daemon::AttachedWorkerOutcome::RestartFailed { message } => format!("{id}: Project attachment committed, but the agent restart failed: {message}"),
                     });
                 }
                 SessionCommandOutcome::Restored(receipt) => match receipt.outcome {
-                    crate::daemon::RestoreOutcome::Restored { warning } => {
+                    aoe_core::daemon::RestoreOutcome::Restored { warning } => {
                         if let Some(warning) = warning {
                             self.record_runtime_message(format!("{id}: {warning}"));
                         }
@@ -1387,9 +1389,10 @@ impl HomeView {
                             self.select_session_by_id(&id);
                         }
                     }
-                    crate::daemon::RestoreOutcome::AlreadyRestored => self.record_runtime_message(
-                        format!("{id}: already restored; canonical state retained"),
-                    ),
+                    aoe_core::daemon::RestoreOutcome::AlreadyRestored => self
+                        .record_runtime_message(format!(
+                            "{id}: already restored; canonical state retained"
+                        )),
                 },
             }
         }

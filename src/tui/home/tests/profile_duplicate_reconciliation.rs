@@ -25,9 +25,9 @@ fn boot_ambiguous_state(with_journal: bool) -> (TempDir, AppDirGuard, String) {
     })
     .unwrap();
     if with_journal {
-        crate::session::record_move_journal(
-            &crate::session::MoveJournalEntry {
-                version: crate::session::MOVE_JOURNAL_VERSION,
+        aoe_core::session::record_move_journal(
+            &aoe_core::session::MoveJournalEntry {
+                version: aoe_core::session::MOVE_JOURNAL_VERSION,
                 ids: vec![id.clone()],
                 source_profile: "alpha".to_string(),
                 target_profile: "beta".to_string(),
@@ -58,7 +58,7 @@ fn tui_never_repairs_move_journals_or_writes_profile_payloads() {
     let view = HomeView::new_for_test(
         None,
         AvailableTools::with_tools(&["claude"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
 

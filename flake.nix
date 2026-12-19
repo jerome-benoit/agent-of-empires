@@ -32,15 +32,15 @@
             # Cargo source filtering keeps only *.rs, *.toml and Cargo.lock, so
             # every other compile-time embedded asset has to be unioned in
             # explicitly: the acp-worker/adapters manifests that
-            # src/acp/adapters.rs reads with include_bytes! (#3204), and
+            # aoe-core/src/acp/adapters.rs embeds, and
             # assets/session, the identity extension that lets supported agents
             # publish their own conversation id, and
             # acp-worker/aoe-agent (manifest, lock and
-            # sources), which src/acp/adapters.rs embeds to install the
+            # sources), which the adapter module embeds to install the
             # in-tree agent and the acp::node test reads to pin `engines.node`
             # to the Node floor (the aoe-test and aoe-clippy checks compile
             # test code, so they need these even though the packages do not).
-            # bundled_sounds holds the built-in sounds src/sound embeds.
+            # bundled_sounds holds the built-in sounds.
             # `scripts/check-nix-embedded-assets.py` fails CI if a new embedded
             # asset lands without being added here.
             src = pkgs.lib.fileset.toSource {
@@ -57,10 +57,8 @@
                 ./tests/fixtures/acp-events.jsonl
                 ./tests/fixtures/app-dirs
                 ./tests/fixtures/cli-read
-                ./tests/fixtures/input-line
-                ./tests/fixtures/persisted-shapes.json
                 ./tests/fixtures/pull-progress
-                ./tests/fixtures/pull-stderr
+                ./aoe-core/tests/fixtures
                 ./web/tests/helpers/fakeAcpAgent.mjs
               ];
             };
@@ -167,7 +165,7 @@
             aoe-clippy = craneLib.cargoClippy (commonArgs // {
               inherit cargoArtifacts;
               # --all-targets skips e2e (`test = false`); ci.yml lints it.
-              cargoClippyExtraArgs = "--package agent-of-empires --package aoe-daemon-client --all-targets -- --deny warnings";
+              cargoClippyExtraArgs = "--package agent-of-empires --package aoe-core --package aoe-daemon-client --all-targets -- --deny warnings";
             });
 
             aoe-fmt = craneLib.cargoFmt {
@@ -176,7 +174,7 @@
 
             aoe-test = craneLib.cargoTest (commonArgs // {
               inherit cargoArtifacts;
-              cargoTestExtraArgs = "--package agent-of-empires --package aoe-daemon-client";
+              cargoTestExtraArgs = "--package agent-of-empires --package aoe-core --package aoe-daemon-client";
               nativeBuildInputs = commonArgs.nativeBuildInputs ++ [ pkgs.git pkgs.curl ];
             });
           };

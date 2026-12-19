@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::acp::state::Event;
+use aoe_core::acp::state::Event;
 
 async fn body_text(response: Response) -> String {
     let bytes = axum::body::to_bytes(response.into_body(), 4096)
@@ -10,19 +10,20 @@ async fn body_text(response: Response) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
-fn structured_instance(id: &str, idle: bool) -> crate::session::Instance {
-    let mut inst = crate::session::Instance::new(id, &format!("/tmp/aoe-{id}"));
+fn structured_instance(id: &str, idle: bool) -> aoe_core::session::Instance {
+    let mut inst = aoe_core::session::Instance::new(id, &format!("/tmp/aoe-{id}"));
     inst.id = id.to_string();
     inst.source_profile = "default".into();
-    inst.view = crate::session::View::Structured;
+    inst.view = aoe_core::session::View::Structured;
     if idle {
-        inst.status = crate::session::Status::Idle;
+        inst.status = aoe_core::session::Status::Idle;
     }
     inst
 }
 
 async fn seed_native_row(state: &Arc<AppState>) {
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
     let row = state.instances.read().await[0].clone();
     crate::server::test_support::seed_instances_on_disk_for_test(
         &row.source_profile,
@@ -52,7 +53,7 @@ fn prompt_req(text: &str) -> Result<Json<PromptRequest>, axum::extract::rejectio
 async fn shutdown_finishes_a_send_now_after_its_http_client_disconnects() {
     use tower::ServiceExt;
 
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "send-now-disconnect";
     let state = structured_state(id, true).await;
     let service = &state.session_service;
@@ -115,10 +116,10 @@ async fn shutdown_finishes_a_send_now_after_its_http_client_disconnects() {
     assert!(matches!(
         service.prompt_admission(id, "stable").await,
         Some(PromptAdmission::Recorded(
-            crate::acp::dispatch::PromptReceipt::Delivered
+            aoe_core::acp::dispatch::PromptReceipt::Delivered
         ))
     ));
-    let rows = crate::session::Storage::new_unwatched("default")
+    let rows = aoe_core::session::Storage::new_unwatched("default")
         .unwrap()
         .load()
         .unwrap();
@@ -130,17 +131,17 @@ async fn a_receipt_write_failure_preserves_the_prompt_publication_boundary() {
     use crate::server::api::queue::{queue_enqueue, EnqueueRequest};
 
     for (after_publish, delivered) in [(false, false), (true, false), (true, true)] {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let id = "receipt-write-failure";
         let state = structured_state(id, true).await;
-        let seeded = crate::session::PendingInitialTurn {
+        let seeded = aoe_core::session::PendingInitialTurn {
             text: "older continuation".into(),
             attachments: Vec::new(),
             synthesized: true,
             error: None,
             error_code: None,
             id: "older".into(),
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
             origin_session: None,
         };
         state.instances.write().await[0].pending_initial_turn = Some(seeded);
@@ -155,7 +156,7 @@ async fn a_receipt_write_failure_preserves_the_prompt_publication_boundary() {
             state.acp_supervisor.test_gate_prompt_publish(gate.clone());
         } else {
             state.acp_supervisor.test_gate_agent_key(
-                crate::acp::supervisor::test_support::AgentKeyGate {
+                aoe_core::acp::supervisor::test_support::AgentKeyGate {
                     before_read: gate.clone(),
                     after_read: after_read.clone(),
                 },
@@ -240,7 +241,7 @@ async fn a_receipt_write_failure_preserves_the_prompt_publication_boundary() {
             assert!(matches!(
                 state.session_service.prompt_admission(id, "new").await,
                 Some(PromptAdmission::Recorded(
-                    crate::acp::dispatch::PromptReceipt::Delivered
+                    aoe_core::acp::dispatch::PromptReceipt::Delivered
                 ))
             ));
             state.acp_supervisor.test_flush_worker_commands(id).await;
@@ -260,7 +261,7 @@ async fn a_receipt_write_failure_preserves_the_prompt_publication_boundary() {
 
 #[tokio::test]
 async fn an_accepted_id_survives_pruning_and_reopening_the_session_store() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-pruned-prompt-id";
     let state = structured_state(id, true).await;
     let prompts = state
@@ -283,8 +284,8 @@ async fn an_accepted_id_survives_pruning_and_reopening_the_session_store() {
         .await
         .into_response()
     };
-    let invalid_attachment = crate::acp::protocol::PromptAttachmentUpload {
-        kind: crate::daemon::PromptAttachmentKind::Image,
+    let invalid_attachment = aoe_core::acp::protocol::PromptAttachmentUpload {
+        kind: aoe_core::daemon::PromptAttachmentKind::Image,
         mime_type: "image/png".into(),
         data: "invalid base64".into(),
         name: None,
@@ -319,7 +320,7 @@ async fn an_accepted_id_survives_pruning_and_reopening_the_session_store() {
         Event::UserPromptSent { .. }
     )));
     drop(state);
-    let disk_rows = crate::session::Storage::new_unwatched("default")
+    let disk_rows = aoe_core::session::Storage::new_unwatched("default")
         .unwrap()
         .load()
         .unwrap();
@@ -400,7 +401,7 @@ fn published(state: &AppState, id: &str, pred: impl Fn(&Event) -> bool) -> bool 
 fn park_on_exhausted_rate_limit(state: &AppState, id: &str) {
     assert!(state.acp_supervisor.publish_stopped_if_seq(
         id,
-        crate::acp::state::RATE_LIMIT_EXHAUSTED_RETRIES_REASON,
+        aoe_core::acp::state::RATE_LIMIT_EXHAUSTED_RETRIES_REASON,
         0,
     ));
 }
@@ -415,9 +416,11 @@ fn park_on_armed_rate_limit(state: &AppState, id: &str) {
             id,
             1,
             &Event::RateLimit {
-                info: crate::acp::state::RateLimitInfo {
+                info: aoe_core::acp::state::RateLimitInfo {
                     status: "limited".into(),
-                    resets_at: Some(crate::time::Timestamp::now() + crate::time::Duration::days(3)),
+                    resets_at: Some(
+                        aoe_core::time::Timestamp::now() + aoe_core::time::Duration::days(3),
+                    ),
                     kind: "usage".into(),
                 },
             },
@@ -455,13 +458,15 @@ async fn failing_start_state(
 ) -> (Arc<AppState>, Arc<std::sync::atomic::AtomicUsize>) {
     let launches = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let counted = Arc::clone(&launches);
-    let launcher: crate::acp::supervisor::Launcher = Arc::new(move |_config, _session_id| {
+    let launcher: aoe_core::acp::supervisor::Launcher = Arc::new(move |_config, _session_id| {
         counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(async move {
-            Err::<crate::acp::acp_client::AcpClient, _>(if rate_limited {
-                AcpError::RateLimited(Box::new(crate::acp::state::RateLimitInfo {
+            Err::<aoe_core::acp::acp_client::AcpClient, _>(if rate_limited {
+                AcpError::RateLimited(Box::new(aoe_core::acp::state::RateLimitInfo {
                     status: "limited".into(),
-                    resets_at: Some(crate::time::Timestamp::now() + crate::time::Duration::days(3)),
+                    resets_at: Some(
+                        aoe_core::time::Timestamp::now() + aoe_core::time::Duration::days(3),
+                    ),
                     kind: "usage".into(),
                 }))
             } else {
@@ -481,19 +486,19 @@ async fn failing_start_state(
 /// received. A held reservation stands in for a spawn in flight.
 #[tokio::test]
 async fn wake_prompt_frees_instance_lock_and_publishes_nothing_without_a_worker() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
-    use crate::acp::supervisor::{ResumeKind, ResumeReservationOutcome};
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
+    use aoe_core::acp::supervisor::{ResumeKind, ResumeReservationOutcome};
 
     let id = "sess-3172".to_string();
     let state = structured_state(&id, false).await;
-    let seeded = crate::session::PendingInitialTurn {
+    let seeded = aoe_core::session::PendingInitialTurn {
         error: None,
         error_code: None,
         text: "queued before the park".to_string(),
         attachments: Vec::new(),
         synthesized: true,
         id: String::new(),
-        origin: crate::daemon::PromptOrigin::Unknown,
+        origin: aoe_core::daemon::PromptOrigin::Unknown,
         origin_session: None,
     };
     state.instances.write().await[0].pending_initial_turn = Some(seeded.clone());
@@ -503,7 +508,7 @@ async fn wake_prompt_frees_instance_lock_and_publishes_nothing_without_a_worker(
         .begin_resume(
             &id,
             ResumeKind::Spawn,
-            crate::process::worker_registry::ResumeAuthority::Automatic,
+            aoe_core::process::worker_registry::ResumeAuthority::Automatic,
         )
         .await
         .expect("begin_resume must not error under capacity")
@@ -565,7 +570,7 @@ async fn wake_prompt_frees_instance_lock_and_publishes_nothing_without_a_worker(
 /// the enqueue succeeds; a rejected one leaves it in place.
 #[tokio::test]
 async fn a_rejected_enqueue_keeps_the_pending_turn_and_an_accepted_one_clears_it() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-5253-enqueue".to_string();
     let state = structured_state(&id, false).await;
     state
@@ -573,14 +578,14 @@ async fn a_rejected_enqueue_keeps_the_pending_turn_and_an_accepted_one_clears_it
         .record(&id, 1, &Event::ThinkingStarted)
         .expect("seed a running turn");
     state.acp_supervisor.hydrate_seqs([(id.clone(), 1)]);
-    let seeded = crate::session::PendingInitialTurn {
+    let seeded = aoe_core::session::PendingInitialTurn {
         error: None,
         error_code: None,
         text: "queued before the park".to_string(),
         attachments: Vec::new(),
         synthesized: true,
         id: String::new(),
-        origin: crate::daemon::PromptOrigin::Unknown,
+        origin: aoe_core::daemon::PromptOrigin::Unknown,
         origin_session: None,
     };
     state.instances.write().await[0].pending_initial_turn = Some(seeded.clone());
@@ -637,7 +642,7 @@ async fn a_rejected_enqueue_keeps_the_pending_turn_and_an_accepted_one_clears_it
 /// than reach the agent before the prompt it names.
 #[tokio::test]
 async fn cancel_waits_for_an_in_flight_prompt_submission() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-order".to_string();
     let state = structured_state(&id, false).await;
     let submission = state
@@ -673,7 +678,7 @@ async fn state_with_live_turn(id: &str) -> Arc<AppState> {
 
 async fn state_with_turn(id: &str, generation: u64, ordinal: u64) -> Arc<AppState> {
     let state = structured_state(id, false).await;
-    let at = crate::time::Timestamp::now().as_millis();
+    let at = aoe_core::time::Timestamp::now().as_millis();
     for (seq, event) in [
         (
             1,
@@ -684,7 +689,7 @@ async fn state_with_turn(id: &str, generation: u64, ordinal: u64) -> Arc<AppStat
                 prompt_id: None,
                 synthesized: false,
                 origin_plugin: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
                 origin_session: None,
             },
         ),
@@ -721,7 +726,7 @@ fn if_turn_seq(seq: u64) -> axum::body::Bytes {
 /// `stale_target` that reaches nothing: no worker is asked and no event lands.
 #[tokio::test]
 async fn conditional_cancel_and_stop_refuse_a_turn_that_is_not_live() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stale-target".to_string();
     let state = state_with_live_turn(&id).await;
     let before = state.acp_event_store.highest_seq(&id);
@@ -753,8 +758,8 @@ async fn conditional_cancel_and_stop_refuse_a_turn_that_is_not_live() {
     for response in responses {
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(
-            response.headers()[crate::daemon::ERROR_CODE_HEADER],
-            crate::daemon::ApiErrorCode::StaleTarget.as_str()
+            response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
+            aoe_core::daemon::ApiErrorCode::StaleTarget.as_str()
         );
         let body = json_body(response).await;
         assert_eq!(body["error"], "stale_target");
@@ -777,8 +782,8 @@ async fn conditional_cancel_and_stop_refuse_a_turn_that_is_not_live() {
 /// may yet be refused, and the refused stop restores the phase it found.
 #[tokio::test]
 async fn a_conditional_stop_claims_its_turn_only_under_the_submission_guard() {
-    use crate::acp::acp_client::CancelClaim;
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    use aoe_core::acp::acp_client::CancelClaim;
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-claim-order".to_string();
     let state = structured_state(&id, false).await;
     state.acp_supervisor.test_insert_worker(&id).await;
@@ -793,7 +798,7 @@ async fn a_conditional_stop_claims_its_turn_only_under_the_submission_guard() {
                 generation: live.generation,
                 ordinal: live.ordinal,
             },
-            crate::time::Timestamp::now().as_millis(),
+            aoe_core::time::Timestamp::now().as_millis(),
         )
         .unwrap();
     let submission = state
@@ -835,7 +840,7 @@ async fn a_conditional_stop_claims_its_turn_only_under_the_submission_guard() {
 /// the capture, and the stop has cancelled no pending restart by then.
 #[tokio::test]
 async fn a_conditional_stop_refused_at_the_worker_capture_cancels_nothing() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-capture".to_string();
     let state = structured_state(&id, false).await;
     state.acp_supervisor.test_insert_worker(&id).await;
@@ -850,7 +855,7 @@ async fn a_conditional_stop_refused_at_the_worker_capture_cancels_nothing() {
                 generation: live.generation,
                 ordinal: live.ordinal,
             },
-            crate::time::Timestamp::now().as_millis(),
+            aoe_core::time::Timestamp::now().as_millis(),
         )
         .unwrap();
     let pending_restart = state
@@ -871,8 +876,8 @@ async fn a_conditional_stop_refused_at_the_worker_capture_cancels_nothing() {
     .into_response();
     assert_eq!(response.status(), StatusCode::CONFLICT);
     assert_eq!(
-        response.headers()[crate::daemon::ERROR_CODE_HEADER],
-        crate::daemon::ApiErrorCode::StaleTarget.as_str()
+        response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
+        aoe_core::daemon::ApiErrorCode::StaleTarget.as_str()
     );
     assert!(
         !pending_restart.cancellation().is_cancelled(),
@@ -884,7 +889,7 @@ async fn a_conditional_stop_refused_at_the_worker_capture_cancels_nothing() {
 /// that says the turn is gone: the turn is still live.
 #[tokio::test]
 async fn a_named_cancel_whose_runner_write_fails_is_a_503_not_a_stale_target() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-cancel-write-fails".to_string();
     let state = structured_state(&id, false).await;
     state
@@ -901,7 +906,7 @@ async fn a_named_cancel_whose_runner_write_fails_is_a_503_not_a_stale_target() {
                 generation: live.generation,
                 ordinal: live.ordinal,
             },
-            crate::time::Timestamp::now().as_millis(),
+            aoe_core::time::Timestamp::now().as_millis(),
         )
         .unwrap();
     let responses = [
@@ -928,7 +933,7 @@ async fn a_named_cancel_whose_runner_write_fails_is_a_503_not_a_stale_target() {
 /// cancel or stop of whichever turn is live.
 #[tokio::test]
 async fn a_misspelled_turn_condition_is_refused_and_leaves_the_turn_live() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-misspelled-condition".to_string();
     let state = state_with_live_turn(&id).await;
     let before = state.acp_event_store.highest_seq(&id);
@@ -955,7 +960,7 @@ async fn a_misspelled_turn_condition_is_refused_and_leaves_the_turn_live() {
 
 /// Settles a durable stop fence for `id`, as `aoe acp stop` leaves it.
 fn settle_stop_fence(id: &str) {
-    use crate::process::worker_registry::{self, WorkerRecord};
+    use aoe_core::process::worker_registry::{self, WorkerRecord};
     let record = WorkerRecord::new(
         id.into(),
         std::process::id(),
@@ -978,7 +983,7 @@ fn settle_stop_fence(id: &str) {
 fn dashboard_headers() -> axum::http::HeaderMap {
     let mut headers = axum::http::HeaderMap::new();
     headers.insert(
-        crate::daemon::PromptOrigin::HEADER,
+        aoe_core::daemon::PromptOrigin::HEADER,
         axum::http::HeaderValue::from_static("dashboard"),
     );
     headers
@@ -989,7 +994,7 @@ fn dashboard_headers() -> axum::http::HeaderMap {
 #[tokio::test]
 #[serial_test::serial]
 async fn user_prompt_to_a_stop_fenced_session_wakes_it() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-fence-wake".to_string();
     let (state, launches) = failing_start_state(&id, false).await;
     settle_stop_fence(&id);
@@ -1014,7 +1019,7 @@ async fn user_prompt_to_a_stop_fenced_session_wakes_it() {
 
     assert_eq!(launches.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert!(!crate::process::worker_registry::stop_requested(&id));
+    assert!(!aoe_core::process::worker_registry::stop_requested(&id));
     assert!(state
         .session_service
         .queued_prompts_snapshot(&id)
@@ -1027,9 +1032,9 @@ async fn user_prompt_to_a_stop_fenced_session_wakes_it() {
 #[tokio::test]
 #[serial_test::serial]
 async fn stop_newer_than_the_observed_one_refuses_the_prompt_start() {
-    use crate::process::worker_registry::{self, ResumeAuthority};
+    use aoe_core::process::worker_registry::{self, ResumeAuthority};
 
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-fence-newer-stop".to_string();
     let (state, launches) = failing_start_state(&id, false).await;
     settle_stop_fence(&id);
@@ -1051,7 +1056,7 @@ async fn stop_newer_than_the_observed_one_refuses_the_prompt_start() {
                 woke_idle_dormant: false,
                 prompt_ids: Vec::new(),
                 synthesized: false,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
                 origin_session: None,
                 no_revive: false,
             },
@@ -1063,7 +1068,7 @@ async fn stop_newer_than_the_observed_one_refuses_the_prompt_start() {
     assert!(matches!(
         result,
         Err(SendTurnError::ResumeFailed(
-            crate::acp::supervisor::SupervisorError::StopSuperseded(_)
+            aoe_core::acp::supervisor::SupervisorError::StopSuperseded(_)
         ))
     ));
     assert_eq!(launches.load(std::sync::atomic::Ordering::SeqCst), 0);
@@ -1081,11 +1086,11 @@ async fn stop_newer_than_the_observed_one_refuses_the_prompt_start() {
 #[tokio::test]
 #[serial_test::serial]
 async fn stop_fence_unreadable_intent_refuses_the_prompt_start() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-fence-unreadable".to_string();
     let (state, launches) = failing_start_state(&id, false).await;
     settle_stop_fence(&id);
-    let stop_file = crate::process::worker_registry::workers_dir()
+    let stop_file = aoe_core::process::worker_registry::workers_dir()
         .unwrap()
         .join(format!("{id}.stop"));
     std::fs::write(&stop_file, b"\xff not json").unwrap();
@@ -1101,8 +1106,8 @@ async fn stop_fence_unreadable_intent_refuses_the_prompt_start() {
 
     assert_eq!(response.status(), StatusCode::CONFLICT);
     assert_eq!(
-        crate::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false),
-        Some(crate::daemon::ApiErrorCode::ResumeFailed)
+        aoe_core::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false),
+        Some(aoe_core::daemon::ApiErrorCode::ResumeFailed)
     );
     assert_eq!(launches.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert!(stop_file.exists());
@@ -1123,14 +1128,14 @@ async fn prompt_with_stop_landing_during_launch(
 ) -> (Arc<AppState>, Response) {
     let entered = Arc::new(tokio::sync::Notify::new());
     let release = Arc::new(tokio::sync::Notify::new());
-    let launcher: crate::acp::supervisor::Launcher = {
+    let launcher: aoe_core::acp::supervisor::Launcher = {
         let (entered, release) = (Arc::clone(&entered), Arc::clone(&release));
         Arc::new(move |_config, _session_id| {
             let (entered, release) = (Arc::clone(&entered), Arc::clone(&release));
             Box::pin(async move {
                 entered.notify_one();
                 release.notified().await;
-                Err::<crate::acp::acp_client::AcpClient, _>(AcpError::Spawn(
+                Err::<aoe_core::acp::acp_client::AcpClient, _>(AcpError::Spawn(
                     "launch cancelled by a stop".into(),
                 ))
             })
@@ -1192,15 +1197,15 @@ async fn prompt_with_stop_landing_during_launch(
 #[tokio::test]
 #[serial_test::serial]
 async fn stop_cancelling_the_launch_after_admission_refuses_the_prompt() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-fence-cancelled-launch";
     let (state, response) =
         prompt_with_stop_landing_during_launch(id, true, dashboard_headers()).await;
 
     assert_eq!(response.status(), StatusCode::CONFLICT);
     assert_eq!(
-        crate::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false),
-        Some(crate::daemon::ApiErrorCode::ResumeFailed)
+        aoe_core::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false),
+        Some(aoe_core::daemon::ApiErrorCode::ResumeFailed)
     );
     assert!(state
         .session_service
@@ -1215,11 +1220,11 @@ async fn stop_cancelling_the_launch_after_admission_refuses_the_prompt() {
 #[tokio::test]
 #[serial_test::serial]
 async fn prompt_entering_while_stop_is_in_flight_refuses_the_prompt() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-in-flight-at-entry";
-    let launcher: crate::acp::supervisor::Launcher = Arc::new(|_config, _session_id| {
+    let launcher: aoe_core::acp::supervisor::Launcher = Arc::new(|_config, _session_id| {
         Box::pin(async {
-            Err::<crate::acp::acp_client::AcpClient, _>(AcpError::Spawn("never launched".into()))
+            Err::<aoe_core::acp::acp_client::AcpClient, _>(AcpError::Spawn("never launched".into()))
         })
     });
     let mut inst = structured_instance(id, false);
@@ -1243,8 +1248,8 @@ async fn prompt_entering_while_stop_is_in_flight_refuses_the_prompt() {
 
     assert_eq!(response.status(), StatusCode::CONFLICT);
     assert_eq!(
-        crate::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false),
-        Some(crate::daemon::ApiErrorCode::ResumeFailed)
+        aoe_core::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false),
+        Some(aoe_core::daemon::ApiErrorCode::ResumeFailed)
     );
 }
 
@@ -1252,7 +1257,7 @@ async fn prompt_entering_while_stop_is_in_flight_refuses_the_prompt() {
 #[tokio::test]
 #[serial_test::serial]
 async fn non_foreground_prompt_to_a_stop_fenced_session_stays_queued() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-stop-fence-unknown-origin".to_string();
     let (state, launches) = failing_start_state(&id, false).await;
     settle_stop_fence(&id);
@@ -1268,7 +1273,7 @@ async fn non_foreground_prompt_to_a_stop_fenced_session_stays_queued() {
 
     assert!(response.status().is_success(), "{}", response.status());
     assert_eq!(launches.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert!(crate::process::worker_registry::stop_requested(&id));
+    assert!(aoe_core::process::worker_registry::stop_requested(&id));
     let queued = state.session_service.queued_prompts_snapshot(&id).await;
     assert_eq!(queued.len(), 1);
     assert_eq!(queued[0].text, "automated");
@@ -1282,7 +1287,7 @@ async fn non_foreground_prompt_to_a_stop_fenced_session_stays_queued() {
 #[tokio::test]
 async fn no_revive_refuses_a_stopped_or_dormant_worker_without_side_effects() {
     for dormant in [false, true] {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let id = format!("sess-no-revive-dormant-{dormant}");
         let state = structured_state(&id, false).await;
         {
@@ -1290,14 +1295,14 @@ async fn no_revive_refuses_a_stopped_or_dormant_worker_without_side_effects() {
             if dormant {
                 instances[0].mark_idle_dormant();
             }
-            instances[0].pending_initial_turn = Some(crate::session::PendingInitialTurn {
+            instances[0].pending_initial_turn = Some(aoe_core::session::PendingInitialTurn {
                 text: "queued before the park".to_string(),
                 attachments: Vec::new(),
                 synthesized: true,
                 error: None,
                 error_code: None,
                 id: String::new(),
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
                 origin_session: None,
             });
         }
@@ -1314,8 +1319,12 @@ async fn no_revive_refuses_a_stopped_or_dormant_worker_without_side_effects() {
 
         assert_eq!(response.status(), StatusCode::CONFLICT, "dormant={dormant}");
         assert_eq!(
-            crate::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false),
-            Some(crate::daemon::ApiErrorCode::NoRevive),
+            aoe_core::daemon::ApiErrorCode::from_headers(
+                response.status(),
+                response.headers(),
+                false
+            ),
+            Some(aoe_core::daemon::ApiErrorCode::NoRevive),
             "dormant={dormant}"
         );
         let inst = state.instances.read().await[0].clone();
@@ -1358,7 +1367,7 @@ async fn turn_on_a_park_resumes_instead_of_queueing() {
                 let case = format!(
                     "{park} park, rate_limited={rate_limited}, diff_comments={diff_comments}"
                 );
-                let _app_dir = crate::session::test_support::isolate_app_dir();
+                let _app_dir = aoe_core::session::test_support::isolate_app_dir();
                 let id = format!("sess-{park}-park-{rate_limited}-{diff_comments}");
                 let (state, launches) = failing_start_state(&id, rate_limited).await;
                 seed(&state, &id);
@@ -1436,19 +1445,19 @@ async fn turn_on_a_park_resumes_instead_of_queueing() {
 #[tokio::test]
 async fn no_revive_refuses_a_prompt_on_a_rate_limit_park() {
     for (park, seed) in PARKS {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let id = format!("sess-no-revive-{park}-park");
         let (state, launches) = failing_start_state(&id, true).await;
         seed(&state, &id);
         state.instances.write().await[0].pending_initial_turn =
-            Some(crate::session::PendingInitialTurn {
+            Some(aoe_core::session::PendingInitialTurn {
                 text: "queued before the park".to_string(),
                 attachments: Vec::new(),
                 synthesized: true,
                 error: None,
                 error_code: None,
                 id: String::new(),
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
                 origin_session: None,
             });
         seed_native_row(&state).await;
@@ -1501,19 +1510,19 @@ async fn no_revive_refuses_a_prompt_on_a_rate_limit_park() {
 /// worker is absent, regardless of the dispatch queue reason.
 #[tokio::test]
 async fn no_revive_refuses_a_workerless_rate_limit_park_with_a_stale_turn() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-no-revive-stale-rate-limit".to_string();
     let (state, launches) = failing_start_state(&id, true).await;
     seed_elapsed_rate_limit_park(&state, &id, true);
     state.instances.write().await[0].pending_initial_turn =
-        Some(crate::session::PendingInitialTurn {
+        Some(aoe_core::session::PendingInitialTurn {
             text: "queued before the park".to_string(),
             attachments: Vec::new(),
             synthesized: true,
             error: None,
             error_code: None,
             id: String::new(),
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
             origin_session: None,
         });
     seed_native_row(&state).await;
@@ -1567,7 +1576,7 @@ async fn no_revive_refuses_a_workerless_rate_limit_park_with_a_stale_turn() {
 /// that follows leaves its row queued behind the turn the prompt started.
 #[tokio::test]
 async fn a_direct_prompt_and_the_queue_drain_cannot_both_own_the_same_turn() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-3621-race".to_string();
     let state = structured_state(&id, true).await;
     let cmds = state
@@ -1629,7 +1638,7 @@ async fn a_direct_prompt_and_the_queue_drain_cannot_both_own_the_same_turn() {
 #[tokio::test]
 #[serial_test::serial]
 async fn queued_explicit_work_follows_a_failed_prompt_but_not_a_failed_runtime() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     for (case, (reason, interaction, late)) in [
         ("prompt_failed", None, false),
         ("prompt_failed", Some("approval"), false),
@@ -1645,7 +1654,8 @@ async fn queued_explicit_work_follows_a_failed_prompt_but_not_a_failed_runtime()
     {
         let id = format!("q-{case}");
         let state = structured_state(&id, true).await;
-        let _worker = crate::acp::supervisor::test_support::save_agent_record(&id, "claude", true);
+        let _worker =
+            aoe_core::acp::supervisor::test_support::save_agent_record(&id, "claude", true);
         let follows = matches!(reason, "prompt_failed" | "prompt_rejected");
         let commands = state
             .acp_supervisor
@@ -1685,14 +1695,14 @@ async fn queued_explicit_work_follows_a_failed_prompt_but_not_a_failed_runtime()
         };
         let (mut requested, resolved) = match interaction {
             Some("approval") => {
-                let approval = crate::acp::permissions::build_approval(
-                    crate::acp::state::ToolCall {
+                let approval = aoe_core::acp::permissions::build_approval(
+                    aoe_core::acp::state::ToolCall {
                         prompt: None,
                         id: "pending-tool".into(),
                         name: "shell".into(),
                         kind: "execute".into(),
                         args_preview: "{}".into(),
-                        started_at: crate::time::Timestamp::now(),
+                        started_at: aoe_core::time::Timestamp::now(),
                         parent_tool_call_id: None,
                         memory_recall: None,
                         diffs: Vec::new(),
@@ -1704,30 +1714,30 @@ async fn queued_explicit_work_follows_a_failed_prompt_but_not_a_failed_runtime()
                     Some(Event::ApprovalRequested { approval }),
                     Some(Event::ApprovalResolved {
                         nonce,
-                        decision: crate::acp::approvals::ApprovalDecision::Allow,
+                        decision: aoe_core::acp::approvals::ApprovalDecision::Allow,
                     }),
                 )
             }
             Some("elicitation") => {
-                let nonce = crate::acp::approvals::Nonce("pending-question".into());
+                let nonce = aoe_core::acp::approvals::Nonce("pending-question".into());
                 (
                     Some(Event::ElicitationRequested {
-                        elicitation: crate::acp::elicitations::Elicitation {
+                        elicitation: aoe_core::acp::elicitations::Elicitation {
                             nonce: nonce.clone(),
                             message: "Choose".into(),
                             title: None,
                             description: None,
                             tool_call_id: None,
-                            kind: crate::acp::elicitations::ElicitationKind::Form {
+                            kind: aoe_core::acp::elicitations::ElicitationKind::Form {
                                 questions: Vec::new(),
                             },
-                            requested_at: crate::time::Timestamp::now(),
+                            requested_at: aoe_core::time::Timestamp::now(),
                             resolved: None,
                         },
                     }),
                     Some(Event::ElicitationResolved {
                         nonce,
-                        outcome: crate::acp::elicitations::ElicitationOutcome::Declined,
+                        outcome: aoe_core::acp::elicitations::ElicitationOutcome::Declined,
                         answers: Vec::new(),
                     }),
                 )
@@ -1758,7 +1768,7 @@ async fn queued_explicit_work_follows_a_failed_prompt_but_not_a_failed_runtime()
             inject(event);
         }
         if let Some(event) = resolved {
-            state.instances.write().await[0].status = crate::session::Status::Error;
+            state.instances.write().await[0].status = aoe_core::session::Status::Error;
             let control = state.session_service.fold_control_state(&id).await;
             assert!(
                 !control.accepts_queue_drain(),
@@ -1783,17 +1793,17 @@ async fn queued_explicit_work_follows_a_failed_prompt_but_not_a_failed_runtime()
         }
         let control = state.session_service.fold_control_state(&id).await;
         assert!(!control.turn_active);
-        assert_eq!(control.sidebar_status(), crate::session::Status::Error);
+        assert_eq!(control.sidebar_status(), aoe_core::session::Status::Error);
         if follows {
             assert_eq!(
                 control.sidebar_phase,
-                crate::acp::state::SidebarPhase::PromptFailed
+                aoe_core::acp::state::SidebarPhase::PromptFailed
             );
             assert!(
                 control.pending_approvals.is_empty() && control.pending_elicitations.is_empty()
             );
         }
-        state.instances.write().await[0].status = crate::session::Status::Error;
+        state.instances.write().await[0].status = aoe_core::session::Status::Error;
         state.session_service.drain_queued_prompts_once(&id).await;
         state.acp_supervisor.test_flush_worker_commands(&id).await;
         assert_eq!(
@@ -1838,14 +1848,14 @@ async fn queued_explicit_work_follows_a_failed_prompt_but_not_a_failed_runtime()
 /// rest as `merged_prompt_ids`, so the web client settles every optimistic row.
 #[tokio::test]
 async fn queue_drain_publishes_row_ids_as_prompt_and_merged_ids() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-5401-drain";
     let state = structured_state(id, true).await;
     let _cmds = state
         .acp_supervisor
         .test_insert_worker_cmd_recording(id)
         .await;
-    let _live = crate::acp::supervisor::test_support::save_agent_record(id, "claude", true);
+    let _live = aoe_core::acp::supervisor::test_support::save_agent_record(id, "claude", true);
     for (row, text) in [("q1", "first"), ("q2", "second")] {
         state
             .session_service
@@ -1874,7 +1884,7 @@ async fn queue_drain_publishes_row_ids_as_prompt_and_merged_ids() {
 /// refused, with nothing sent or published.
 #[tokio::test]
 async fn diff_comments_refuse_to_open_a_turn_another_submission_started() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-3649-diff".to_string();
     let state = structured_state(&id, true).await;
     let cmds = state
@@ -1901,7 +1911,7 @@ async fn diff_comments_refuse_to_open_a_turn_another_submission_started() {
         .acp_supervisor
         .publish_user_prompt_with_attachments(
             &id,
-            crate::acp::supervisor::UserPrompt {
+            aoe_core::acp::supervisor::UserPrompt {
                 text: "the winning turn".into(),
                 ..Default::default()
             },
@@ -1926,8 +1936,8 @@ async fn diff_comments_refuse_to_open_a_turn_another_submission_started() {
 #[tokio::test]
 #[serial_test::serial]
 async fn diff_comments_take_the_default_instructions_once() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
-    crate::session::config::update_config(|c| {
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
+    aoe_core::session::config::update_config(|c| {
         c.session.default_instructions = Some("Be terse.".into());
     })
     .unwrap();
@@ -1969,14 +1979,14 @@ async fn diff_comments_take_the_default_instructions_once() {
 #[serial_test::serial]
 async fn a_dropped_prompt_keeps_admission_order_through_its_claim() {
     for diff in [false, true] {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|c| {
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|c| {
             c.session.default_instructions = Some("Be terse.".into());
         })
         .unwrap();
         let id = format!("sess-claim-order-{diff}");
         let state = structured_state(&id, true).await;
-        let storage = crate::session::Storage::new_unwatched("default").unwrap();
+        let storage = aoe_core::session::Storage::new_unwatched("default").unwrap();
         storage
             .update(|instances, _| {
                 instances.push(structured_instance(&id, true));
@@ -2066,7 +2076,7 @@ async fn a_dropped_prompt_keeps_admission_order_through_its_claim() {
 /// which is what makes B queue rather than dispatch.
 fn seed_elapsed_rate_limit_park(state: &AppState, id: &str, busy: bool) {
     let store = &state.acp_event_store;
-    let long_ago = crate::time::Timestamp::now() - crate::time::Duration::hours(1);
+    let long_ago = aoe_core::time::Timestamp::now() - aoe_core::time::Duration::hours(1);
     let at = long_ago.as_millis();
     let mut events = vec![
         Event::UserPromptSent {
@@ -2077,10 +2087,10 @@ fn seed_elapsed_rate_limit_park(state: &AppState, id: &str, busy: bool) {
             synthesized: false,
             origin_plugin: None,
             origin_session: None,
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
         },
         Event::RateLimit {
-            info: crate::acp::state::RateLimitInfo {
+            info: aoe_core::acp::state::RateLimitInfo {
                 status: "limited".into(),
                 resets_at: Some(long_ago),
                 kind: "usage".into(),
@@ -2116,7 +2126,7 @@ fn seed_elapsed_rate_limit_park(state: &AppState, id: &str, busy: bool) {
 async fn persisted_pending_turn(
     state: &AppState,
     id: &str,
-) -> Option<crate::session::PendingInitialTurn> {
+) -> Option<aoe_core::session::PendingInitialTurn> {
     let profile = state
         .instances
         .read()
@@ -2143,7 +2153,7 @@ async fn a_manual_prompt_cannot_overtake_a_continuation_install() {
     // `queued` is the #4079 shape: a live worker with a turn in flight parks B
     // on the server queue. `direct` has no turn, so B starts one.
     for queued in [false, true] {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let label = if queued { "queued" } else { "direct" };
         let id = format!("sess-4092-{label}");
         let inst = structured_instance(&id, false);
@@ -2161,7 +2171,7 @@ async fn a_manual_prompt_cannot_overtake_a_continuation_install() {
                 &id,
                 "probe".into(),
                 Vec::new(),
-                crate::daemon::PromptOrigin::Unknown,
+                aoe_core::daemon::PromptOrigin::Unknown,
             )
             .await;
         assert_eq!(
@@ -2268,7 +2278,7 @@ async fn a_manual_prompt_cannot_overtake_a_continuation_install() {
 /// row is consumed exactly once.
 #[tokio::test]
 async fn sending_a_queued_plugin_row_now_keeps_its_stored_sender() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-send-now";
     let state = structured_state(id, true).await;
     let _cmds = state
@@ -2286,7 +2296,7 @@ async fn sending_a_queued_plugin_row_now_keeps_its_stored_sender() {
             crate::server::session_service::QueueSender {
                 plugin: Some("cron".into()),
                 session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
         )
         .await
@@ -2328,8 +2338,8 @@ async fn sending_a_queued_plugin_row_now_keeps_its_stored_sender() {
 /// request claims.
 #[tokio::test]
 async fn the_recorded_origin_is_server_derived() {
-    use crate::daemon::PromptOrigin;
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    use aoe_core::daemon::PromptOrigin;
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let recorded = |state: &AppState, id: &str| {
         state
             .acp_event_store
@@ -2426,7 +2436,7 @@ async fn state_with_queued_plugin_row(id: &str, idle: bool) -> Arc<AppState> {
             crate::server::session_service::QueueSender {
                 plugin: Some("cron".into()),
                 session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
         )
         .await
@@ -2438,7 +2448,7 @@ async fn state_with_queued_plugin_row(id: &str, idle: bool) -> Arc<AppState> {
 /// does not hold (a queue edit racing Send now).
 #[tokio::test]
 async fn send_now_refuses_text_that_differs_from_a_user_row_too() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-send-now-stale";
     let state = structured_state(id, true).await;
     let _cmds = state
@@ -2479,10 +2489,10 @@ async fn send_now_refuses_text_that_differs_from_a_user_row_too() {
     assert_eq!(queue[0].text, "stored");
 }
 
-fn shot_ref() -> crate::daemon::PromptAttachmentRef {
-    crate::daemon::PromptAttachmentRef {
+fn shot_ref() -> aoe_core::daemon::PromptAttachmentRef {
+    aoe_core::daemon::PromptAttachmentRef {
         id: "att-1".into(),
-        kind: crate::daemon::PromptAttachmentKind::Image,
+        kind: aoe_core::daemon::PromptAttachmentKind::Image,
         mime_type: "image/png".into(),
         name: Some("shot.png".into()),
         size: 6,
@@ -2493,12 +2503,12 @@ fn shot_ref() -> crate::daemon::PromptAttachmentRef {
 #[tokio::test]
 async fn a_repost_keeps_the_rows_attachment_bytes() {
     use crate::server::api::queue::{queue_enqueue, EnqueueRequest};
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-5253-bytes";
     let state = state_with_attachment_row(id, true).await;
     let _fail = crate::server::test_support::fail_session_writes_for_test("default");
-    let replacement = crate::acp::protocol::PromptAttachmentUpload {
-        kind: crate::daemon::PromptAttachmentKind::Image,
+    let replacement = aoe_core::acp::protocol::PromptAttachmentUpload {
+        kind: aoe_core::daemon::PromptAttachmentKind::Image,
         mime_type: "image/png".into(),
         name: None,
         data: "iVBORw0KGgo=".into(),
@@ -2518,7 +2528,7 @@ async fn a_repost_keeps_the_rows_attachment_bytes() {
         .await
         .into_response();
         assert_eq!(response.status(), StatusCode::OK);
-        let row: crate::daemon::QueuedPromptEntry =
+        let row: aoe_core::daemon::QueuedPromptEntry =
             serde_json::from_str(&body_text(response).await).unwrap();
         assert_eq!(row.text, "caption");
         assert_eq!(row.attachments, vec![shot_ref()]);
@@ -2549,9 +2559,9 @@ async fn state_with_attachment_row(id: &str, store_bytes: bool) -> Arc<AppState>
         assert!(state.acp_event_store.record_pending_attachment(
             id,
             "q1",
-            &crate::acp::event_store::AttachmentBlob {
+            &aoe_core::acp::event_store::AttachmentBlob {
                 id: "att-1".into(),
-                kind: crate::daemon::PromptAttachmentKind::Image,
+                kind: aoe_core::daemon::PromptAttachmentKind::Image,
                 mime_type: "image/png".into(),
                 name: Some("shot.png".into()),
                 data: b"stored".to_vec(),
@@ -2566,7 +2576,7 @@ async fn state_with_attachment_row(id: &str, store_bytes: bool) -> Arc<AppState>
 #[tokio::test]
 async fn send_now_delivers_the_rows_stored_attachments_not_the_requests() {
     use base64::Engine;
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-send-now-attachments";
     let state = state_with_attachment_row(id, true).await;
     let _cmds = state
@@ -2580,8 +2590,8 @@ async fn send_now_delivers_the_rows_stored_attachments_not_the_requests() {
         axum::http::HeaderMap::new(),
         Ok(Json(PromptRequest {
             text: "caption".into(),
-            attachments: vec![crate::acp::protocol::PromptAttachmentUpload {
-                kind: crate::daemon::PromptAttachmentKind::Image,
+            attachments: vec![aoe_core::acp::protocol::PromptAttachmentUpload {
+                kind: aoe_core::daemon::PromptAttachmentKind::Image,
                 mime_type: "image/png".into(),
                 data: base64::engine::general_purpose::STANDARD.encode(b"swapped-bytes"),
                 name: Some("other.png".into()),
@@ -2616,7 +2626,7 @@ async fn send_now_delivers_the_rows_stored_attachments_not_the_requests() {
 /// A row whose bytes are gone cannot be sent as if it never had attachments.
 #[tokio::test]
 async fn send_now_keeps_a_row_whose_attachment_bytes_are_gone() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-send-now-expired";
     let state = state_with_attachment_row(id, false).await;
     let _cmds = state
@@ -2651,7 +2661,7 @@ async fn send_now_keeps_a_row_whose_attachment_bytes_are_gone() {
 /// A refused send leaves the row for a retry instead of losing it.
 #[tokio::test]
 async fn a_refused_send_now_keeps_the_queued_row() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-send-now-refused";
     let state = state_with_queued_plugin_row(id, false).await;
     let response = acp_prompt(
@@ -2677,7 +2687,7 @@ async fn a_refused_send_now_keeps_the_queued_row() {
 /// A busy agent parks the send again: the same row stays, with its sender, and no copy is made.
 #[tokio::test]
 async fn send_now_behind_a_busy_agent_keeps_the_one_queued_row() {
-    let _app_dir = crate::session::test_support::isolate_app_dir();
+    let _app_dir = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-send-now-busy";
     let state = state_with_queued_plugin_row(id, true).await;
     let _cmds = state
@@ -2688,7 +2698,7 @@ async fn send_now_behind_a_busy_agent_keeps_the_one_queued_row() {
         .acp_supervisor
         .publish_user_prompt_with_attachments(
             id,
-            crate::acp::supervisor::UserPrompt {
+            aoe_core::acp::supervisor::UserPrompt {
                 text: "the user's turn".into(),
                 ..Default::default()
             },
@@ -2716,11 +2726,13 @@ async fn send_now_behind_a_busy_agent_keeps_the_one_queued_row() {
 #[tokio::test]
 #[serial_test::serial]
 async fn sandbox_login_hold_origin_by_site_diff_comments_wake() {
-    let app_dir = crate::session::test_support::isolate_app_dir();
-    let _auth = crate::session::test_support::unset_claude_auth_routes();
-    let (_runtime, calls) = crate::session::test_support::failing_container_runtime(app_dir.path());
-    crate::session::config::update_config(|c| {
-        c.sandbox.shared_credential = crate::session::config::SharedCredentialMode::SeparateLogin;
+    let app_dir = aoe_core::session::test_support::isolate_app_dir();
+    let _auth = aoe_core::session::test_support::unset_claude_auth_routes();
+    let (_runtime, calls) =
+        aoe_core::session::test_support::failing_container_runtime(app_dir.path());
+    aoe_core::session::config::update_config(|c| {
+        c.sandbox.shared_credential =
+            aoe_core::session::config::SharedCredentialMode::SeparateLogin;
     })
     .unwrap();
     let id = "sess-login-diff".to_string();
@@ -2728,7 +2740,7 @@ async fn sandbox_login_hold_origin_by_site_diff_comments_wake() {
     // Only an idle-dormant (or parked) session is woken by diff comments.
     inst.mark_idle_dormant();
     inst.tool = "claude".to_string();
-    inst.sandbox_info = Some(crate::session::SandboxInfo {
+    inst.sandbox_info = Some(aoe_core::session::SandboxInfo {
         provider: None,
         enabled: true,
         container_id: None,
@@ -2762,7 +2774,7 @@ async fn sandbox_login_hold_origin_by_site_diff_comments_wake() {
     tokio::time::timeout(Duration::from_secs(10), async {
         while !published(&state, &id, |e| {
             matches!(e, Event::AgentStartupError { message, .. }
-                if *message == crate::session::test_support::login_required("claude").to_string())
+                if *message == aoe_core::session::test_support::login_required("claude").to_string())
         }) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -2788,23 +2800,24 @@ async fn sandbox_login_hold_origin_by_site_diff_comments_wake() {
 #[serial_test::serial]
 async fn sandbox_login_queue_keeps_http_prompt() {
     use base64::Engine;
-    let app_dir = crate::session::test_support::isolate_app_dir();
-    let _auth = crate::session::test_support::unset_claude_auth_routes();
-    let (_runtime, calls) = crate::session::test_support::failing_container_runtime(app_dir.path());
+    let app_dir = aoe_core::session::test_support::isolate_app_dir();
+    let _auth = aoe_core::session::test_support::unset_claude_auth_routes();
+    let (_runtime, calls) =
+        aoe_core::session::test_support::failing_container_runtime(app_dir.path());
     let id = "sess-login-http".to_string();
     let mut inst = structured_instance(&id, true);
     inst.mark_idle_dormant();
-    inst.pending_initial_turn = Some(crate::session::PendingInitialTurn {
+    inst.pending_initial_turn = Some(aoe_core::session::PendingInitialTurn {
         text: "run the nightly task".to_string(),
         attachments: Vec::new(),
         synthesized: false,
         error: None,
         error_code: None,
         id: String::new(),
-        origin: crate::daemon::PromptOrigin::Unknown,
+        origin: aoe_core::daemon::PromptOrigin::Unknown,
         origin_session: None,
     });
-    crate::session::test_support::sandbox_needing_login(app_dir.path(), &mut inst);
+    aoe_core::session::test_support::sandbox_needing_login(app_dir.path(), &mut inst);
     let state = crate::server::test_support::build_native_test_app_state(vec![inst]).await;
     // A previous run reported the agent's capabilities, so attachments are accepted.
     state
@@ -2822,7 +2835,7 @@ async fn sandbox_login_queue_keeps_http_prompt() {
         )
         .expect("seed the capabilities");
     state.acp_supervisor.hydrate_seqs([(id.clone(), 1)]);
-    let message = crate::session::test_support::login_required("claude").to_string();
+    let message = aoe_core::session::test_support::login_required("claude").to_string();
     let body = |response: Response| async move {
         let bytes = axum::body::to_bytes(response.into_body(), 4096)
             .await
@@ -2837,8 +2850,8 @@ async fn sandbox_login_queue_keeps_http_prompt() {
         axum::http::HeaderMap::new(),
         Ok(Json(PromptRequest {
             text: "caption".into(),
-            attachments: vec![crate::acp::protocol::PromptAttachmentUpload {
-                kind: crate::daemon::PromptAttachmentKind::Image,
+            attachments: vec![aoe_core::acp::protocol::PromptAttachmentUpload {
+                kind: aoe_core::daemon::PromptAttachmentKind::Image,
                 mime_type: "image/png".into(),
                 data: base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nfake"),
                 name: Some("shot.png".into()),
@@ -2857,13 +2870,13 @@ async fn sandbox_login_queue_keeps_http_prompt() {
             "error": "sandbox_login_required",
             "message": message,
             "tool": "claude",
-            "profile": crate::session::config::effective_profile(""),
+            "profile": aoe_core::session::config::effective_profile(""),
             "queued_id": "p-login",
         })
     );
     // The queue cannot advance, so the log carries the recovery guidance once: it names the
     // agent and the command to run.
-    let guidance = || -> Vec<(String, Option<crate::acp::state::StartupCause>)> {
+    let guidance = || -> Vec<(String, Option<aoe_core::acp::state::StartupCause>)> {
         state
             .acp_event_store
             .replay_from(&id, 0)
@@ -2879,10 +2892,10 @@ async fn sandbox_login_queue_keeps_http_prompt() {
         guidance(),
         vec![(
             message.clone(),
-            Some(crate::acp::state::StartupCause::SandboxLoginRequired {
+            Some(aoe_core::acp::state::StartupCause::SandboxLoginRequired {
                 tool: Some("claude".to_string()),
                 command: None,
-                profile: Some(crate::session::config::effective_profile("")),
+                profile: Some(aoe_core::session::config::effective_profile("")),
             })
         )]
     );
@@ -2912,7 +2925,7 @@ async fn sandbox_login_queue_keeps_http_prompt() {
     // The session is no longer dormant, so only a rate-limit park reaches `send_turn` again.
     assert!(state.acp_supervisor.publish_stopped_if_seq(
         &id,
-        crate::acp::state::RATE_LIMIT_EXHAUSTED_RETRIES_REASON,
+        aoe_core::acp::state::RATE_LIMIT_EXHAUSTED_RETRIES_REASON,
         2,
     ));
     let response = acp_prompt(
@@ -2957,7 +2970,7 @@ async fn sandbox_login_queue_keeps_http_prompt() {
 #[serial_test::serial]
 async fn a_refused_enqueue_keeps_the_pending_initial_turn_and_a_queued_one_supersedes_it() {
     use crate::server::session_service::{MAX_QUEUED_PROMPTS_PER_SESSION, MAX_QUEUED_TEXT_BYTES};
-    let _app = crate::session::test_support::isolate_app_dir();
+    let _app = aoe_core::session::test_support::isolate_app_dir();
     let post = |state: Arc<AppState>, id: String, text: String| async move {
         acp_prompt(
             State(state),
@@ -3001,7 +3014,7 @@ async fn a_refused_enqueue_keeps_the_pending_initial_turn_and_a_queued_one_super
                 &id,
                 "continuation".into(),
                 Vec::new(),
-                crate::daemon::PromptOrigin::Unknown,
+                aoe_core::daemon::PromptOrigin::Unknown,
             )
             .await;
         if fill {
@@ -3068,7 +3081,7 @@ async fn a_refused_enqueue_keeps_the_pending_initial_turn_and_a_queued_one_super
             &id,
             "continuation".into(),
             Vec::new(),
-            crate::daemon::PromptOrigin::Unknown,
+            aoe_core::daemon::PromptOrigin::Unknown,
         )
         .await;
     assert_eq!(
@@ -3090,10 +3103,10 @@ async fn a_refused_enqueue_keeps_the_pending_initial_turn_and_a_queued_one_super
 #[tokio::test]
 #[serial_test::serial]
 async fn hook_failure_after_a_newer_stop_refuses_the_promoted_prompt() {
-    let app_dir = crate::session::test_support::isolate_app_dir();
+    let app_dir = aoe_core::session::test_support::isolate_app_dir();
     let (_runtime, _calls) =
-        crate::session::test_support::failing_container_runtime(app_dir.path());
-    let _unset = crate::session::test_support::EnvGuard::unset(&[
+        aoe_core::session::test_support::failing_container_runtime(app_dir.path());
+    let _unset = aoe_core::session::test_support::EnvGuard::unset(&[
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
         "ANTHROPIC_AUTH_TOKEN",
@@ -3104,10 +3117,10 @@ async fn hook_failure_after_a_newer_stop_refuses_the_promoted_prompt() {
     std::fs::create_dir_all(&project).unwrap();
     let id = "sess-hook-newer-stop".to_string();
     settle_stop_fence(&id);
-    let stop_file = crate::process::worker_registry::workers_dir()
+    let stop_file = aoe_core::process::worker_registry::workers_dir()
         .unwrap()
         .join(format!("{id}.stop"));
-    crate::session::config::update_config(|c| {
+    aoe_core::session::config::update_config(|c| {
         c.host_hooks.before_start = vec![format!(
             "printf '{{\"pid\":1,\"generation\":9,\"token\":\"newer\"}}' > '{}'; exit 3",
             stop_file.display()
@@ -3116,7 +3129,7 @@ async fn hook_failure_after_a_newer_stop_refuses_the_promoted_prompt() {
     .unwrap();
     let mut inst = structured_instance(&id, true);
     inst.project_path = project.to_string_lossy().into_owned();
-    crate::session::test_support::sandbox_needing_login(app_dir.path(), &mut inst);
+    aoe_core::session::test_support::sandbox_needing_login(app_dir.path(), &mut inst);
     crate::server::test_support::seed_instances_on_disk_for_test(
         &inst.source_profile,
         vec![inst.clone()],
@@ -3137,7 +3150,7 @@ async fn hook_failure_after_a_newer_stop_refuses_the_promoted_prompt() {
         .queued_prompts_snapshot(&id)
         .await
         .is_empty());
-    assert!(crate::process::worker_registry::stop_requested(&id));
+    assert!(aoe_core::process::worker_registry::stop_requested(&id));
 }
 
 /// A `before_start` hook that fails during the send's admission is its own error: the text
@@ -3146,10 +3159,10 @@ async fn hook_failure_after_a_newer_stop_refuses_the_promoted_prompt() {
 #[tokio::test]
 #[serial_test::serial]
 async fn sandbox_login_send_keeps_the_turn_when_the_before_start_hook_fails() {
-    let app_dir = crate::session::test_support::isolate_app_dir();
+    let app_dir = aoe_core::session::test_support::isolate_app_dir();
     let (_runtime, _calls) =
-        crate::session::test_support::failing_container_runtime(app_dir.path());
-    let _unset = crate::session::test_support::EnvGuard::unset(&[
+        aoe_core::session::test_support::failing_container_runtime(app_dir.path());
+    let _unset = aoe_core::session::test_support::EnvGuard::unset(&[
         "CLAUDE_CODE_USE_BEDROCK",
         "CLAUDE_CODE_USE_VERTEX",
         "ANTHROPIC_AUTH_TOKEN",
@@ -3158,7 +3171,7 @@ async fn sandbox_login_send_keeps_the_turn_when_the_before_start_hook_fails() {
     ]);
     let project = app_dir.path().join("project");
     std::fs::create_dir_all(&project).unwrap();
-    crate::session::config::update_config(|c| {
+    aoe_core::session::config::update_config(|c| {
         c.host_hooks.before_start = vec!["echo sekret-token >&2; exit 3".into()]
     })
     .unwrap();
@@ -3166,7 +3179,7 @@ async fn sandbox_login_send_keeps_the_turn_when_the_before_start_hook_fails() {
     let mut inst = structured_instance(&id, true);
     inst.project_path = project.to_string_lossy().into_owned();
     inst.mark_idle_dormant();
-    crate::session::test_support::sandbox_needing_login(app_dir.path(), &mut inst);
+    aoe_core::session::test_support::sandbox_needing_login(app_dir.path(), &mut inst);
     crate::server::test_support::seed_instances_on_disk_for_test(
         &inst.source_profile,
         vec![inst.clone()],
@@ -3178,7 +3191,7 @@ async fn sandbox_login_send_keeps_the_turn_when_the_before_start_hook_fails() {
             &id,
             "continuation".into(),
             Vec::new(),
-            crate::daemon::PromptOrigin::Unknown,
+            aoe_core::daemon::PromptOrigin::Unknown,
         )
         .await;
 
@@ -3234,7 +3247,7 @@ async fn a_prompt_to_a_session_waiting_on_a_missing_container_is_queued() {
     ];
     let mut failures = Vec::new();
     for (name, stop_file, parked, unreadable) in rows {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let id = "sess-gone-queued";
         let (state, launches) = failing_start_state(id, false).await;
         let _runtime =
@@ -3246,7 +3259,7 @@ async fn a_prompt_to_a_session_waiting_on_a_missing_container_is_queued() {
         state.acp_supervisor.publish_startup_error_with_cause(
             id,
             "the container is gone".into(),
-            Some(crate::acp::state::StartupCause::ContainerMissing),
+            Some(aoe_core::acp::state::StartupCause::ContainerMissing),
         );
         state.acp_supervisor.flush_events();
         if stop_file {
@@ -3254,14 +3267,14 @@ async fn a_prompt_to_a_session_waiting_on_a_missing_container_is_queued() {
         }
 
         state.instances.write().await[0].pending_initial_turn =
-            Some(crate::session::PendingInitialTurn {
+            Some(aoe_core::session::PendingInitialTurn {
                 text: "queued before the prompt".to_string(),
                 attachments: Vec::new(),
                 synthesized: true,
                 error: None,
                 error_code: None,
                 id: String::new(),
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
                 origin_session: None,
             });
         seed_native_row(&state).await;
@@ -3279,7 +3292,7 @@ async fn a_prompt_to_a_session_waiting_on_a_missing_container_is_queued() {
                 queued_prompt_id: None,
                 no_revive: false,
                 refuse_if_ignored: false,
-                origin: crate::daemon::PromptOrigin::Cli,
+                origin: aoe_core::daemon::PromptOrigin::Cli,
             },
         )
         .await;
@@ -3310,7 +3323,7 @@ async fn a_prompt_to_a_session_waiting_on_a_missing_container_is_queued() {
             .pending_initial_turn
             .is_none();
         if (queued, rows_queued, launched, worker, superseded)
-            != (true, 1, 0, crate::daemon::AcpWorkerState::Absent, true)
+            != (true, 1, 0, aoe_core::daemon::AcpWorkerState::Absent, true)
         {
             failures.push(format!(
                 "{name}: (queued, rows in the queue, launches, worker, pending turn superseded) = ({queued}, {rows_queued}, {launched}, {worker:?}, {superseded}), refused as a revival: {refused}"
@@ -3324,23 +3337,23 @@ async fn a_prompt_to_a_session_waiting_on_a_missing_container_is_queued() {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_prompt_whose_container_vanishes_before_the_send_is_queued() {
-    let home = crate::session::test_support::isolate_app_dir();
-    let (_runtime, _) = crate::session::test_support::vanishing_container_runtime(home.path());
+    let home = aoe_core::session::test_support::isolate_app_dir();
+    let (_runtime, _) = aoe_core::session::test_support::vanishing_container_runtime(home.path());
     let id = "sess-vanishing";
     let (state, launches) = failing_start_state(id, true).await;
-    crate::session::test_support::sandbox_needing_login(
+    aoe_core::session::test_support::sandbox_needing_login(
         home.path(),
         &mut state.instances.write().await[0],
     );
     state.instances.write().await[0].pending_initial_turn =
-        Some(crate::session::PendingInitialTurn {
+        Some(aoe_core::session::PendingInitialTurn {
             text: "queued before the prompt".to_string(),
             attachments: Vec::new(),
             synthesized: true,
             error: None,
             error_code: None,
             id: String::new(),
-            origin: crate::daemon::PromptOrigin::Unknown,
+            origin: aoe_core::daemon::PromptOrigin::Unknown,
             origin_session: None,
         });
     seed_native_row(&state).await;
@@ -3348,7 +3361,7 @@ async fn a_prompt_whose_container_vanishes_before_the_send_is_queued() {
     state.acp_supervisor.publish_startup_error_with_cause(
         id,
         "the container is gone".into(),
-        Some(crate::acp::state::StartupCause::ContainerMissing),
+        Some(aoe_core::acp::state::StartupCause::ContainerMissing),
     );
 
     let submitted = submit_prompt(
@@ -3362,7 +3375,7 @@ async fn a_prompt_whose_container_vanishes_before_the_send_is_queued() {
             queued_prompt_id: None,
             no_revive: false,
             refuse_if_ignored: false,
-            origin: crate::daemon::PromptOrigin::Cli,
+            origin: aoe_core::daemon::PromptOrigin::Cli,
         },
     )
     .await;
@@ -3387,7 +3400,7 @@ async fn a_prompt_whose_container_vanishes_before_the_send_is_queued() {
 #[tokio::test]
 #[serial_test::serial]
 async fn diff_comments_do_not_start_a_session_waiting_on_a_missing_container() {
-    let home = crate::session::test_support::isolate_app_dir();
+    let home = aoe_core::session::test_support::isolate_app_dir();
     let id = "sess-gone-diff";
     let (state, launches) = failing_start_state(id, false).await;
     let _runtime =
@@ -3396,7 +3409,7 @@ async fn diff_comments_do_not_start_a_session_waiting_on_a_missing_container() {
     state.acp_supervisor.publish_startup_error_with_cause(
         id,
         "the container is gone".into(),
-        Some(crate::acp::state::StartupCause::ContainerMissing),
+        Some(aoe_core::acp::state::StartupCause::ContainerMissing),
     );
     // The detached start holds a `SessionService` clone until it ends.
     let refs_at_rest = Arc::strong_count(&state.session_service);

@@ -5,16 +5,16 @@ use clap::{Args, Subcommand};
 use serde::Serialize;
 use std::collections::HashSet;
 
-use crate::daemon::{
+use aoe_core::daemon::{
     ApiErrorCode, DaemonClient, DaemonClientError, RestartSessionBody, RestoreOutcome,
     RuntimeHealth, RuntimeInfo, SessionMutation, SessionResponse, UpdateArchiveBody,
     UpdateHiddenBody, UpdateSnoozeBody, RUNTIME_PROTOCOL_VERSION,
 };
-use crate::session::rename_transaction::{
+use aoe_core::session::rename_transaction::{
     apply_worktree_edit, ensure_unique, rekey_tmux, rekey_warning, worktree_edit_gate,
     WorktreeChange,
 };
-use crate::session::{
+use aoe_core::session::{
     acquire_session_identity_lock, is_terminated, GroupTree, Instance, ResumeIntent, StartOutcome,
     Status, Storage,
 };
@@ -439,9 +439,9 @@ pub async fn run(profile: &str, command: SessionCommands) -> Result<()> {
 }
 
 async fn set_pin(profile: &str, args: SessionIdArgs, pinned: bool) -> Result<()> {
-    use crate::acp::client::{discovery::discover_env, HttpClient};
     use crate::cli::daemon_start::require_local_read_daemon;
-    use crate::daemon::{
+    use aoe_core::acp::client::{discovery::discover_env, HttpClient};
+    use aoe_core::daemon::{
         DaemonClientError, RuntimeHealth, UpdatePinBody, RUNTIME_PROTOCOL_VERSION,
     };
 
@@ -560,7 +560,7 @@ async fn restore_session(profile: &str, args: SessionIdArgs) -> Result<()> {
 }
 
 async fn empty_trash(profile: &str) -> Result<()> {
-    use crate::daemon::{EmptyTrashBody, GroupSessionFailureCode, PurgeOutcome};
+    use aoe_core::daemon::{EmptyTrashBody, GroupSessionFailureCode, PurgeOutcome};
 
     let (client, epoch) = super::group::daemon_client().await?;
     let profile = if profile.is_empty() {
@@ -660,7 +660,7 @@ async fn empty_trash(profile: &str) -> Result<()> {
 
 async fn snooze_session(profile: &str, args: SnoozeArgs) -> Result<()> {
     if let Some(minutes) = args.minutes {
-        crate::session::validate_snooze_duration(minutes as u64)
+        aoe_core::session::validate_snooze_duration(minutes as u64)
             .map_err(|e| anyhow::anyhow!("{e}"))?;
     }
     let (daemon, info, row) =
@@ -703,18 +703,18 @@ fn refusal(error: DaemonClientError) -> anyhow::Error {
         DaemonClientError::Status {
             code: Some(ApiErrorCode::SessionTrashed),
             ..
-        } => anyhow::anyhow!(crate::session::StartBlocked::Trashed),
+        } => anyhow::anyhow!(aoe_core::session::StartBlocked::Trashed),
         DaemonClientError::Status {
             code: Some(ApiErrorCode::SessionArchived),
             ..
-        } => anyhow::anyhow!(crate::session::StartBlocked::Archived),
+        } => anyhow::anyhow!(aoe_core::session::StartBlocked::Archived),
         DaemonClientError::Status {
             code: Some(ApiErrorCode::InvalidSnoozeDuration),
             ..
         } => anyhow::anyhow!(
             "session.snooze_duration_minutes could not be read from the profile config or is \
              outside 1..{}; fix the config or pass --minutes",
-            crate::session::config::SNOOZE_MAX_MINUTES
+            aoe_core::session::config::SNOOZE_MAX_MINUTES
         ),
         error => anyhow::anyhow!("{}", super::terminal_text(&error.to_string())),
     }
@@ -739,9 +739,9 @@ fn restore_refusal(error: DaemonClientError) -> anyhow::Error {
 }
 
 async fn start_session(profile: &str, args: SessionIdArgs) -> Result<()> {
-    use crate::acp::client::HttpClient;
     use crate::cli::daemon_start::require_config_daemon;
-    use crate::daemon::{StartSessionBody, TerminalSize, TerminalStartOutcome};
+    use aoe_core::acp::client::HttpClient;
+    use aoe_core::daemon::{StartSessionBody, TerminalSize, TerminalStartOutcome};
 
     anyhow::ensure!(
         !matches!(
@@ -763,7 +763,7 @@ async fn start_session(profile: &str, args: SessionIdArgs) -> Result<()> {
         row_from_snapshot(daemon, Some(profile), pick_by_identifier(&args.identifier))
             .await
             .map_err(sanitize_start_error)?;
-    bail_if_structured(row.view == crate::daemon::View::Structured, "start")?;
+    bail_if_structured(row.view == aoe_core::daemon::View::Structured, "start")?;
     anyhow::ensure!(
         info.cli_terminal_start,
         "Daemon does not support CLI Terminal start; upgrade it if needed, then run `aoe serve --restart` on the Daemon host, or restart its foreground process or service"
@@ -771,7 +771,7 @@ async fn start_session(profile: &str, args: SessionIdArgs) -> Result<()> {
     if local {
         verify_terminal_socket(info.tmux_socket.as_deref(), "started")?;
     }
-    let size = crate::terminal::get_size().and_then(|(cols, rows)| {
+    let size = aoe_core::terminal::get_size().and_then(|(cols, rows)| {
         Some(TerminalSize {
             cols: std::num::NonZeroU16::new(cols)?,
             rows: std::num::NonZeroU16::new(rows)?,
@@ -840,7 +840,7 @@ fn unknown_start_outcome(error: DaemonClientError, id: &str) -> anyhow::Error {
     ))
 }
 
-fn bail_if_acp(inst: &crate::session::Instance, verb: &str) -> Result<()> {
+fn bail_if_acp(inst: &aoe_core::session::Instance, verb: &str) -> Result<()> {
     bail_if_structured(inst.is_structured(), verb)
 }
 
@@ -885,10 +885,10 @@ fn already_imported(instances: &[Instance], id: &str) -> bool {
 }
 
 fn build_import_instance(
-    s: &crate::session::claude_import::ClaudeSessionSummary,
+    s: &aoe_core::session::claude_import::ClaudeSessionSummary,
     structured: bool,
     group: &str,
-    session_config: &crate::session::config::SessionConfig,
+    session_config: &aoe_core::session::config::SessionConfig,
 ) -> Instance {
     let title = s.title.clone().unwrap_or_else(|| {
         let short = s.session_id.get(..8).unwrap_or(s.session_id.as_str());
@@ -896,7 +896,7 @@ fn build_import_instance(
     });
     let mut inst = Instance::new(&title, &s.cwd);
     inst.tool = "claude".to_string();
-    crate::session::builder::apply_agent_launch_config(&mut inst, session_config, "", "", None);
+    aoe_core::session::builder::apply_agent_launch_config(&mut inst, session_config, "", "", None);
     if !group.is_empty() {
         inst.group_path = group.to_string();
     }
@@ -906,25 +906,25 @@ fn build_import_instance(
 
 fn apply_import_mode(
     inst: &mut Instance,
-    s: &crate::session::claude_import::ClaudeSessionSummary,
+    s: &aoe_core::session::claude_import::ClaudeSessionSummary,
     structured: bool,
 ) {
-    let binding = crate::session::ConversationBinding {
+    let binding = aoe_core::session::ConversationBinding {
         session_id: s.session_id.clone(),
-        execution: Some(crate::session::ExecutionBinding {
+        execution: Some(aoe_core::session::ExecutionBinding {
             agent: "claude".into(),
             stores: vec![s.config_dir.clone()],
             configuration: Vec::new(),
-            cwd: crate::session::capture::canonicalize_or_raw(&s.cwd),
+            cwd: aoe_core::session::capture::canonicalize_or_raw(&s.cwd),
             filesystem: "host".into(),
             cwd_filesystem: "host".into(),
             exported_default_store: Some(true),
         }),
-        provenance: crate::session::ConversationProvenance::Imported,
+        provenance: aoe_core::session::ConversationProvenance::Imported,
         transcript_path: None,
     };
     if structured {
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         inst.acp_session_id = Some(s.session_id.clone());
         inst.agent_session_id = Some(s.session_id.clone());
         inst.agent_session_binding = Some(binding);
@@ -935,20 +935,21 @@ fn apply_import_mode(
     }
 }
 
-fn structured_import_refusal(registry: &crate::acp::AgentRegistry) -> Option<&'static str> {
-    (!crate::session::claude_import::disk_import_allowed(registry, "claude")).then_some(
+fn structured_import_refusal(registry: &aoe_core::acp::AgentRegistry) -> Option<&'static str> {
+    (!aoe_core::session::claude_import::disk_import_allowed(registry, "claude")).then_some(
         "the Claude adapter is provided by a plugin, so Claude's bundled conversation store \
          does not apply to structured sessions; import without --structured to resume in a terminal",
     )
 }
 
 async fn import_sessions(profile: &str, args: ImportArgs) -> Result<()> {
-    use crate::session::claude_import::{scan_sessions, sessions_under_paths};
-    use crate::session::import::{worktree_dir_markers, Owned, MAX_SESSIONS};
+    use aoe_core::session::claude_import::{scan_sessions, sessions_under_paths};
+    use aoe_core::session::import::{worktree_dir_markers, Owned, MAX_SESSIONS};
 
     let structured = args.structured;
     if structured {
-        if let Some(msg) = structured_import_refusal(&crate::acp::AgentRegistry::with_defaults()) {
+        if let Some(msg) = structured_import_refusal(&aoe_core::acp::AgentRegistry::with_defaults())
+        {
             bail!(msg);
         }
     }
@@ -1031,7 +1032,7 @@ async fn import_sessions(profile: &str, args: ImportArgs) -> Result<()> {
     let session_configs: Vec<_> = to_import
         .iter()
         .map(|s| {
-            crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+            aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
                 profile,
                 std::path::Path::new(&s.cwd),
             )
@@ -1045,7 +1046,7 @@ async fn import_sessions(profile: &str, args: ImportArgs) -> Result<()> {
             if already_imported(all_instances, &s.session_id) {
                 continue;
             }
-            if crate::git::GitWorktree::is_within_purging(std::path::Path::new(&s.cwd)) {
+            if aoe_core::git::GitWorktree::is_within_purging(std::path::Path::new(&s.cwd)) {
                 eprintln!("Skipping {}: its project path is being purged", s.cwd);
                 continue;
             }
@@ -1061,7 +1062,7 @@ async fn import_sessions(profile: &str, args: ImportArgs) -> Result<()> {
         Ok(ids)
     })?;
 
-    crate::tips::record_session_creations(created_ids.len());
+    aoe_core::tips::record_session_creations(created_ids.len());
     println!("✓ Imported {} session(s).", created_ids.len());
 
     if structured {
@@ -1085,7 +1086,7 @@ async fn import_sessions(profile: &str, args: ImportArgs) -> Result<()> {
 
 fn launch_imported(profile: &str, ids: &[String]) -> Result<()> {
     let storage = Storage::open_unwatched(profile)?;
-    let file_watch = crate::file_watch::FileWatchService::noop();
+    let file_watch = aoe_core::file_watch::FileWatchService::noop();
     for id in ids {
         let (instances, _groups) = storage.load_with_groups()?;
         let Some(inst) = instances.iter().find(|i| &i.id == id) else {
@@ -1093,14 +1094,14 @@ fn launch_imported(profile: &str, ids: &[String]) -> Result<()> {
         };
         let mut working = inst.clone();
         working.source_profile = profile.to_string();
-        if let Err(e) = working.start_with_size(crate::terminal::get_size()) {
+        if let Err(e) = working.start_with_size(aoe_core::terminal::get_size()) {
             eprintln!("Warning: failed to start {}: {e}", working.title);
             continue;
         }
-        crate::session::sync::capture_launched_session_id_blocking(
+        aoe_core::session::sync::capture_launched_session_id_blocking(
             &mut working,
             &file_watch,
-            crate::session::sync::CLI_SESSION_ID_CAPTURE_TIMEOUT,
+            aoe_core::session::sync::CLI_SESSION_ID_CAPTURE_TIMEOUT,
             true,
         );
         let wid = working.id.clone();
@@ -1116,9 +1117,9 @@ fn launch_imported(profile: &str, ids: &[String]) -> Result<()> {
 }
 
 async fn stop_session(profile: &str, args: SessionIdArgs) -> Result<()> {
-    use crate::acp::client::HttpClient;
     use crate::cli::daemon_start::require_config_daemon;
-    use crate::daemon::{StopTerminalBody, StopTerminalOutcome};
+    use aoe_core::acp::client::HttpClient;
+    use aoe_core::daemon::{StopTerminalBody, StopTerminalOutcome};
 
     anyhow::ensure!(
         !matches!(
@@ -1137,7 +1138,7 @@ async fn stop_session(profile: &str, args: SessionIdArgs) -> Result<()> {
     )
     .await?;
     anyhow::ensure!(
-        row.view == crate::daemon::View::Terminal,
+        row.view == aoe_core::daemon::View::Terminal,
         "`aoe session stop` only stops Terminal sessions; use `aoe acp stop` for Structured sessions"
     );
     anyhow::ensure!(
@@ -1180,7 +1181,7 @@ async fn stop_session(profile: &str, args: SessionIdArgs) -> Result<()> {
 
 fn verify_terminal_socket(socket: Option<&str>, action: &str) -> Result<()> {
     let expected = std::path::Path::new(socket.context("The Daemon's tmux socket is unknown")?);
-    let matches = crate::tmux::native_socket_locator().is_some_and(|local| {
+    let matches = aoe_core::tmux::native_socket_locator().is_some_and(|local| {
         local == expected
             || local.canonicalize().is_ok_and(|local| {
                 expected
@@ -1203,9 +1204,9 @@ async fn restart_session_dispatch(profile: &str, args: RestartArgs) -> Result<()
         .identifier
         .ok_or_else(|| anyhow::anyhow!("session identifier required (or pass --all)"))?;
     if args.tool.is_some() || args.to_profile.is_some() {
-        let body = crate::daemon::RestartSessionBody {
-            size: crate::terminal::get_size().and_then(|(cols, rows)| {
-                Some(crate::daemon::TerminalSize {
+        let body = aoe_core::daemon::RestartSessionBody {
+            size: aoe_core::terminal::get_size().and_then(|(cols, rows)| {
+                Some(aoe_core::daemon::TerminalSize {
                     cols: std::num::NonZeroU16::new(cols)?,
                     rows: std::num::NonZeroU16::new(rows)?,
                 })
@@ -1228,7 +1229,7 @@ pub(super) async fn daemon_row<R>(
     pick: impl FnOnce(&[SessionResponse]) -> Result<R>,
 ) -> Result<(DaemonClient, RuntimeInfo, R)> {
     let client =
-        crate::acp::client::HttpClient::new(crate::cli::daemon_start::require_daemon().await?)?;
+        aoe_core::acp::client::HttpClient::new(crate::cli::daemon_start::require_daemon().await?)?;
     row_from_snapshot(client.daemon_client().await?, profile, pick).await
 }
 
@@ -1248,7 +1249,7 @@ async fn snapshot_row<R>(
     info: &RuntimeInfo,
     profile: Option<&str>,
     pick: impl FnOnce(&[SessionResponse]) -> Result<R>,
-) -> Result<(crate::daemon::RuntimeCursor, R)> {
+) -> Result<(aoe_core::daemon::RuntimeCursor, R)> {
     anyhow::ensure!(
         info.protocol_version == RUNTIME_PROTOCOL_VERSION && info.health == RuntimeHealth::Healthy,
         "Daemon runtime is not ready"
@@ -1267,7 +1268,7 @@ async fn snapshot_row<R>(
 fn runtime_profile<'a>(
     profile: &'a str,
     default_profile: &'a str,
-    profiles: &[crate::daemon::ProfileSnapshot],
+    profiles: &[aoe_core::daemon::ProfileSnapshot],
 ) -> Result<&'a str> {
     if profile.is_empty() {
         Ok(default_profile)
@@ -1320,7 +1321,7 @@ async fn restart_all_sessions(profile: &str, parallel: usize) -> Result<()> {
     let current_tmux_session = current_tmux_session_for_restart_all()?;
     let current_instance = current_tmux_session.as_ref().and_then(|tmux_session| {
         instances.iter().find(|instance| {
-            crate::tmux::agent_session_belongs_to_marked(
+            aoe_core::tmux::agent_session_belongs_to_marked(
                 &tmux_session.name,
                 tmux_session.kind,
                 &instance.id,
@@ -1346,10 +1347,10 @@ async fn restart_all_sessions(profile: &str, parallel: usize) -> Result<()> {
     }
 
     let total = target_ids.len();
-    let size = crate::terminal::get_size();
+    let size = aoe_core::terminal::get_size();
     let parallel = parallel.max(1);
 
-    let mut targets: Vec<crate::session::Instance> = Vec::with_capacity(total);
+    let mut targets: Vec<aoe_core::session::Instance> = Vec::with_capacity(total);
     for id in &target_ids {
         if let Some(inst) = instances.iter().find(|i| &i.id == id) {
             let mut clone = inst.clone();
@@ -1361,7 +1362,7 @@ async fn restart_all_sessions(profile: &str, parallel: usize) -> Result<()> {
     let semaphore = std::sync::Arc::new(tokio::sync::Semaphore::new(parallel));
     let mut join_set: tokio::task::JoinSet<(
         String,
-        Option<crate::session::Instance>,
+        Option<aoe_core::session::Instance>,
         Result<StartOutcome>,
     )> = tokio::task::JoinSet::new();
 
@@ -1381,11 +1382,11 @@ async fn restart_all_sessions(profile: &str, parallel: usize) -> Result<()> {
                         | StartOutcome::Resumed
                         | StartOutcome::FreshAfterFailedResume { .. })
                 ) {
-                    let file_watch = crate::file_watch::FileWatchService::noop();
-                    crate::session::sync::capture_launched_session_id_blocking(
+                    let file_watch = aoe_core::file_watch::FileWatchService::noop();
+                    aoe_core::session::sync::capture_launched_session_id_blocking(
                         &mut inst,
                         &file_watch,
-                        crate::session::sync::CLI_SESSION_ID_CAPTURE_TIMEOUT,
+                        aoe_core::session::sync::CLI_SESSION_ID_CAPTURE_TIMEOUT,
                         false,
                     );
                 }
@@ -1406,13 +1407,13 @@ async fn restart_all_sessions(profile: &str, parallel: usize) -> Result<()> {
     let mut succeeded: Vec<(String, String)> = Vec::new();
     let mut failed: Vec<(String, String)> = Vec::new();
     let mut fresh_after_failed_resume: Vec<(String, String)> = Vec::new();
-    let mut restarted: Vec<crate::session::Instance> = Vec::new();
+    let mut restarted: Vec<aoe_core::session::Instance> = Vec::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
     while let Some(joined) = join_set.join_next().await {
         let (title, inst_opt, result) = joined.expect("JoinSet shouldn't panic on join itself");
         // Archived or trashed after selection: the launch refused before touching anything.
         if let Err(e) = &result {
-            if let Some(blocked) = e.downcast_ref::<crate::session::StartBlocked>() {
+            if let Some(blocked) = e.downcast_ref::<aoe_core::session::StartBlocked>() {
                 skipped.push((title, blocked.to_string()));
                 continue;
             }
@@ -1496,31 +1497,31 @@ async fn restart_all_sessions(profile: &str, parallel: usize) -> Result<()> {
     Ok(())
 }
 
-fn current_tmux_session_for_restart_all() -> Result<Option<crate::tmux::CurrentTmuxSession>> {
-    crate::tmux::current_session_for_current_pane().map_err(|error| {
+fn current_tmux_session_for_restart_all() -> Result<Option<aoe_core::tmux::CurrentTmuxSession>> {
+    aoe_core::tmux::current_session_for_current_pane().map_err(|error| {
         anyhow::anyhow!(
             "Could not determine the current tmux session; refusing `session restart --all`: {error}"
         )
     })
 }
 
-fn is_restart_all_target(instance: &crate::session::Instance) -> bool {
-    use crate::session::Status;
+fn is_restart_all_target(instance: &aoe_core::session::Instance) -> bool {
+    use aoe_core::session::Status;
     !matches!(instance.status, Status::Deleting | Status::Creating)
         && !instance.is_structured()
         && instance.ensure_startable().is_ok()
 }
 
 fn pick_targets_for_restart_all(
-    instances: &[crate::session::Instance],
-    current_tmux_session: Option<&crate::tmux::CurrentTmuxSession>,
+    instances: &[aoe_core::session::Instance],
+    current_tmux_session: Option<&aoe_core::tmux::CurrentTmuxSession>,
 ) -> Vec<String> {
     instances
         .iter()
         .filter(|instance| is_restart_all_target(instance))
         .filter(|instance| {
             !current_tmux_session.is_some_and(|tmux_session| {
-                crate::tmux::agent_session_belongs_to_marked(
+                aoe_core::tmux::agent_session_belongs_to_marked(
                     &tmux_session.name,
                     tmux_session.kind,
                     &instance.id,
@@ -1541,9 +1542,9 @@ async fn restart_session(profile: &str, args: SessionIdArgs) -> Result<()> {
     working.source_profile = profile.to_string();
 
     let resume_result = match working.restart_with_retry_notice(
-        crate::terminal::get_size(),
+        aoe_core::terminal::get_size(),
         false,
-        crate::session::ResumeAttemptPolicy::HonorAutoResumeSetting,
+        aoe_core::session::ResumeAttemptPolicy::HonorAutoResumeSetting,
         || eprintln!("Restart finalization is pending. Retrying…"),
     )? {
         StartOutcome::Indeterminate { cause } => bail!("{}", cause.message()),
@@ -1554,11 +1555,11 @@ async fn restart_session(profile: &str, args: SessionIdArgs) -> Result<()> {
     let title = working.title.clone();
     let session_id = working.id.clone();
 
-    let file_watch = crate::file_watch::FileWatchService::noop();
-    crate::session::sync::capture_launched_session_id_blocking(
+    let file_watch = aoe_core::file_watch::FileWatchService::noop();
+    aoe_core::session::sync::capture_launched_session_id_blocking(
         &mut working,
         &file_watch,
-        crate::session::sync::CLI_SESSION_ID_CAPTURE_TIMEOUT,
+        aoe_core::session::sync::CLI_SESSION_ID_CAPTURE_TIMEOUT,
         true,
     );
 
@@ -1612,7 +1613,7 @@ async fn attach_session(profile: &str, args: SessionIdArgs) -> Result<()> {
 
     let inst = super::resolve_session(&args.identifier, &instances)?;
     bail_if_acp(inst, "attach")?;
-    let tmux_session = crate::tmux::Session::new(&inst.id, &inst.title)?;
+    let tmux_session = aoe_core::tmux::Session::new(&inst.id, &inst.title)?;
 
     if !tmux_session.exists() {
         bail!(
@@ -1660,11 +1661,11 @@ fn wait_decision(
 fn confirmed_terminated(inst: &Instance) -> bool {
     let existence = inst
         .tmux_session()
-        .map_or(crate::tmux::SessionExistence::Unknown, |s| s.existence());
+        .map_or(aoe_core::tmux::SessionExistence::Unknown, |s| s.existence());
     is_terminated(
         inst.status,
         &inst.last_error,
-        inst.has_fresh_launch_reservation(crate::time::Timestamp::now()),
+        inst.has_fresh_launch_reservation(aoe_core::time::Timestamp::now()),
         existence,
     )
 }
@@ -1683,14 +1684,14 @@ async fn wait_session(profile: &str, args: WaitArgs) -> Result<()> {
     let inst = super::resolve_session(&args.identifier, &instances)?;
     bail_if_acp(inst, "wait")?;
     let mut live = inst.clone();
-    crate::session::config::profile_config::resolve_config_or_warn(profile);
+    aoe_core::session::config::profile_config::resolve_config_or_warn(profile);
 
     let targets: Vec<Status> = args.until.iter().map(|s| (*s).into()).collect();
     let timeout = std::time::Duration::from_millis(args.timeout);
     let start = std::time::Instant::now();
     let mut first = true;
     loop {
-        crate::tmux::refresh_session_cache();
+        aoe_core::tmux::refresh_session_cache();
         // The first poll must decide on its own; later polls share one detection state so a
         // Running to Idle transition can be confirmed by a second observation.
         if first {
@@ -1708,7 +1709,7 @@ async fn wait_session(profile: &str, args: WaitArgs) -> Result<()> {
         tracing::debug!(target: "cli.session", "wait poll status={}", live.status.as_str());
         let elapsed = start.elapsed();
         // The poll may have lost a vanishing pane; reread liveness before deciding.
-        crate::tmux::refresh_session_cache();
+        aoe_core::tmux::refresh_session_cache();
         match wait_decision(
             live.status,
             &targets,
@@ -1746,12 +1747,12 @@ async fn capture_session(profile: &str, args: CaptureArgs) -> Result<()> {
     } else {
         let current_session = std::env::var("TMUX_PANE")
             .ok()
-            .and_then(|_| crate::tmux::get_current_session_name());
+            .and_then(|_| aoe_core::tmux::get_current_session_name());
 
         if let Some(session_name) = current_session {
             instances
                 .iter()
-                .find(|i| crate::tmux::agent_session_belongs_to(&session_name, &i.id))
+                .find(|i| aoe_core::tmux::agent_session_belongs_to(&session_name, &i.id))
                 .ok_or_else(|| {
                     anyhow::anyhow!("Current tmux session is not an Agent of Empires session")
                 })?
@@ -1760,7 +1761,7 @@ async fn capture_session(profile: &str, args: CaptureArgs) -> Result<()> {
         }
     };
 
-    crate::session::config::profile_config::resolve_config_or_warn(profile);
+    aoe_core::session::config::profile_config::resolve_config_or_warn(profile);
 
     if inst.is_structured() {
         eprintln!(
@@ -1769,7 +1770,7 @@ async fn capture_session(profile: &str, args: CaptureArgs) -> Result<()> {
         );
     }
 
-    let tmux_session = crate::tmux::Session::new(&inst.id, &inst.title)?;
+    let tmux_session = aoe_core::tmux::Session::new(&inst.id, &inst.title)?;
 
     let (content, status) = if !tmux_session.exists() {
         (String::new(), "stopped".to_string())
@@ -1777,7 +1778,7 @@ async fn capture_session(profile: &str, args: CaptureArgs) -> Result<()> {
         let raw = tmux_session.capture_pane(args.lines)?;
         let status = captured_status(profile, inst, &tmux_session, &raw, args.lines);
         let content = if args.strip_ansi {
-            crate::tmux::utils::strip_ansi(&raw)
+            aoe_core::tmux::utils::strip_ansi(&raw)
         } else {
             raw
         };
@@ -1806,7 +1807,7 @@ async fn capture_session(profile: &str, args: CaptureArgs) -> Result<()> {
 fn captured_status(
     profile: &str,
     inst: &Instance,
-    session: &crate::tmux::Session,
+    session: &aoe_core::tmux::Session,
     raw: &str,
     lines: usize,
 ) -> Status {
@@ -1816,9 +1817,9 @@ fn captured_status(
         status.unwrap_or(inst.status)
     } else {
         let rules_tool =
-            crate::tmux::status_rules::detection_tool(profile, &inst.tool, &inst.detect_as);
-        let hook = crate::hooks::read_hook_status(&inst.id)
-            .filter(|_| !crate::tmux::status_rules::has_rules(profile, &rules_tool));
+            aoe_core::tmux::status_rules::detection_tool(profile, &inst.tool, &inst.detect_as);
+        let hook = aoe_core::hooks::read_hook_status(&inst.id)
+            .filter(|_| !aoe_core::tmux::status_rules::has_rules(profile, &rules_tool));
         match hook {
             Some(status) => status,
             None => session
@@ -1857,12 +1858,12 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
     } else {
         let current_session = std::env::var("TMUX_PANE")
             .ok()
-            .and_then(|_| crate::tmux::get_current_session_name());
+            .and_then(|_| aoe_core::tmux::get_current_session_name());
 
         if let Some(session_name) = current_session {
             instances
                 .iter()
-                .find(|i| crate::tmux::agent_session_belongs_to(&session_name, &i.id))
+                .find(|i| aoe_core::tmux::agent_session_belongs_to(&session_name, &i.id))
                 .cloned()
                 .ok_or_else(|| {
                     anyhow::anyhow!("Current tmux session is not an Agent of Empires session")
@@ -1879,7 +1880,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
     let _identity_lock = acquire_session_identity_lock()?;
     let _session_title_lock = if session_lock_required {
         Some(
-            crate::session::acquire_session_title_lock(&id)
+            aoe_core::session::acquire_session_title_lock(&id)
                 .context("failed to acquire session title lock")?,
         )
     } else {
@@ -1900,7 +1901,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
         .find(|instance| instance.id == id)
         .ok_or_else(|| anyhow::anyhow!("Session not found: {}", id))?;
     let mut inst = inst.clone();
-    if let Err(error) = crate::session::worktree_reconcile::reconcile_and_persist_locked(
+    if let Err(error) = aoe_core::session::worktree_reconcile::reconcile_and_persist_locked(
         &storage,
         &mut inst,
         &mut Default::default(),
@@ -1916,11 +1917,11 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
         .to_string();
     let new_group = args.group.as_ref().map(|g| g.trim().to_string());
 
-    let config = crate::session::config::profile_config::resolve_config_or_warn(profile);
+    let config = aoe_core::session::config::profile_config::resolve_config_or_warn(profile);
     let tied = inst.tie_workdir_applies(config.session.tie_workdir_to_name);
     let tied_edit = args.branch.is_none() && tied && (args.title.is_some() || args.rename_branch);
     let duplicate_path = if tied_edit {
-        crate::session::worktree_edit::derived_worktree_path(
+        aoe_core::session::worktree_edit::derived_worktree_path(
             std::path::Path::new(&inst.project_path),
             &effective_title,
         )
@@ -1946,7 +1947,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
                 name == info.branch
                     && std::path::Path::new(main_repo).canonicalize().ok().as_ref() == Some(&repo)
             };
-            for other_profile in crate::session::list_profiles()? {
+            for other_profile in aoe_core::session::list_profiles()? {
                 let rows = Storage::open_unwatched(&other_profile)?.load()?;
                 if rows.iter().any(|other| {
                     other.id != id
@@ -1971,7 +1972,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
                 }
             }
         }
-        if crate::session::worktree_edit::rename_worktree_branch(
+        if aoe_core::session::worktree_edit::rename_worktree_branch(
             info,
             std::path::Path::new(&inst.project_path),
             branch,
@@ -1984,12 +1985,12 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
             .worktree_info
             .clone()
             .expect("tie_workdir_applies implies worktree_info is Some");
-        let leaf = crate::session::worktree_edit::worktree_leaf_from_title(&effective_title);
-        let moves_worktree = crate::session::worktree_edit::worktree_move_required(
+        let leaf = aoe_core::session::worktree_edit::worktree_leaf_from_title(&effective_title);
+        let moves_worktree = aoe_core::session::worktree_edit::worktree_move_required(
             std::path::Path::new(&current_path),
             &leaf,
         );
-        let renames_branch = crate::session::worktree_edit::worktree_branch_rename_required(
+        let renames_branch = aoe_core::session::worktree_edit::worktree_branch_rename_required(
             &worktree_info,
             &leaf,
             args.rename_branch,
@@ -1998,7 +1999,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
         if moves_worktree || renames_branch {
             let mut live = inst.clone();
             live.source_profile = profile.to_string();
-            crate::tmux::refresh_session_cache();
+            aoe_core::tmux::refresh_session_cache();
             live.update_status_with_metadata(None, None);
             worktree_edit_gate(
                 &id,
@@ -2012,7 +2013,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
             )?;
         }
         match apply_worktree_edit(
-            crate::session::worktree_edit::WorktreeEditRequest {
+            aoe_core::session::worktree_edit::WorktreeEditRequest {
                 worktree_info: &worktree_info,
                 current_path: std::path::Path::new(&current_path),
                 new_name: &leaf,
@@ -2028,7 +2029,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
                 new_path = Some(outcome.new_path.to_string_lossy().to_string());
                 new_branch = outcome.new_branch;
             }
-            Err(crate::session::worktree_edit::WorktreeEditError::Unchanged) => {}
+            Err(aoe_core::session::worktree_edit::WorktreeEditError::Unchanged) => {}
             Err(e) => return Err(e.into()),
         }
     } else if args.rename_branch {
@@ -2081,7 +2082,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
                         .map(|wt| wt.branch.as_str());
                     if persisted_branch == Some(info.branch.as_str()) {
                         if let Err(rollback) =
-                            crate::session::worktree_edit::rollback_worktree_branch(
+                            aoe_core::session::worktree_edit::rollback_worktree_branch(
                                 info,
                                 std::path::Path::new(&inst.project_path),
                                 branch,
@@ -2142,7 +2143,7 @@ async fn rename_session(profile: &str, args: RenameArgs) -> Result<()> {
 #[cfg(test)]
 mod rename_tests {
     use super::{rename_session, RenameArgs};
-    use crate::session::{Instance, Status, Storage};
+    use aoe_core::session::{Instance, Status, Storage};
     use serial_test::serial;
 
     fn args(
@@ -2163,8 +2164,8 @@ mod rename_tests {
     #[tokio::test]
     #[serial]
     async fn branch_rename_preserves_worktree_and_updates_metadata() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        let _tie_guard = crate::session::test_support::TieWorkdirToNameGuard::set(true);
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        let _tie_guard = aoe_core::session::test_support::TieWorkdirToNameGuard::set(true);
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("repo");
         let worktree = dir.path().join("agent-fixed");
@@ -2211,11 +2212,11 @@ mod rename_tests {
         let storage = Storage::new_unwatched("branch-only").unwrap();
         let mut target = Instance::new("Old Title", worktree.to_str().unwrap());
         target.status = Status::Running;
-        target.worktree_info = Some(crate::session::WorktreeInfo {
+        target.worktree_info = Some(aoe_core::session::WorktreeInfo {
             branch: "agent-old".into(),
             main_repo_path: repo.to_str().unwrap().into(),
             managed_by_aoe: true,
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             base_branch: Some("main".into()),
         });
         let id = target.id.clone();
@@ -2388,7 +2389,7 @@ mod rename_tests {
         git(&worktree, &["branch", "-m", "rollback-source"]);
         git(&worktree, &["checkout", "-b", "external-checkout"]);
         let refs = git(&repo, &["show-ref", "--heads"]);
-        let error = crate::session::worktree_edit::rollback_worktree_branch(
+        let error = aoe_core::session::worktree_edit::rollback_worktree_branch(
             &info,
             &worktree,
             "rollback-source",
@@ -2409,7 +2410,7 @@ mod rename_tests {
             info.branch
         );
         git(&worktree, &["checkout", "rollback-source"]);
-        crate::session::worktree_edit::rollback_worktree_branch(
+        aoe_core::session::worktree_edit::rollback_worktree_branch(
             &info,
             &worktree,
             "rollback-source",
@@ -2425,8 +2426,8 @@ mod rename_tests {
 }
 
 async fn set_worktree_name(profile: &str, args: SetWorktreeNameArgs) -> Result<()> {
-    use crate::acp::client::{discovery::discover_env, HttpClient};
     use crate::cli::daemon_start::require_local_read_daemon;
+    use aoe_core::acp::client::{discovery::discover_env, HttpClient};
 
     anyhow::ensure!(
         !matches!(
@@ -2478,12 +2479,12 @@ async fn set_worktree_name(profile: &str, args: SetWorktreeNameArgs) -> Result<(
             .tmux_socket
             .context("Daemon has no local tmux socket. Specify a session ID or title.")?;
         let caller = tokio::task::spawn_blocking(move || {
-            crate::tmux::current_session_for_current_pane_on(Some(&socket))
+            aoe_core::tmux::current_session_for_current_pane_on(Some(&socket))
         })
         .await??
         .context("Not in a managed tmux session. Specify a session ID or run inside tmux.")?;
         let mut matches = contents.sessions.iter().filter(|row| {
-            crate::tmux::agent_session_belongs_to_marked(&caller.name, caller.kind, &row.id)
+            aoe_core::tmux::agent_session_belongs_to_marked(&caller.name, caller.kind, &row.id)
         });
         let row = matches
             .next()
@@ -2501,7 +2502,7 @@ async fn set_worktree_name(profile: &str, args: SetWorktreeNameArgs) -> Result<(
     let outcome = client
         .set_worktree_name(
             &row.id,
-            &crate::daemon::SetWorktreeNameBody {
+            &aoe_core::daemon::SetWorktreeNameBody {
                 name: args.name,
                 rename_branch: args.rename_branch,
                 expected_profile: Some(row.profile.clone()),
@@ -2557,18 +2558,18 @@ fn worktree_name_mutation_error(error: DaemonClientError) -> anyhow::Error {
 async fn current_session(args: CurrentArgs) -> Result<()> {
     let current_session = std::env::var("TMUX_PANE")
         .ok()
-        .and_then(|_| crate::tmux::get_current_session_name());
+        .and_then(|_| aoe_core::tmux::get_current_session_name());
 
     let session_name = current_session.ok_or_else(|| anyhow::anyhow!("Not in a tmux session"))?;
 
-    let profiles = crate::session::list_profiles()?;
+    let profiles = aoe_core::session::list_profiles()?;
 
     for profile_name in &profiles {
         if let Ok(storage) = Storage::open_unwatched(profile_name) {
             if let Ok((instances, _)) = storage.load_with_groups() {
                 if let Some(inst) = instances
                     .iter()
-                    .find(|i| crate::tmux::agent_session_belongs_to(&session_name, &i.id))
+                    .find(|i| aoe_core::tmux::agent_session_belongs_to(&session_name, &i.id))
                 {
                     if args.json {
                         #[derive(Serialize)]
@@ -2601,16 +2602,16 @@ async fn current_session(args: CurrentArgs) -> Result<()> {
 
 async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
     let new_intent = if args.session_id.trim().is_empty() {
-        crate::session::ResumeIntent::Cleared
+        aoe_core::session::ResumeIntent::Cleared
     } else {
         let trimmed = args.session_id.trim().to_string();
-        if !crate::session::is_valid_session_id(&trimmed) {
+        if !aoe_core::session::is_valid_session_id(&trimmed) {
             bail!(
                 "Invalid session ID {:?}: must be 1-256 ASCII alphanumeric, dash, underscore, or dot characters",
                 trimmed
             );
         }
-        crate::session::ResumeIntent::Use(trimmed)
+        aoe_core::session::ResumeIntent::Use(trimmed)
     };
 
     let storage = Storage::open_unwatched(profile)?;
@@ -2620,7 +2621,7 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
             .id
             .clone()
     };
-    let _handoff_driver = crate::session::try_acquire_terminal_handoff_driver(&target_id)?
+    let _handoff_driver = aoe_core::session::try_acquire_terminal_handoff_driver(&target_id)?
         .context("terminal handoff driver is active; retry after it finishes")?;
     let lifecycle_lock = storage
         .acquire_instance_lifecycle_lock(&target_id)
@@ -2638,9 +2639,9 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
         anyhow::ensure!(
             matches!(
                 stage,
-                crate::session::TerminalHandoffStage::TerminalCommitOwed
-                    | crate::session::TerminalHandoffStage::TerminalLaunchOwed
-                    | crate::session::TerminalHandoffStage::ProjectionCleanupOwed
+                aoe_core::session::TerminalHandoffStage::TerminalCommitOwed
+                    | aoe_core::session::TerminalHandoffStage::TerminalLaunchOwed
+                    | aoe_core::session::TerminalHandoffStage::ProjectionCleanupOwed
             ),
             "terminal handoff must finish original retirement before its native target can change"
         );
@@ -2653,41 +2654,41 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
             pending.profile == storage.profile()
                 && pending.profile_identity == storage.bound_profile_identity()?
                 && pending.generation == inst.lifecycle_generation,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         pending.ensure_original_stopped(&inst.id)?;
         // The target launch may own newer units than the retired Native Original.
         // Observe those exact obligations without stopping or adopting a new peer.
-        let target_scopes = crate::process::systemd::resolve_unknown_scopes(
+        let target_scopes = aoe_core::process::systemd::resolve_unknown_scopes(
             &inst.id,
             inst.terminal_scopes.as_deref(),
         )
         .context("terminal target scope ownership remains unresolved")?;
         for scope in &target_scopes {
-            anyhow::ensure!(crate::process::systemd::scope_stopped(&inst.id, scope)?,
+            anyhow::ensure!(aoe_core::process::systemd::scope_stopped(&inst.id, scope)?,
                         "terminal target scope remains live; complete its explicit shutdown before selecting a target");
         }
         if let Some(launch) = pending.launch.as_ref() {
             let socket = launch.receipt.as_ref().map(|receipt| receipt.server.socket.as_str())
                     .or_else(|| launch.birth_inventory.as_ref().map(|inventory| inventory.socket()))
                     .context("terminal handoff has neither a pane receipt nor a pre-launch inventory; no target was changed. Verify the original execution independently and recover the conversation in a separate session")?;
-            let complete = crate::tmux::utils::capture_pane_birth_inventory(
+            let complete = aoe_core::tmux::utils::capture_pane_birth_inventory(
                 Some(socket),
-                &crate::tmux::TmuxCommandDeadline::new(),
+                &aoe_core::tmux::TmuxCommandDeadline::new(),
             )
             .context("cannot prove terminal pane absence from its complete physical inventory")?;
             if let Some(receipt) = launch.receipt.as_deref() {
                 if complete.receipt_present(receipt)? {
                     let actual = inst.tmux_session()?;
-                    let probe = crate::session::Instance::ensure_terminal_handoff_pane_matches(
+                    let probe = aoe_core::session::Instance::ensure_terminal_handoff_pane_matches(
                         actual.name(),
-                        crate::session::TerminalHandoffKey {
+                        aoe_core::session::TerminalHandoffKey {
                             id: pending.id,
                             generation: pending.generation,
                         },
                         launch,
                     )?;
-                    anyhow::ensure!(probe == crate::tmux::utils::PaneProbe::Dead,
+                    anyhow::ensure!(probe == aoe_core::tmux::utils::PaneProbe::Dead,
                             "terminal handoff pane is live; close it explicitly in tmux before selecting a target");
                 }
             } else {
@@ -2700,7 +2701,7 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
             }
         } else {
             anyhow::ensure!(
-                        stage == crate::session::TerminalHandoffStage::TerminalCommitOwed
+                        stage == aoe_core::session::TerminalHandoffStage::TerminalCommitOwed
                             && !pending.launch_started,
                         "terminal handoff has no pre-birth checkpoint; cannot prove an unknown birth absent"
                     );
@@ -2716,15 +2717,15 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
                     && inst.title == snapshot.title
                     && inst.terminal_scopes == snapshot.terminal_scopes
                     && serde_json::to_value(&inst.terminal_handoff)? == expected_handoff,
-                crate::session::LifecycleReservationError::Superseded
+                aoe_core::session::LifecycleReservationError::Superseded
             );
             inst.source_profile = storage.profile().to_string();
             if inst.is_structured() && pending_recovery.is_none() {
-                anyhow::ensure!(args.store.is_some() && matches!((&new_intent, inst.acp_session_id.as_deref()), (crate::session::ResumeIntent::Use(sid), Some(acp_sid)) if sid == acp_sid),
+                anyhow::ensure!(args.store.is_some() && matches!((&new_intent, inst.acp_session_id.as_deref()), (aoe_core::session::ResumeIntent::Use(sid), Some(acp_sid)) if sid == acp_sid),
                     "ACP manages its own conversation; a native handoff assertion requires its current ID and an explicit --store");
             }
             let binding = match &new_intent {
-                crate::session::ResumeIntent::Use(sid) => Some(inst.asserted_resume_binding(sid, args.store.as_deref())?),
+                aoe_core::session::ResumeIntent::Use(sid) => Some(inst.asserted_resume_binding(sid, args.store.as_deref())?),
                 _ => None,
             };
             anyhow::ensure!(pending_recovery.is_some() || !inst.is_structured() || binding.as_ref().and_then(|binding| binding.execution.as_ref()).is_some_and(|execution| execution.agent == "claude"),
@@ -2734,23 +2735,23 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
             inst.resume_probe_failed_sid = None;
             if let Some((intent_id, stage)) = pending_recovery {
                 let context = match &new_intent {
-                    crate::session::ResumeIntent::Use(_) => {
+                    aoe_core::session::ResumeIntent::Use(_) => {
                         let native_store = inst.resume_binding.as_ref().and_then(|binding| binding.execution.clone())
                             .context("pending handoff recovery requires a proven native store")?;
-                        crate::session::TerminalHandoffContext::Keep { native_store }
+                        aoe_core::session::TerminalHandoffContext::Keep { native_store }
                     }
-                    crate::session::ResumeIntent::Cleared => crate::session::TerminalHandoffContext::Discard,
+                    aoe_core::session::ResumeIntent::Cleared => aoe_core::session::TerminalHandoffContext::Discard,
                     _ => unreachable!(),
                 };
                 let generation = inst.lifecycle_generation.checked_add(1)
-                    .ok_or(crate::session::LifecycleReservationError::GenerationOverflow)?;
+                    .ok_or(aoe_core::session::LifecycleReservationError::GenerationOverflow)?;
                 let target = inst.conversation_state();
                 let source_acp_session_id = inst.acp_session_id.clone();
                 inst.lifecycle_generation = generation;
                 inst.lifecycle_reservation = None;
                 let pending = inst.terminal_handoff.as_mut().expect("validated handoff");
                 anyhow::ensure!(pending.id == intent_id,
-                    crate::session::LifecycleReservationError::Superseded);
+                    aoe_core::session::LifecycleReservationError::Superseded);
                 pending.generation = generation;
                 pending.target_generation = generation;
                 pending.context = context;
@@ -2758,8 +2759,8 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
                 pending.source_acp_session_id = source_acp_session_id;
                 pending.set_terminal(Some(target));
                 pending.launch_started = false;
-                if stage == crate::session::TerminalHandoffStage::ProjectionCleanupOwed {
-                    pending.stage = crate::session::TerminalHandoffStage::TerminalLaunchOwed;
+                if stage == aoe_core::session::TerminalHandoffStage::ProjectionCleanupOwed {
+                    pending.stage = aoe_core::session::TerminalHandoffStage::TerminalLaunchOwed;
                 }
                 // Keep pending.launch as prior-attempt evidence, not proof of an unrecorded birth.
             }
@@ -2769,16 +2770,16 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
     drop(lifecycle_lock);
 
     match &new_intent {
-        crate::session::ResumeIntent::Use(id) => {
+        aoe_core::session::ResumeIntent::Use(id) => {
             println!("✓ Set resume target for '{}': {}", title, id);
         }
-        crate::session::ResumeIntent::Cleared => {
+        aoe_core::session::ResumeIntent::Cleared => {
             println!(
                 "✓ Cleared resume intent for '{}' (next launches will be fresh)",
                 title
             );
         }
-        crate::session::ResumeIntent::Default | crate::session::ResumeIntent::Fork { .. } => {
+        aoe_core::session::ResumeIntent::Default | aoe_core::session::ResumeIntent::Fork { .. } => {
             unreachable!()
         }
     }
@@ -2787,9 +2788,9 @@ async fn set_session_id(profile: &str, args: SetSessionIdArgs) -> Result<()> {
 
 async fn add_project(profile: &str, args: AddProjectArgs) -> Result<()> {
     use super::terminal_text;
-    use crate::acp::client::HttpClient;
     use crate::cli::daemon_start::require_config_daemon;
-    use crate::daemon::{AttachProjectBody, AttachedWorkerOutcome};
+    use aoe_core::acp::client::HttpClient;
+    use aoe_core::daemon::{AttachProjectBody, AttachedWorkerOutcome};
 
     anyhow::ensure!(
         !matches!(
@@ -2932,8 +2933,8 @@ async fn set_base(profile: &str, args: SetBaseArgs) -> Result<()> {
         Some(trimmed)
     };
 
-    use crate::acp::client::{discovery::discover_env, HttpClient};
     use crate::cli::daemon_start::require_daemon;
+    use aoe_core::acp::client::{discovery::discover_env, HttpClient};
 
     anyhow::ensure!(
         !matches!(
@@ -2974,7 +2975,7 @@ async fn set_base(profile: &str, args: SetBaseArgs) -> Result<()> {
             }
             error => anyhow::anyhow!("{}", super::terminal_text(&error.to_string())),
         })?;
-    let body = crate::daemon::SetBaseBody {
+    let body = aoe_core::daemon::SetBaseBody {
         profile: selection.profile,
         identifier: args.identifier,
         selected_repo: selection.repo,
@@ -2999,10 +3000,10 @@ async fn set_base(profile: &str, args: SetBaseArgs) -> Result<()> {
 }
 
 fn set_base_refusal_error(
-    refusal: crate::daemon::SetBaseRefusal,
+    refusal: aoe_core::daemon::SetBaseRefusal,
     repo: Option<&str>,
 ) -> anyhow::Error {
-    use crate::daemon::SetBaseRefusal;
+    use aoe_core::daemon::SetBaseRefusal;
     let choices = |available: &[String]| {
         available
             .iter()
@@ -3032,7 +3033,7 @@ fn set_base_refusal_error(
     }
 }
 
-fn set_base_error(error: DaemonClientError, body: &crate::daemon::SetBaseBody) -> anyhow::Error {
+fn set_base_error(error: DaemonClientError, body: &aoe_core::daemon::SetBaseBody) -> anyhow::Error {
     match error {
         DaemonClientError::SetBaseRefused(refusal) => {
             set_base_refusal_error(refusal, body.repo.as_deref())
@@ -3080,16 +3081,16 @@ mod restart_args_tests {
     #[test]
     #[serial_test::serial]
     fn attach_supervision_starts_before_attach_and_flushes_every_return() {
-        let (_guard, _base, _tmp) = crate::hooks::test_support::BaseGuard::ready();
+        let (_guard, _base, _tmp) = aoe_core::hooks::test_support::BaseGuard::ready();
         let home = tempfile::tempdir().unwrap();
-        let _home_guard = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home_guard = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let profile = "attach-capture-supervision";
-        let mut inst = crate::session::Instance::new("attach", "/tmp/attach");
+        let mut inst = aoe_core::session::Instance::new("attach", "/tmp/attach");
         inst.source_profile = profile.to_string();
         inst.tool = "pi".to_string();
         inst.agent_session_id = Some("d38740e4-bd1f-43d7-8727-485652e4678e".to_string());
         inst.mark_pi_extension_launched_for_test();
-        let storage = crate::session::Storage::new_unwatched(profile).unwrap();
+        let storage = aoe_core::session::Storage::new_unwatched(profile).unwrap();
         storage
             .update(|instances, _| {
                 *instances = vec![inst.clone()];
@@ -3103,7 +3104,7 @@ mod restart_args_tests {
                 live.capture_poller.is_running(),
                 "capture must be supervised before the blocking attach call"
             );
-            crate::session::publish_host_pi_transcript(&live.id, first, home.path());
+            aoe_core::session::publish_host_pi_transcript(&live.id, first, home.path());
             Ok(())
         })
         .unwrap();
@@ -3115,7 +3116,7 @@ mod restart_args_tests {
 
         let second = "01a053b6-c470-78de-9d8f-bc00ef05332b";
         let result = supervise_attach_capture(&mut inst, |live| {
-            crate::session::publish_host_pi_transcript(&live.id, second, home.path());
+            aoe_core::session::publish_host_pi_transcript(&live.id, second, home.path());
             Err(anyhow::anyhow!("fake attach failure"))
         });
 
@@ -3135,7 +3136,7 @@ mod restart_args_tests {
 #[cfg(test)]
 mod target_filter_tests {
     use super::pick_targets_for_restart_all;
-    use crate::session::{Instance, Status};
+    use aoe_core::session::{Instance, Status};
 
     #[test]
     fn restart_all_skips_transient_archived_and_trashed() {
@@ -3177,7 +3178,7 @@ mod target_filter_tests {
 
     #[test]
     fn restart_all_skips_only_the_current_agent_session() {
-        use crate::tmux::{CurrentTmuxSession, SessionKind};
+        use aoe_core::tmux::{CurrentTmuxSession, SessionKind};
 
         let mut caller = Instance::new("caller", "/tmp");
         caller.id = "caller-session-01".to_string();
@@ -3185,7 +3186,7 @@ mod target_filter_tests {
         other.id = "other-session-02".to_string();
         let instances = vec![caller.clone(), other.clone()];
         let caller_tmux_session = CurrentTmuxSession {
-            name: crate::tmux::Session::generate_name(&caller.id, &caller.title),
+            name: aoe_core::tmux::Session::generate_name(&caller.id, &caller.title),
             kind: Some(SessionKind::Agent),
         };
 
@@ -3211,7 +3212,7 @@ mod target_filter_tests {
 #[cfg(test)]
 mod restart_blocked_tests {
     use super::{restart_session, SessionIdArgs};
-    use crate::session::{Instance, Storage};
+    use aoe_core::session::{Instance, Storage};
     use serial_test::serial;
 
     #[tokio::test]
@@ -3223,7 +3224,7 @@ mod restart_blocked_tests {
         ];
         for (shelve, message) in shelves {
             let temp = tempfile::tempdir().unwrap();
-            let _home = crate::session::test_support::isolate_app_dir_at(temp.path());
+            let _home = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
             let profile = "restart-blocked";
             let mut inst = Instance::new("shelved", "/tmp/x");
             shelve(&mut inst);
@@ -3245,7 +3246,7 @@ mod restart_blocked_tests {
             .await
             .unwrap_err();
             assert_eq!(err.to_string(), message);
-            let tmux = crate::tmux::Session::new(&id, &inst.title).unwrap();
+            let tmux = aoe_core::tmux::Session::new(&id, &inst.title).unwrap();
             assert!(!tmux.exists());
         }
     }
@@ -3254,7 +3255,7 @@ mod restart_blocked_tests {
 #[cfg(test)]
 mod session_mutation_tests {
     use super::{set_session_id, SetSessionIdArgs};
-    use crate::session::{Instance, ResumeIntent, Storage};
+    use aoe_core::session::{Instance, ResumeIntent, Storage};
     use serial_test::serial;
     use tempfile::tempdir;
 
@@ -3268,7 +3269,7 @@ mod session_mutation_tests {
             .update(|rows, groups| {
                 *rows = vec![inst.clone()];
                 *groups =
-                    crate::session::GroupTree::new_with_groups(std::slice::from_ref(&inst), &[])
+                    aoe_core::session::GroupTree::new_with_groups(std::slice::from_ref(&inst), &[])
                         .get_all_groups();
                 Ok(())
             })
@@ -3289,8 +3290,8 @@ mod session_mutation_tests {
     #[serial]
     async fn set_session_id_replaces_intent_and_clears_the_resume_probe_marker() {
         let temp = tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(temp.path());
-        let _claude = crate::session::test_support::install_login_shell_path_command(
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+        let _claude = aoe_core::session::test_support::install_login_shell_path_command(
             temp.path(),
             "claude",
             "#!/bin/sh\nexit 0\n",
@@ -3298,7 +3299,7 @@ mod session_mutation_tests {
 
         let mut inst = Instance::new(
             "marked_session",
-            &crate::session::test_support::project_dir(temp.path()),
+            &aoe_core::session::test_support::project_dir(temp.path()),
         );
         inst.agent_session_id = Some(SID_A.to_string());
         inst.resume_probe_failed_sid = Some(SID_A.to_string());
@@ -3323,16 +3324,16 @@ mod session_mutation_tests {
     #[tokio::test]
     #[serial]
     async fn set_session_id_repairs_a_retired_handoff_before_birth() {
-        use crate::session::{
+        use aoe_core::session::{
             TerminalHandoffContext, TerminalHandoffIntent, TerminalHandoffOutcome,
             TerminalHandoffStage,
         };
 
         let temp = tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(temp.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
         let profile = "repair-unborn-handoff";
         let mut row = Instance::new("handoff", temp.path().to_str().unwrap());
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         row.source_profile = profile.into();
         row.lifecycle_generation = 1;
         row.terminal_scopes = Some(Vec::new());
@@ -3351,11 +3352,11 @@ mod session_mutation_tests {
             source_event_seq: 0,
             final_event_seq: Some(0),
             source_conversation: row.conversation_state(),
-            runner: crate::session::purge_owners::RunnerCapture::Uncaptured {
+            runner: aoe_core::session::purge_owners::RunnerCapture::Uncaptured {
                 scopes: Vec::new(),
                 producer_epoch: None,
                 producer_id: None,
-                prime: crate::acp::runner_lifecycle::PrimeOwnership::NotPrime,
+                prime: aoe_core::acp::runner_lifecycle::PrimeOwnership::NotPrime,
             },
             unborn_fence: None,
             terminal: None,
@@ -3398,7 +3399,7 @@ mod session_mutation_tests {
                 .update(|rows, _| {
                     let row = &mut rows[0];
                     let conversation = serde_json::to_value(row.conversation_state())?;
-                    row.view = crate::session::View::Terminal;
+                    row.view = aoe_core::session::View::Terminal;
                     let handoff = row.terminal_handoff.as_mut().unwrap();
                     handoff.stage = stage;
                     handoff.launch = Some(serde_json::from_value(serde_json::json!({
@@ -3425,7 +3426,7 @@ mod session_mutation_tests {
     #[serial]
     async fn set_session_id_clears_sandboxed_transcript_targets_without_rebinding() {
         let temp = tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(temp.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
         let transcript = temp.path().join("original.jsonl");
         std::fs::write(&transcript, "saved conversation\n").unwrap();
 
@@ -3440,12 +3441,12 @@ mod session_mutation_tests {
                 }))
                 .unwrap(),
             );
-            let mut observed = crate::session::ConversationBinding::unknown(SID_A);
+            let mut observed = aoe_core::session::ConversationBinding::unknown(SID_A);
             observed.transcript_path = Some(transcript.clone());
             inst.agent_session_id = Some(SID_A.into());
             inst.agent_session_binding = Some(observed.clone());
             inst.resume_intent = ResumeIntent::Use(SID_B.into());
-            inst.resume_binding = Some(crate::session::ConversationBinding::unknown(SID_B));
+            inst.resume_binding = Some(aoe_core::session::ConversationBinding::unknown(SID_B));
             inst.resume_probe_failed_sid = Some(SID_A.into());
             let profile = format!("clear-sandbox-{tool}");
             let (storage, id) = seed(&profile, inst);
@@ -3478,10 +3479,10 @@ mod session_mutation_tests {
     #[serial]
     async fn set_session_id_rejects_structured_view_session() {
         let temp = tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(temp.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
 
         let mut inst = Instance::new("acp_session", "/tmp/x");
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         let (storage, id) = seed("acp-reject", inst);
 
         let _err = set_session_id(
@@ -3511,15 +3512,15 @@ mod session_mutation_tests {
 #[cfg(test)]
 mod import_tests {
     use super::*;
-    use crate::session::claude_import::ClaudeSessionSummary;
+    use aoe_core::session::claude_import::ClaudeSessionSummary;
 
     #[tokio::test]
     #[serial_test::serial]
     async fn import_counts_only_new_committed_sessions_across_profiles() {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let store = home.path().join(".claude/projects/import-count");
         std::fs::create_dir_all(&store).unwrap();
-        let _env = crate::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
+        let _env = aoe_core::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
         for id in ["import-one", "import-two"] {
             let row = serde_json::json!({
                 "cwd": home.path(), "type": "user", "message": {"content": id}
@@ -3527,7 +3528,7 @@ mod import_tests {
             std::fs::write(store.join(format!("{id}.jsonl")), row.to_string()).unwrap();
         }
         let count = || {
-            crate::session::config::AppStateConfig::load()
+            aoe_core::session::config::AppStateConfig::load()
                 .unwrap()
                 .sessions_created
         };
@@ -3581,7 +3582,7 @@ mod import_tests {
 
     #[test]
     fn build_import_instance_pins_the_replay_target_for_each_view() {
-        let defaults = crate::session::config::SessionConfig::default();
+        let defaults = aoe_core::session::config::SessionConfig::default();
         let terminal = build_import_instance(
             &summary("abc123-def456", "/home/me/proj", Some("Fix bug")),
             false,
@@ -3618,7 +3619,7 @@ mod import_tests {
         assert_eq!(structured.import_pending, Some(true));
         assert_eq!(structured.resume_intent, ResumeIntent::Default);
 
-        let mut configured = crate::session::config::SessionConfig::default();
+        let mut configured = aoe_core::session::config::SessionConfig::default();
         configured
             .agent_extra_args
             .insert("claude".into(), "--remote-control".into());
@@ -3664,8 +3665,8 @@ mod import_tests {
 #[cfg(test)]
 mod dead_pane_tests {
     use super::captured_status;
-    use crate::session::{Instance, Status};
-    use crate::tmux::test_helpers::{
+    use aoe_core::session::{Instance, Status};
+    use aoe_core::tmux::test_helpers::{
         only_pane_id, require_tmux, settle_server, wait_for_pane_dead, TmuxTestSession,
     };
 
@@ -3678,7 +3679,7 @@ mod dead_pane_tests {
         const VIEWER: &str = "Showing detailed transcript \u{b7} ctrl+o to toggle";
         const DIALOG: &str =
             "Do you want to proceed?\n  \u{276f} 1. Yes\n    2. No\n\n  Esc to cancel";
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let frame = home.path().join("frame.txt");
         // (agent, last frame, status before, dead, want); kiro has no manifest.
         for (tool, screen, before, dead, want) in [
@@ -3705,9 +3706,9 @@ mod dead_pane_tests {
                 .chain(["-x", "120", "-y", "40", &script])
                 .map(str::to_owned)
                 .collect();
-            crate::tmux::utils::append_pane_base_index_args(&mut args, session.name());
+            aoe_core::tmux::utils::append_pane_base_index_args(&mut args, session.name());
             let tmux = |args: &[&str]| {
-                let done = crate::tmux::tmux_command().args(args).status().unwrap();
+                let done = aoe_core::tmux::tmux_command().args(args).status().unwrap();
                 assert!(done.success(), "{case}: {args:?}");
             };
             tmux(&args.iter().map(String::as_str).collect::<Vec<_>>());
@@ -3726,7 +3727,7 @@ mod dead_pane_tests {
                 tmux(&["send-keys", "-t", &pane, "C-d"]);
                 wait_for_pane_dead(&pane);
             }
-            crate::tmux::refresh_session_cache();
+            aoe_core::tmux::refresh_session_cache();
 
             let raw = session.capture_pane(50).unwrap();
             let captured = captured_status("default", &inst, &session, &raw, 50);
@@ -3739,14 +3740,14 @@ mod dead_pane_tests {
 #[cfg(test)]
 mod wait_decision_tests {
     use super::is_terminated;
-    use crate::session::{
+    use aoe_core::session::{
         LastError, Status, TmuxAbsence, TMUX_SERVER_UNREACHABLE_ERROR, TMUX_SESSION_GONE_ERROR,
         TMUX_SESSION_GONE_LEAD,
     };
 
     #[test]
     fn only_confirmed_absence_is_termination() {
-        use crate::tmux::SessionExistence::{Absent, Present, Unknown};
+        use aoe_core::tmux::SessionExistence::{Absent, Present, Unknown};
         let latched = |absence, message: &str| {
             let mut error = LastError::default();
             error.latch_tmux(absence, message);
@@ -3796,7 +3797,7 @@ mod wait_decision_tests {
 #[cfg(test)]
 mod daemon_route_tests {
     use super::{pick_trashed, row_from_snapshot};
-    use crate::daemon::{SessionResponse, RUNTIME_PROTOCOL_VERSION};
+    use aoe_core::daemon::{SessionResponse, RUNTIME_PROTOCOL_VERSION};
     use axum::{routing::get, Json, Router};
 
     #[test]
@@ -3852,7 +3853,8 @@ mod daemon_route_tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = crate::daemon::DaemonClient::new(&format!("http://{address}"), None).unwrap();
+        let client =
+            aoe_core::daemon::DaemonClient::new(&format!("http://{address}"), None).unwrap();
 
         let result = row_from_snapshot(client, None, |rows| Ok(rows[0].clone())).await;
         assert!(result.is_err());

@@ -11,10 +11,10 @@ pub(crate) struct BrowserHandoff {
 }
 
 async fn patch_setup(body: serde_json::Value) -> Result<(), String> {
-    let endpoint = crate::acp::client::locate_daemon()
+    let endpoint = aoe_core::acp::client::locate_daemon()
         .await
         .map_err(|e| e.to_string())?;
-    crate::acp::client::HttpClient::new(endpoint)
+    aoe_core::acp::client::HttpClient::new(endpoint)
         .map_err(|e| e.to_string())?
         .mutate(reqwest::Method::PATCH, "/api/setup", Some(body))
         .await
@@ -113,7 +113,7 @@ impl HandoffHost for Terminal {
         let mut command = std::process::Command::new(exe);
         command.args(args);
         command.stdin(std::process::Stdio::null());
-        for marker in crate::process::SUPERVISOR_ENV_MARKERS {
+        for marker in aoe_core::process::SUPERVISOR_ENV_MARKERS {
             command.env_remove(marker);
         }
         Ok(command.status()?.success())
@@ -126,7 +126,7 @@ impl HandoffHost for Terminal {
     }
 
     fn open(&mut self, url: &str) -> bool {
-        crate::util::open_url::open_url(url).is_ok()
+        aoe_core::util::open_url::open_url(url).is_ok()
     }
 
     fn say(&mut self, line: &str) {

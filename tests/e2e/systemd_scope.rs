@@ -129,7 +129,7 @@ fn start_session(h: &TuiTestHarness, command: &str, slice: &str) -> (String, Sco
 }
 
 fn pane_pid(h: &TuiTestHarness, id: &str) -> String {
-    let tmux_name = agent_of_empires::tmux::Session::generate_name(id, TITLE);
+    let tmux_name = aoe_core::tmux::Session::generate_name(id, TITLE);
     let out = h
         .tmux()
         .args(["display-message", "-p", "-t", &tmux_name, "#{pane_pid}"])

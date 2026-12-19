@@ -12,13 +12,13 @@ use axum::Json;
 use serde_json::json;
 
 use super::{api_error, api_error_with_code_header, AppState};
-use crate::daemon::{
+use crate::server::auth::AuthenticatedBrowserSession;
+use crate::server::principal::Principal;
+use aoe_core::daemon::{
     AgentExtensionAction, AgentExtensionDecision, AgentExtensionOffer, AgentExtensionOfferQuery,
     AgentExtensionOfferResponse,
 };
-use crate::plugin::companion_extension;
-use crate::server::auth::AuthenticatedBrowserSession;
-use crate::server::principal::Principal;
+use aoe_core::plugin::companion_extension;
 
 fn offer_view(extension: &companion_extension::Extension, is_update: bool) -> AgentExtensionOffer {
     AgentExtensionOffer {
@@ -59,10 +59,12 @@ pub async fn agent_extension_offer(
     let namespace = state.profile_namespace.clone().read_owned().await;
     let result = tokio::task::spawn_blocking(move || {
         let _namespace = namespace;
-        let mut config =
-            crate::session::host_hook_disclosure_config_with_repo(&profile, Path::new(&query.path));
+        let mut config = aoe_core::session::host_hook_disclosure_config_with_repo(
+            &profile,
+            Path::new(&query.path),
+        );
         if !query.path.is_empty() {
-            if let Ok(Some(project)) = crate::session::projects::find_by_canonical_path_strict(
+            if let Ok(Some(project)) = aoe_core::session::projects::find_by_canonical_path_strict(
                 &profile,
                 Path::new(&query.path),
             ) {
@@ -135,12 +137,13 @@ pub async fn decide_agent_extension(
     match result {
         Ok(Ok(())) => (StatusCode::OK, Json(json!({ "ok": true }))).into_response(),
         Ok(Err(DecisionError::Busy)) => api_error_with_code_header(
-            crate::daemon::ApiErrorCode::AgentExtensionBusy,
+            aoe_core::daemon::ApiErrorCode::AgentExtensionBusy,
             "another plugin operation is running; inspect its outcome before retrying",
         ),
-        Ok(Err(DecisionError::Refused(message))) => {
-            api_error_with_code_header(crate::daemon::ApiErrorCode::AgentExtensionRefused, message)
-        }
+        Ok(Err(DecisionError::Refused(message))) => api_error_with_code_header(
+            aoe_core::daemon::ApiErrorCode::AgentExtensionRefused,
+            message,
+        ),
         Ok(Err(DecisionError::Other(error))) => api_error(
             StatusCode::BAD_REQUEST,
             "companion_extension_error",
@@ -162,7 +165,7 @@ enum DecisionError {
 
 fn decide(body: &AgentExtensionDecision, profile: &str) -> Result<(), DecisionError> {
     let config =
-        crate::session::host_hook_disclosure_config_with_repo(profile, Path::new(&body.path));
+        aoe_core::session::host_hook_disclosure_config_with_repo(profile, Path::new(&body.path));
     let Some(extension) = companion_extension::offer(&body.tool, &config, profile) else {
         return Err(DecisionError::Refused(format!(
             "no active plugin offers a companion extension for {}; nothing changed",
@@ -225,32 +228,33 @@ mod tests {
 
     struct Fixture {
         temp: tempfile::TempDir,
-        _app: crate::session::test_support::AppDirGuard,
-        _registry: crate::plugin::TestRegistryGuard,
+        _app: aoe_core::session::test_support::AppDirGuard,
+        _registry: aoe_core::plugin::TestRegistryGuard,
     }
 
     /// A project directory plus an enabled plugin whose manifest the registry
     /// reads, with the extension sources in place.
     fn fixture(version: &str) -> Fixture {
         let temp = tempfile::tempdir().unwrap();
-        let app = crate::session::test_support::isolate_app_dir_at(temp.path());
-        crate::session::create_profile("default").unwrap();
+        let app = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+        aoe_core::session::create_profile("default").unwrap();
         let plugin_dir = temp.path().join("plugins/acme.omp");
         std::fs::create_dir_all(plugin_dir.join("extension")).unwrap();
         std::fs::write(plugin_dir.join(SOURCE), "v1").unwrap();
         std::fs::write(plugin_dir.join("aoe-plugin.toml"), manifest(version)).unwrap();
         let manifest = aoe_plugin_api::PluginManifest::from_toml_str(&manifest(version)).unwrap();
-        let registry =
-            crate::plugin::install_test_registry(vec![crate::plugin::registry::LoadedPlugin {
+        let registry = aoe_core::plugin::install_test_registry(vec![
+            aoe_core::plugin::registry::LoadedPlugin {
                 manifest,
                 enabled: true,
                 trust: aoe_plugin_api::TrustLevel::Community,
-                validation: crate::plugin::registry::ValidationState::Local,
+                validation: aoe_core::plugin::registry::ValidationState::Local,
                 source: None,
                 dir: Some(plugin_dir),
                 manifest_hash: String::new(),
                 granted: true,
-            }]);
+            },
+        ]);
         Fixture {
             temp,
             _app: app,

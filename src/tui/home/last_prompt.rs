@@ -16,7 +16,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::tmux::Session;
+use aoe_core::tmux::Session;
 
 /// Drop-box a background scrape writes its result into; the render thread adopts
 /// it on the next frame. Keeps `tmux capture-pane` off the render/input path.
@@ -57,14 +57,14 @@ pub(super) struct LastPromptCache {
 /// Capture the pane for `tmux_name` and return its last submitted prompt.
 fn scrape(
     tmux_name: &str,
-    pinned_pane: Option<&crate::daemon::AgentPaneIdentity>,
+    pinned_pane: Option<&aoe_core::daemon::AgentPaneIdentity>,
     tool: &str,
 ) -> Option<String> {
     let pane = Session::from_name(tmux_name)
         .capture_plain_for_preview(CAPTURE_LINES, pinned_pane)
         .ok()?;
     extract_last_prompt(&pane, |line| {
-        crate::tmux::detect::submitted_prompt(tool, line)
+        aoe_core::tmux::detect::submitted_prompt(tool, line)
     })
 }
 
@@ -125,10 +125,10 @@ fn is_horizontal_rule(line: &str) -> bool {
 /// The tool whose prompt manifest the footer reads. A wrapper with its own
 /// status rules keeps the wrapper name for status, so fall back to its alias
 /// when that name has no manifest.
-fn footer_tool(row: &crate::daemon::SessionResponse) -> String {
-    use crate::tmux::status_rules::{detection_tool, effective_detect_as};
+fn footer_tool(row: &aoe_core::daemon::SessionResponse) -> String {
+    use aoe_core::tmux::status_rules::{detection_tool, effective_detect_as};
     let tool = detection_tool(&row.profile, &row.tool, &row.detect_as);
-    if crate::tmux::detect::has_manifest(&tool) {
+    if aoe_core::tmux::detect::has_manifest(&tool) {
         return tool.into_owned();
     }
     let alias = effective_detect_as(&row.profile, &row.tool, &row.detect_as);
@@ -140,7 +140,7 @@ fn footer_tool(row: &crate::daemon::SessionResponse) -> String {
 }
 
 impl super::HomeView {
-    fn last_prompt_row(&self) -> Option<&crate::daemon::SessionResponse> {
+    fn last_prompt_row(&self) -> Option<&aoe_core::daemon::SessionResponse> {
         let id = self
             .live_send
             .as_ref()
@@ -264,7 +264,7 @@ reply
 > draft
 ────────────────────────────────────────";
         let got = extract_last_prompt(pane, |line| {
-            crate::tmux::detect::submitted_prompt_from_source(source, line)
+            aoe_core::tmux::detect::submitted_prompt_from_source(source, line)
         });
         assert_eq!(got.as_deref(), Some("second question"));
     }

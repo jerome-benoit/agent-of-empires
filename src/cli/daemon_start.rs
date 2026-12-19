@@ -2,9 +2,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::acp::client::discovery::discover_env;
-use crate::acp::client::{locate_daemon, ManagerError};
-use crate::daemon::DaemonEndpoint;
+use aoe_core::acp::client::discovery::discover_env;
+use aoe_core::acp::client::{locate_daemon, ManagerError};
+use aoe_core::daemon::DaemonEndpoint;
 
 static AUTOSTART_DISABLED: AtomicBool = AtomicBool::new(false);
 

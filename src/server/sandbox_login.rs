@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use tokio::sync::mpsc;
 
-use crate::session::config::container_config::{
+use aoe_core::session::config::container_config::{
     login_capable_agents, login_target_with_command, sandbox_login_status, SandboxLoginStatus,
 };
-use crate::session::sandbox_login::helper::{LoginError, LoginHelper, Retired};
-use crate::session::SandboxLoginRequired;
+use aoe_core::session::sandbox_login::helper::{LoginError, LoginHelper, Retired};
+use aoe_core::session::SandboxLoginRequired;
 
 const LOG_TARGET: &str = "session.sandbox_login";
 
@@ -456,7 +456,7 @@ impl SandboxLoginService {
             // The sweep needs the helper's login lock, which its exit releases.
             helper.ended().await;
             let Ok(runtime) =
-                tokio::task::spawn_blocking(crate::containers::get_container_runtime).await
+                tokio::task::spawn_blocking(aoe_core::containers::get_container_runtime).await
             else {
                 return;
             };
@@ -599,7 +599,7 @@ impl LoginScope {
     }
 
     /// The scopes of a session: its profile and its own tool and command under it.
-    pub(crate) fn of_session(instance: &crate::session::Instance) -> [Self; 2] {
+    pub(crate) fn of_session(instance: &aoe_core::session::Instance) -> [Self; 2] {
         let profile = instance.effective_profile();
         [
             Self::Profile(profile.clone()),
@@ -617,16 +617,16 @@ impl LoginScope {
 fn separate_login_shared_files(scopes: impl IntoIterator<Item = LoginScope>) -> Vec<PathBuf> {
     let distinct: HashSet<LoginScope> = scopes.into_iter().collect();
     let separate = |profile: &str| {
-        crate::session::config::profile_config::resolve_config_or_warn(profile)
+        aoe_core::session::config::profile_config::resolve_config_or_warn(profile)
             .sandbox
             .shared_credential
-            == crate::session::config::SharedCredentialMode::SeparateLogin
+            == aoe_core::session::config::SharedCredentialMode::SeparateLogin
     };
     let mut files: Vec<PathBuf> = distinct
         .iter()
         .flat_map(|scope| match scope {
             LoginScope::Profile(p) if separate(p) => {
-                let config = crate::session::config::profile_config::resolve_config_or_warn(p);
+                let config = aoe_core::session::config::profile_config::resolve_config_or_warn(p);
                 login_capable_agents()
                     .map(str::to_string)
                     .chain(config.session.agent_config_dir.keys().cloned())
@@ -656,7 +656,7 @@ fn separate_login_shared_files(scopes: impl IntoIterator<Item = LoginScope>) -> 
 pub(crate) async fn sweep_stale_login_helpers(scopes: Vec<LoginScope>) {
     let Ok((files, runtime)) = tokio::task::spawn_blocking(move || {
         let files = separate_login_shared_files(scopes);
-        let runtime = (!files.is_empty()).then(crate::containers::get_container_runtime);
+        let runtime = (!files.is_empty()).then(aoe_core::containers::get_container_runtime);
         (files, runtime)
     })
     .await
@@ -671,8 +671,8 @@ pub(crate) async fn sweep_stale_login_helpers(scopes: Vec<LoginScope>) {
     }
 }
 
-async fn sweep_shared_file(runtime: &crate::containers::ContainerRuntime, file: &Path) {
-    match crate::session::sandbox_login::helper::sweep_stale_helpers(runtime, file).await {
+async fn sweep_shared_file(runtime: &aoe_core::containers::ContainerRuntime, file: &Path) {
+    match aoe_core::session::sandbox_login::helper::sweep_stale_helpers(runtime, file).await {
         Ok(()) => {}
         Err(LoginError::Busy) => {
             tracing::debug!(target: LOG_TARGET, "sandbox login running, stale sweep skipped");
@@ -703,7 +703,7 @@ pub(crate) async fn log_login_status(profile: String) {
                     target: LOG_TARGET,
                     tool,
                     "{}",
-                    crate::session::SandboxLoginUnsupported
+                    aoe_core::session::SandboxLoginUnsupported
                 );
                 continue;
             }
@@ -723,11 +723,11 @@ mod tests {
     /// `entered` is told when one begins.
     #[cfg(unix)]
     fn fake_service(
-        fake: &Arc<crate::session::sandbox_login::test_fake::Fake>,
+        fake: &Arc<aoe_core::session::sandbox_login::test_fake::Fake>,
         gate: Option<Arc<tokio::sync::Notify>>,
         entered: Arc<tokio::sync::Notify>,
     ) -> SandboxLoginService {
-        use crate::session::sandbox_login::helper::HelperTimeouts;
+        use aoe_core::session::sandbox_login::helper::HelperTimeouts;
         let service = SandboxLoginService::default();
         let fake = Arc::clone(fake);
         service.set_test_starter(move |_profile, _tool, _command| {
@@ -747,14 +747,14 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_service_a_helper_still_ending_keeps_its_slot_and_blocks_a_new_start() {
-        use crate::session::sandbox_login::helper::HelperTimeouts;
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::session::sandbox_login::helper::HelperTimeouts;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         // The file the login of `claude` resolves to, or a start would be `Busy` as another
         // tool's.
         let shared = login_target_with_command("default", "claude", None)
             .unwrap()
             .credential;
-        let fake = Arc::new(crate::session::sandbox_login::test_fake::Fake::at(
+        let fake = Arc::new(aoe_core::session::sandbox_login::test_fake::Fake::at(
             tempfile::TempDir::new().unwrap(),
             shared,
         ));
@@ -764,7 +764,7 @@ mod tests {
             let fake = Arc::clone(&starter);
             Box::pin(async move {
                 LoginHelper::start_with(
-                    &crate::session::sandbox_login::claude::LOGIN,
+                    &aoe_core::session::sandbox_login::claude::LOGIN,
                     fake.argv(true),
                     fake.shared.clone(),
                     // The removal outlasts the cancel's wait.
@@ -814,21 +814,21 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_service_shutdown_sweeps_when_the_removal_failed() {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, calls) =
-            crate::session::test_support::probing_container_runtime(home.path());
-        let fake = Arc::new(crate::session::sandbox_login::test_fake::Fake::new());
+            aoe_core::session::test_support::probing_container_runtime(home.path());
+        let fake = Arc::new(aoe_core::session::sandbox_login::test_fake::Fake::new());
         let service = SandboxLoginService::default();
         let starter = Arc::clone(&fake);
         service.set_test_starter(move |_profile, _tool, _command| {
             let fake = Arc::clone(&starter);
             Box::pin(async move {
                 LoginHelper::start_with(
-                    &crate::session::sandbox_login::claude::LOGIN,
+                    &aoe_core::session::sandbox_login::claude::LOGIN,
                     fake.argv(true),
                     fake.shared.clone(),
                     Some(vec!["false".into()]),
-                    crate::session::sandbox_login::helper::HelperTimeouts::default(),
+                    aoe_core::session::sandbox_login::helper::HelperTimeouts::default(),
                 )
                 .await
             })
@@ -852,8 +852,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_service_shutdown_cancels_a_helper_still_waiting_for_its_url() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let fake = Arc::new(crate::session::sandbox_login::test_fake::Fake::new());
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let fake = Arc::new(aoe_core::session::sandbox_login::test_fake::Fake::new());
         let service = Arc::new(SandboxLoginService::default());
         let (registered_tx, mut registered) = mpsc::unbounded_channel();
         let starter = Arc::clone(&fake);
@@ -864,12 +864,12 @@ mod tests {
             let registered_tx = registered_tx.clone();
             Box::pin(async move {
                 LoginHelper::start_with_admission(
-                    &crate::session::sandbox_login::claude::LOGIN,
+                    &aoe_core::session::sandbox_login::claude::LOGIN,
                     // Runs, but never shows a sign-in URL.
                     vec!["sleep".into(), "3600".into()],
                     fake.shared.clone(),
                     Some(vec!["true".into()]),
-                    crate::session::sandbox_login::helper::HelperTimeouts::default(),
+                    aoe_core::session::sandbox_login::helper::HelperTimeouts::default(),
                     &|spawn| {
                         let helper = svc.admit(spawn)?;
                         let _ = registered_tx.send(Arc::clone(&helper));
@@ -902,8 +902,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_service_a_dropped_start_leaves_nothing_in_flight() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let fake = Arc::new(crate::session::sandbox_login::test_fake::Fake::new());
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let fake = Arc::new(aoe_core::session::sandbox_login::test_fake::Fake::new());
         let service = Arc::new(SandboxLoginService::default());
         let (registered_tx, mut registered) = mpsc::unbounded_channel();
         let starter = Arc::clone(&fake);
@@ -914,11 +914,11 @@ mod tests {
             let registered_tx = registered_tx.clone();
             Box::pin(async move {
                 LoginHelper::start_with_admission(
-                    &crate::session::sandbox_login::claude::LOGIN,
+                    &aoe_core::session::sandbox_login::claude::LOGIN,
                     vec!["sleep".into(), "3600".into()],
                     fake.shared.clone(),
                     Some(vec!["true".into()]),
-                    crate::session::sandbox_login::helper::HelperTimeouts::default(),
+                    aoe_core::session::sandbox_login::helper::HelperTimeouts::default(),
                     &|spawn| {
                         let helper = svc.admit(spawn)?;
                         let _ = registered_tx.send(Arc::clone(&helper));
@@ -956,8 +956,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn sandbox_login_service_shutdown_beats_a_start_in_flight() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let fake = Arc::new(crate::session::sandbox_login::test_fake::Fake::new());
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let fake = Arc::new(aoe_core::session::sandbox_login::test_fake::Fake::new());
         let gate = Arc::new(tokio::sync::Notify::new());
         let entered = Arc::new(tokio::sync::Notify::new());
         let service = Arc::new(fake_service(
@@ -1134,7 +1134,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn sandbox_login_startup_sweep_targets_only_separate_login_files() {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let profiles = || {
             vec![
                 LoginScope::profile("default".to_string()),
@@ -1146,9 +1146,9 @@ mod tests {
             "host_seed"
         );
 
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential =
-                crate::session::config::SharedCredentialMode::SeparateLogin;
+                aoe_core::session::config::SharedCredentialMode::SeparateLogin;
         })
         .unwrap();
         assert_eq!(
@@ -1156,7 +1156,7 @@ mod tests {
             vec![home.path().join(".claude/sandbox-v2/.credentials.json")]
         );
 
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.session
                 .custom_agents
                 .insert("claude-personal".to_string(), "claude".to_string());
@@ -1180,7 +1180,7 @@ mod tests {
         );
 
         // `personal` launches claude through the override, not the custom agent's codex.
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.session
                 .custom_agents
                 .insert("personal".to_string(), "codex".to_string());
@@ -1211,19 +1211,19 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn sandbox_login_startup_sweep_covers_the_file_a_session_is_gated_on() {
-        let home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|c| {
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential =
-                crate::session::config::SharedCredentialMode::SeparateLogin;
+                aoe_core::session::config::SharedCredentialMode::SeparateLogin;
             c.session
                 .custom_agents
                 .insert("personal".to_string(), "codex".to_string());
         })
         .unwrap();
         let plain = home.path().join(".claude/sandbox-v2/.credentials.json");
-        let profile = crate::session::config::effective_profile("");
+        let profile = aoe_core::session::config::effective_profile("");
         let session = |command: &str| {
-            let mut session = crate::session::Instance::new("sweep", "/tmp/aoe-sweep-none");
+            let mut session = aoe_core::session::Instance::new("sweep", "/tmp/aoe-sweep-none");
             session.tool = "personal".to_string();
             session.command = command.to_string();
             session
@@ -1238,7 +1238,7 @@ mod tests {
 
         // A session command of its own is resolved as its gate does: here into a login
         // agent whose directory only the profile declares.
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.session
                 .agent_config_dir
                 .insert("personal".to_string(), "~/.claude-personal".to_string());

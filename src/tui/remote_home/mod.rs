@@ -3,14 +3,14 @@ mod render;
 
 use std::io::Stdout;
 
-use crate::acp::client::HttpClient;
-use crate::daemon::DaemonEndpoint;
-use crate::daemon::SessionResponse;
-use crate::plugin::ui_state::UiSnapshot;
-use crate::session::config::{resolve_theme_name, resolve_theme_palette_mode};
 use crate::tui::plugin_ui::{self, SortSpec};
 use crate::tui::styles::Theme;
 use anyhow::Result;
+use aoe_core::acp::client::HttpClient;
+use aoe_core::daemon::DaemonEndpoint;
+use aoe_core::daemon::SessionResponse;
+use aoe_core::plugin::ui_state::UiSnapshot;
+use aoe_core::session::config::{resolve_theme_name, resolve_theme_palette_mode};
 use crossterm::event::{Event as CrosstermEvent, EventStream, KeyCode, KeyEventKind};
 use futures_util::StreamExt;
 use ratatui::backend::CrosstermBackend;
@@ -226,7 +226,7 @@ async fn run(
 fn sessions_from_snapshot(wire_sessions: Vec<SessionResponse>) -> Vec<RemoteSession> {
     let mut sessions: Vec<_> = wire_sessions
         .into_iter()
-        .filter(|session| session.view == crate::session::View::Structured)
+        .filter(|session| session.view == aoe_core::session::View::Structured)
         .map(|session| RemoteSession {
             id: session.id,
             title: session.title,
@@ -280,7 +280,7 @@ async fn refresh(state: &mut RemoteHomeState) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::Source;
+    use aoe_core::daemon::Source;
 
     fn session(id: &str) -> RemoteSession {
         RemoteSession {
@@ -318,8 +318,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn refresh_lists_sessions_through_a_passphrase_session() {
-        use crate::acp::client::passphrase_session::test_daemon::{TestDaemon, PASSPHRASE};
-        let _env = crate::session::test_support::EnvGuard::unset(&["AOE_DAEMON_PASSPHRASE"]);
+        use aoe_core::acp::client::passphrase_session::test_daemon::{TestDaemon, PASSPHRASE};
+        let _env = aoe_core::session::test_support::EnvGuard::unset(&["AOE_DAEMON_PASSPHRASE"]);
 
         let daemon = TestDaemon::start(PASSPHRASE).await;
         let mut state = RemoteHomeState::new(daemon.endpoint.clone()).unwrap();

@@ -3,8 +3,8 @@
 use anyhow::{bail, Result};
 use clap::Args;
 
-use crate::acp::client::HttpClient;
 use crate::cli::daemon_start::require_daemon;
+use aoe_core::acp::client::HttpClient;
 
 #[derive(Args)]
 pub struct SuggestArgs {

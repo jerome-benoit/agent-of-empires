@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::common::set_temp_home;
-use agent_of_empires::file_watch::{EventSource, FileMatcher, FileWatchService, WatchSpec};
-use agent_of_empires::session::{Instance, Storage};
+use aoe_core::file_watch::{EventSource, FileMatcher, FileWatchService, WatchSpec};
+use aoe_core::session::{Instance, Storage};
 use serial_test::serial;
 use tempfile::TempDir;
 use tokio::time::timeout;
@@ -32,12 +32,12 @@ async fn cross_process_kernel_path_delivers_when_local_is_noop() {
         })
         .expect("seed");
 
-    let profile_dir = agent_of_empires::session::get_profile_dir_path("xproc-test").expect("dir");
+    let profile_dir = aoe_core::session::get_profile_dir_path("xproc-test").expect("dir");
     let sessions_path = profile_dir.join("sessions.json");
     let groups_path = profile_dir.join("groups.json");
 
     let reader_svc: Arc<FileWatchService> =
-        agent_of_empires::file_watch::test_support::new_filewatch().expect("reader init");
+        aoe_core::file_watch::test_support::new_filewatch().expect("reader init");
     let (mut rx, _h) = reader_svc
         .subscribe_channel(
             WatchSpec {

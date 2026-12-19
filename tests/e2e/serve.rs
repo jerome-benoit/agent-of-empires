@@ -291,8 +291,7 @@ fn tui_disconnect_hides_sessions_and_explicit_reconnect_restores_them() {
     h.stop_daemon_on_drop();
     let old_title = "offline-visible-session";
     let new_title = "renamed-while-offline";
-    let mut row =
-        agent_of_empires::session::Instance::new(old_title, h.project_path().to_str().unwrap());
+    let mut row = aoe_core::session::Instance::new(old_title, h.project_path().to_str().unwrap());
     let sessions_path = app_dir_in(h.home_path()).join("profiles/default/sessions.json");
     std::fs::write(
         &sessions_path,
@@ -329,7 +328,7 @@ fn tui_disconnect_hides_sessions_and_explicit_reconnect_restores_them() {
 #[tokio::test]
 #[parallel]
 async fn native_creation_hooks_preserve_borrowed_scratch_resources() {
-    use agent_of_empires::daemon::{
+    use aoe_core::daemon::{
         ApiErrorCode, CreateSessionBody, CreationTrustRequest, DaemonClientError, PromptOrigin,
         RUNTIME_EPOCH_HEADER,
     };
@@ -339,7 +338,7 @@ async fn native_creation_hooks_preserve_borrowed_scratch_resources() {
         .output()
         .is_err()
     {
-        agent_of_empires::test_require::skip_or_fail("curl unavailable");
+        aoe_core::test_require::skip_or_fail("curl unavailable");
         return;
     }
     let real_git = which::which("git").expect("git is available");
@@ -401,7 +400,7 @@ async fn native_creation_hooks_preserve_borrowed_scratch_resources() {
             String::from_utf8_lossy(&daemon.stderr)
         );
         let socket = app.join("daemon/api.sock");
-        let sdk = agent_of_empires::daemon::local_unix_client(&socket).unwrap();
+        let sdk = aoe_core::daemon::local_unix_client(&socket).unwrap();
         let epoch = sdk.runtime_info().await.unwrap().epoch;
         let owner_body: CreateSessionBody = serde_json::from_value(serde_json::json!({
             "title":"scratch owner", "path":"", "tool":"creation-agent", "scratch":true,
@@ -460,11 +459,11 @@ curl --max-time 5 -fsS --unix-socket "{socket}" -H '{header}: {epoch}' -H 'Conte
             let repo_config = source.join(".agent-of-empires/config.toml");
             std::fs::create_dir_all(repo_config.parent().unwrap()).unwrap();
             std::fs::write(repo_config, "[hooks]\non_create = [\"true\"]\n").unwrap();
-            let hooks = agent_of_empires::session::HooksConfig {
+            let hooks = aoe_core::session::HooksConfig {
                 on_create: vec!["true".into()],
                 ..Default::default()
             };
-            let hash = agent_of_empires::session::config::repo_config::compute_hooks_hash(&hooks);
+            let hash = aoe_core::session::config::repo_config::compute_hooks_hash(&hooks);
             let trust = app.join("trusted_repos.toml");
             std::fs::write(h.home_path().join("trust-probe.sh"), format!(r#"#!/bin/sh
 if grep -Fq 'hooks_hash = "{hash}"' {trust:?}; then printf approved > {trust_seen:?}; else printf missing > {trust_seen:?}; fi
@@ -603,7 +602,7 @@ if grep -Fq 'hooks_hash = "{hash}"' {trust:?}; then printf approved > {trust_see
 #[tokio::test]
 #[parallel]
 async fn native_agent_hooks_can_reenter_without_releasing_launch_ownership() {
-    use agent_of_empires::{
+    use aoe_core::{
         daemon::{
             RuntimeSnapshot, StartSessionBody, RUNTIME_EPOCH_HEADER, RUNTIME_REVISION_HEADER,
         },
@@ -615,7 +614,7 @@ async fn native_agent_hooks_can_reenter_without_releasing_launch_ownership() {
         .output()
         .is_err()
     {
-        agent_of_empires::test_require::skip_or_fail("curl unavailable");
+        aoe_core::test_require::skip_or_fail("curl unavailable");
         return;
     }
     for operation in ["ensure", "start"] {
@@ -658,7 +657,7 @@ async fn native_agent_hooks_can_reenter_without_releasing_launch_ownership() {
             String::from_utf8_lossy(&daemon.stderr)
         );
         let socket = app.join("daemon/api.sock");
-        let sdk = agent_of_empires::daemon::local_unix_client(&socket).unwrap();
+        let sdk = aoe_core::daemon::local_unix_client(&socket).unwrap();
         let epoch = sdk.runtime_info().await.unwrap().epoch;
         let http = reqwest::Client::builder()
             .unix_socket(socket.as_path())
@@ -753,7 +752,7 @@ printf done > "{completed}"
         assert!(started.lifecycle_reservation.is_none());
         assert_eq!(
             started.agent_pane.state,
-            agent_of_empires::session::PanePresence::Alive
+            aoe_core::session::PanePresence::Alive
         );
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         while !launched.exists() {
@@ -811,8 +810,8 @@ printf done > "{completed}"
             "warm ensure relaunched the agent"
         );
         if operation == "ensure" {
-            let first = agent_of_empires::tmux::Session::generate_name(&id, "first");
-            let second = agent_of_empires::tmux::Session::generate_name(&id, "second");
+            let first = aoe_core::tmux::Session::generate_name(&id, "first");
+            let second = aoe_core::tmux::Session::generate_name(&id, "second");
             let tmux = |args: &[&str]| {
                 let output = std::process::Command::new("tmux")
                     .arg("-S")
@@ -900,7 +899,7 @@ printf done > "{completed}"
                     .find(|row| row.id == id)
                     .unwrap()
                     .agent_pane;
-                if agent.state == agent_of_empires::session::PanePresence::Unknown {
+                if agent.state == aoe_core::session::PanePresence::Unknown {
                     assert!(
                         agent.tmux_session.is_none(),
                         "unknown identity retained a transport target"
@@ -950,8 +949,8 @@ printf done > "{completed}"
             assert!(matches!(
                 sdk.ensure_agent(&id, &StartSessionBody::default(), &readonly_epoch)
                     .await,
-                Err(agent_of_empires::daemon::DaemonClientError::Status {
-                    code: Some(agent_of_empires::daemon::ApiErrorCode::ReadOnly),
+                Err(aoe_core::daemon::DaemonClientError::Status {
+                    code: Some(aoe_core::daemon::ApiErrorCode::ReadOnly),
                     ..
                 })
             ));
@@ -968,7 +967,7 @@ printf done > "{completed}"
 #[tokio::test]
 #[parallel]
 async fn daemon_trash_restore_purge_preserves_collisions_and_allows_retry() {
-    use agent_of_empires::{
+    use aoe_core::{
         daemon::RuntimeSnapshot,
         session::{Instance, Status, WorktreeInfo},
     };
@@ -1017,7 +1016,7 @@ async fn daemon_trash_restore_purge_preserves_collisions_and_allows_retry() {
         branch: "feature/restore".into(),
         main_repo_path: repo.to_string_lossy().into_owned(),
         managed_by_aoe: true,
-        created_at: agent_of_empires::time::Timestamp::now(),
+        created_at: aoe_core::time::Timestamp::now(),
         base_branch: None,
     });
     let id = row.id.clone();
@@ -1040,7 +1039,7 @@ async fn daemon_trash_restore_purge_preserves_collisions_and_allows_retry() {
         .build()
         .unwrap();
     let base = format!("http://localhost/api/sessions/{id}");
-    let sdk = agent_of_empires::daemon::local_unix_client(app.join("daemon/api.sock")).unwrap();
+    let sdk = aoe_core::daemon::local_unix_client(app.join("daemon/api.sock")).unwrap();
     let initial: RuntimeSnapshot = client
         .get("http://localhost/api/runtime/snapshot")
         .send()
@@ -1051,16 +1050,12 @@ async fn daemon_trash_restore_purge_preserves_collisions_and_allows_retry() {
         .unwrap();
     let epoch = initial.cursor.epoch;
     let moved = sdk
-        .trash_session(
-            &id,
-            &agent_of_empires::daemon::TrashSessionBody::default(),
-            &epoch,
-        )
+        .trash_session(&id, &aoe_core::daemon::TrashSessionBody::default(), &epoch)
         .await
         .unwrap();
     assert!(matches!(
         moved.outcome.relocation,
-        agent_of_empires::daemon::TrashRelocationOutcome::Relocated { warning: None }
+        aoe_core::daemon::TrashRelocationOutcome::Relocated { warning: None }
     ));
     let moved: RuntimeSnapshot = client
         .get("http://localhost/api/runtime/snapshot")
@@ -1093,7 +1088,7 @@ async fn daemon_trash_restore_purge_preserves_collisions_and_allows_retry() {
     assert_eq!(rejected.status(), reqwest::StatusCode::CONFLICT);
     assert!(!rejected
         .headers()
-        .contains_key(agent_of_empires::daemon::RUNTIME_REVISION_HEADER));
+        .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
     assert_eq!(std::fs::read_to_string(&sentinel).unwrap(), "keep me");
     let snapshot: RuntimeSnapshot = client
         .get("http://localhost/api/runtime/snapshot")
@@ -1176,7 +1171,7 @@ async fn daemon_trash_restore_purge_preserves_collisions_and_allows_retry() {
         Some(first_trash_lifecycle_id)
     );
     assert_eq!(std::path::Path::new(&row.project_path), worktree);
-    use agent_of_empires::daemon::{
+    use aoe_core::daemon::{
         ApiErrorCode, DaemonClientError, DeleteSessionBody, PurgeOutcome, RuntimeFrame,
     };
     use futures_util::StreamExt;
@@ -1195,10 +1190,8 @@ async fn daemon_trash_restore_purge_preserves_collisions_and_allows_retry() {
                 delete_worktree: true,
                 expected_trash: true,
                 expected_trashed_at: Some(
-                    agent_of_empires::time::Timestamp::parse_rfc3339(
-                        row.trashed_at.as_ref().unwrap(),
-                    )
-                    .unwrap(),
+                    aoe_core::time::Timestamp::parse_rfc3339(row.trashed_at.as_ref().unwrap())
+                        .unwrap(),
                 ),
                 expected_generation: Some(row.lifecycle_generation),
                 expected_trash_lifecycle_id: row.trash_lifecycle_id.clone(),
@@ -1252,10 +1245,8 @@ async fn daemon_trash_restore_purge_preserves_collisions_and_allows_retry() {
                 force_failed: true,
                 expected_trash: true,
                 expected_trashed_at: Some(
-                    agent_of_empires::time::Timestamp::parse_rfc3339(
-                        retained.trashed_at.as_ref().unwrap(),
-                    )
-                    .unwrap(),
+                    aoe_core::time::Timestamp::parse_rfc3339(retained.trashed_at.as_ref().unwrap())
+                        .unwrap(),
                 ),
                 expected_generation: Some(retained.lifecycle_generation),
                 expected_trash_lifecycle_id: retained.trash_lifecycle_id.clone(),
@@ -1799,12 +1790,12 @@ fn cli_serve_web_toggle_rejects_active_lifecycle_transaction() {
             .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::CONFLICT);
         assert_eq!(
-            agent_of_empires::daemon::ApiErrorCode::from_headers(
+            aoe_core::daemon::ApiErrorCode::from_headers(
                 response.status(),
                 response.headers(),
                 false,
             ),
-            Some(agent_of_empires::daemon::ApiErrorCode::LifecycleLocked),
+            Some(aoe_core::daemon::ApiErrorCode::LifecycleLocked),
         );
     });
     let error = h.run_cli_err(&["--no-autostart", "plugin", "disable", "aoe.web"]);
@@ -2215,8 +2206,8 @@ fn cli_serve_passphrase_keeps_unix_owner_access_without_tcp_bypass() {
             }
         }
         let socket = crate::harness::app_dir_in(h.home_path()).join("daemon/api.sock");
-        let native = agent_of_empires::daemon::local_unix_client(socket)
-            .map_err(|error| error.to_string())?;
+        let native =
+            aoe_core::daemon::local_unix_client(socket).map_err(|error| error.to_string())?;
         let info = native
             .runtime_info()
             .await

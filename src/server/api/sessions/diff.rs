@@ -106,8 +106,8 @@ pub struct DiffFilesQuery {
 }
 
 /// The tree a scope compares the working tree against.
-fn scope_base(scope: DiffScope, base_branch: &str) -> crate::git::diff::DiffBase<'_> {
-    use crate::git::diff::DiffBase;
+fn scope_base(scope: DiffScope, base_branch: &str) -> aoe_core::git::diff::DiffBase<'_> {
+    use aoe_core::git::diff::DiffBase;
     match scope {
         DiffScope::Branch => DiffBase::Branch(base_branch),
         DiffScope::Uncommitted => DiffBase::Head,
@@ -145,8 +145,8 @@ pub struct RichFileContentsResponse {
 // renders with a virtualized, off-main-thread highlighter, so the real cost is
 // JSON payload size: the byte cap guards against pathological payloads and the
 // line cap is a backstop.
-pub(super) use crate::git::diff::MAX_CONTENTS_BYTES;
-use crate::git::diff::MAX_CONTENTS_LINES;
+pub(super) use aoe_core::git::diff::MAX_CONTENTS_BYTES;
+use aoe_core::git::diff::MAX_CONTENTS_LINES;
 
 /// Validate a user-supplied relative file path against a workdir.
 ///
@@ -161,7 +161,7 @@ use crate::git::diff::MAX_CONTENTS_LINES;
 pub(super) fn validate_diff_path(
     workdir: &std::path::Path,
     requested: &std::path::Path,
-    changed_files: &[crate::git::diff::DiffFile],
+    changed_files: &[aoe_core::git::diff::DiffFile],
 ) -> Result<(std::path::PathBuf, bool), (StatusCode, &'static str)> {
     use std::path::Component;
 
@@ -266,7 +266,7 @@ fn select_diff_repo(
 
 /// The repo entries for one session, split out of [`resolve_diff_repos`] so the
 /// per-repo base plumbing is testable without an `AppState`.
-pub(super) fn diff_repos_of(inst: &crate::session::Instance) -> Vec<DiffRepo> {
+pub(super) fn diff_repos_of(inst: &aoe_core::session::Instance) -> Vec<DiffRepo> {
     // A session with any repo record lists one entry per repo; a session with
     // none falls back to its project_path.
     let mut repos: Vec<DiffRepo> = inst
@@ -318,7 +318,7 @@ pub(super) fn resolve_diff_base(
     if let Some(v) = config_default.map(str::trim).filter(|v| !v.is_empty()) {
         return v.to_string();
     }
-    crate::git::diff::get_default_base_ref(repo_path).unwrap_or_else(|_| "main".to_string())
+    aoe_core::git::diff::get_default_base_ref(repo_path).unwrap_or_else(|_| "main".to_string())
 }
 
 pub async fn session_diff_files(
@@ -336,9 +336,9 @@ pub async fn session_diff_files(
 
     let scan_state = state.clone();
     let result = tokio::task::spawn_blocking(move || {
-        use crate::git::diff;
+        use aoe_core::git::diff;
 
-        let config_default = crate::session::Config::load_or_warn()
+        let config_default = aoe_core::session::Config::load_or_warn()
             .diff
             .default_branch
             .clone();
@@ -348,7 +348,7 @@ pub async fn session_diff_files(
 
         for repo in &ctx.repos {
             let path = std::path::Path::new(&repo.path);
-            if crate::git::is_outside_repository(path) {
+            if aoe_core::git::is_outside_repository(path) {
                 per_repo_bases.push(RepoBase {
                     repo_name: repo.name.clone(),
                     base_branch: None,
@@ -475,12 +475,12 @@ pub async fn session_diff_file(
 
     let result =
         tokio::task::spawn_blocking(move || -> Result<serde_json::Value, DiffFileError> {
-            use crate::git::diff;
+            use aoe_core::git::diff;
 
             let repo_path = std::path::Path::new(&project_path);
             let file_path = std::path::Path::new(&query.path);
 
-            let config_default = crate::session::Config::load_or_warn()
+            let config_default = aoe_core::session::Config::load_or_warn()
                 .diff
                 .default_branch
                 .clone();
@@ -759,7 +759,7 @@ pub struct SessionFileResponse {
 /// git-agnostic, so it works on non-git scratch sessions (#3088).
 pub(super) struct SessionFileScope {
     pub(super) roots: Vec<std::path::PathBuf>,
-    store: Arc<crate::acp::event_store::EventStore>,
+    store: Arc<aoe_core::acp::event_store::EventStore>,
     session_id: String,
 }
 
@@ -929,16 +929,16 @@ pub async fn preview_volume_ignores_globs(
     }
     let result = tokio::task::spawn_blocking(move || {
         let profile = query.profile.unwrap_or_default();
-        let config = crate::session::config::repo_config::resolve_config_with_repo(
+        let config = aoe_core::session::config::repo_config::resolve_config_with_repo(
             &profile,
             std::path::Path::new(&query.path),
         )?;
-        let expansions = crate::session::config::container_config::preview_glob_volume_ignores(
+        let expansions = aoe_core::session::config::container_config::preview_glob_volume_ignores(
             &query.path,
             None,
             &config.sandbox.volume_ignores,
         )?;
-        let acknowledged = crate::session::Config::load()
+        let acknowledged = aoe_core::session::Config::load()
             .map(|c| c.app_state.has_acknowledged_volume_ignores_globs)
             .unwrap_or(false);
         Ok::<_, anyhow::Error>((acknowledged, expansions))

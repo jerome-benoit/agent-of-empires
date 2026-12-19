@@ -3,8 +3,8 @@
 
 use std::sync::mpsc;
 
-use crate::acp::client::HttpClient;
-use crate::daemon::{AgentExtensionDecision, AgentExtensionOffer, AgentExtensionOfferQuery};
+use aoe_core::acp::client::HttpClient;
+use aoe_core::daemon::{AgentExtensionDecision, AgentExtensionOffer, AgentExtensionOfferQuery};
 
 fn spawn<T: Send + 'static>(
     name: &str,
@@ -44,7 +44,7 @@ pub(crate) fn fetch_offer(
                 sandbox: Some(sandbox),
                 inherited_tool: None,
             };
-            let endpoint = crate::acp::client::locate_daemon()
+            let endpoint = aoe_core::acp::client::locate_daemon()
                 .await
                 .map_err(|error| error.to_string())?;
             let client = HttpClient::new(endpoint)
@@ -68,7 +68,7 @@ pub(crate) fn submit_decision(body: AgentExtensionDecision) -> mpsc::Receiver<Re
             .build()
             .map_err(|error| error.to_string())?;
         runtime.block_on(async move {
-            let endpoint = crate::acp::client::locate_daemon()
+            let endpoint = aoe_core::acp::client::locate_daemon()
                 .await
                 .map_err(|error| error.to_string())?;
             let client = HttpClient::new(endpoint)

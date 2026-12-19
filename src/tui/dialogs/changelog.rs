@@ -21,7 +21,7 @@ use ratatui::widgets::*;
 use super::DialogResult;
 use crate::tui::components::hover::{paint_hover_bg, HoverState};
 use crate::tui::styles::Theme;
-use crate::update::{get_cached_releases, ReleaseInfo};
+use aoe_core::update::{get_cached_releases, ReleaseInfo};
 
 pub struct ChangelogDialog {
     from_version: Option<String>,

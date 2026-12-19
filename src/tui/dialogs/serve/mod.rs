@@ -13,12 +13,12 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::prelude::*;
 
-use crate::acp::client::autostart::{initial_log_tail, LogContext};
 use crate::cli::serve::{ServeLaunch, ServeUrl, TuiControlLease, TuiControlTarget};
 use crate::server::tunnel::FunnelReach;
 use crate::tui::components::hover::HoverState;
 use crate::tui::dialogs::{contains, hit, target_rects};
 use crate::tui::styles::Theme;
+use aoe_core::acp::client::autostart::{initial_log_tail, LogContext};
 use daemon::*;
 pub(crate) use jobs::ServeJobs;
 use jobs::{Submitter, Ticket};
@@ -118,12 +118,14 @@ impl ServeLaunchFailure {
 impl From<crate::cli::serve::TuiDashboardLaunchFailure> for ServeLaunchFailure {
     fn from(failure: crate::cli::serve::TuiDashboardLaunchFailure) -> Self {
         let error = failure.error;
-        let message = if error.downcast_ref::<crate::session::LoadSource>().is_some()
+        let message = if error
+            .downcast_ref::<aoe_core::session::LoadSource>()
+            .is_some()
             || matches!(
-                error.downcast_ref::<crate::daemon::RuntimeConnectionError>(),
-                Some(crate::daemon::RuntimeConnectionError::Protocol)
+                error.downcast_ref::<aoe_core::daemon::RuntimeConnectionError>(),
+                Some(aoe_core::daemon::RuntimeConnectionError::Protocol)
             ) {
-            crate::session::sanitized_load_failure(&error)
+            aoe_core::session::sanitized_load_failure(&error)
         } else {
             tracing::warn!(target: "tui.home", error = %format_args!("{error:#}"), "dashboard launch failed");
             "Dashboard start failed. Check `aoe logs`; use `aoe serve --status` to inspect the current daemon. If replacement stopped its predecessor, restore the retained launch explicitly with `aoe serve --rollback`.".to_owned()
@@ -222,7 +224,7 @@ impl ServeLaunchRequest {
         // An explicit AOE_SERVE_PORT wins over the saved or random port.
         let port = std::env::var_os("AOE_SERVE_PORT")
             .is_none_or(|value| value.is_empty())
-            .then(|| crate::acp::client::autostart::load_or_generate_port().to_string());
+            .then(|| aoe_core::acp::client::autostart::load_or_generate_port().to_string());
         let mut argv = vec!["aoe", "serve"];
         if let Some(port) = port.as_deref() {
             argv.extend(["--port", port]);
@@ -590,7 +592,7 @@ impl RestartProbe {
                 on_funnel: false,
                 tailnet: false,
                 persists: persist_sessions(),
-                port: crate::acp::client::autostart::saved_port(),
+                port: aoe_core::acp::client::autostart::saved_port(),
                 local_hosts: crate::server::local_published_hosts()
                     .into_iter()
                     .map(|(_, host)| host)
@@ -707,7 +709,7 @@ fn effective_token_window(recorded: Option<&ServeLaunch>, window: TokenWindow) -
 }
 
 fn persist_sessions() -> bool {
-    crate::session::config::load_config()
+    aoe_core::session::config::load_config()
         .ok()
         .flatten()
         .is_none_or(|config| config.auth.persist_sessions)

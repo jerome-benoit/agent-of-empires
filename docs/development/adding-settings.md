@@ -4,7 +4,7 @@ Settings are single-source: a field is declared once on its `Config` sub-struct,
 
 ## The one-edit case
 
-Add the field to the relevant `#[derive(SettingsSection)]` struct (in `src/session/config/mod.rs`, `src/sound/config.rs`, or `src/status_hooks.rs`) with a doc comment and a `#[setting(...)]` annotation:
+Add the field to the relevant `#[derive(SettingsSection)]` struct (in `aoe-core/src/session/config/mod.rs`, `aoe-core/src/sound/config.rs`, or `aoe-core/src/status_hooks.rs`) with a doc comment and a `#[setting(...)]` annotation:
 
 ```rust
 /// Doc comment becomes the field's description on every surface.
@@ -67,8 +67,8 @@ Existing examples: `theme-name` (dynamic select plus repaint), `sound-volume` (a
 
 A plugin declares its own settings in its `aoe-plugin.toml` instead, and the host turns each into a virtual `plugin:<id>` schema section that renders and validates through the same path.
 
-Renaming or relocating a stored field is a breaking change to `config.toml`, so route it through a migration in `src/migrations/` rather than an inline fallback.
+Renaming or relocating a stored field is a breaking change to `config.toml`, so route it through a migration in `aoe-core/src/migrations/` rather than an inline fallback.
 
 ## Tests
 
-The schema, server policy, and validators have unit tests under `src/session/config/settings_schema/`. A setting on an existing widget needs no test that it can be edited and saved; new behavior it controls is a feature and needs its main-path test. A new custom widget needs one in the TUI and one on the web (`web/src/components/settings/__tests__/customWidgets.test.tsx`) that an edited value is saved in the stored shape. For anything else, see "When a test is worth having" in `AGENTS.md`; `web/AGENTS.md` says when `web/tests/coverage-matrix.json` changes.
+The schema, server policy, and validators have unit tests under `aoe-core/src/session/config/settings_schema/`. A setting on an existing widget needs no test that it can be edited and saved; new behavior it controls is a feature and needs its main-path test. A new custom widget needs one in the TUI and one on the web (`web/src/components/settings/__tests__/customWidgets.test.tsx`) that an edited value is saved in the stored shape. For anything else, see "When a test is worth having" in `AGENTS.md`; `web/AGENTS.md` says when `web/tests/coverage-matrix.json` changes.

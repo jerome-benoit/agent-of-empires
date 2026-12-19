@@ -3,13 +3,13 @@
 use std::sync::mpsc::TryRecvError;
 
 use super::*;
-use crate::session::config::container_config::{
-    default_login_tool, login_required_for, login_target,
-};
-use crate::session::config::SharedCredentialMode;
-use crate::session::sandbox_login::helper::LoginError;
 use crate::tui::dialogs::{LoginRequest, SandboxLoginDialog};
 use crate::tui::sandbox_login_poller::{LoginEvent, SandboxLoginPoller};
+use aoe_core::session::config::container_config::{
+    default_login_tool, login_required_for, login_target,
+};
+use aoe_core::session::config::SharedCredentialMode;
+use aoe_core::session::sandbox_login::helper::LoginError;
 
 const WORKER_STOPPED: &str = "The login worker stopped. Start again.";
 
@@ -128,7 +128,7 @@ impl HomeView {
                 if let Some(url) = self.sandbox_login_url() {
                     self.open_sign_in_link(
                         &url,
-                        crate::util::open_url::open_url,
+                        aoe_core::util::open_url::open_url,
                         crate::tui::clipboard::copy_to_clipboard,
                     );
                 }

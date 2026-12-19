@@ -9,9 +9,9 @@ use axum::http::{Method, Request, StatusCode};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
-use crate::plugin::host::PluginHost;
-use crate::plugin::suggestions::test_support::{register_provider, PROVIDER};
-use crate::session::projects::{self, Project, ProjectScope};
+use aoe_core::plugin::host::PluginHost;
+use aoe_core::plugin::suggestions::test_support::{register_provider, PROVIDER};
+use aoe_core::session::projects::{self, Project, ProjectScope};
 
 struct Fixture {
     app: axum::Router,
@@ -20,8 +20,8 @@ struct Fixture {
     repo: PathBuf,
     // Field order is drop order: restore the env, then reload the registry
     // from it, then remove the directory.
-    _env: crate::session::test_support::EnvGuard,
-    _reload: crate::plugin::ReloadRegistryOnDrop,
+    _env: aoe_core::session::test_support::EnvGuard,
+    _reload: aoe_core::plugin::ReloadRegistryOnDrop,
     _temp: tempfile::TempDir,
 }
 
@@ -29,9 +29,9 @@ fn fixture() -> Fixture {
     fixture_with(Vec::new(), false)
 }
 
-fn fixture_with(prior: Vec<crate::session::Instance>, cityhall: bool) -> Fixture {
+fn fixture_with(prior: Vec<aoe_core::session::Instance>, cityhall: bool) -> Fixture {
     let temp = tempfile::tempdir().unwrap();
-    let env = crate::session::test_support::EnvGuard::set(&[
+    let env = aoe_core::session::test_support::EnvGuard::set(&[
         ("XDG_CONFIG_HOME", temp.path().to_path_buf()),
         ("HOME", temp.path().to_path_buf()),
         ("USERPROFILE", temp.path().to_path_buf()),
@@ -111,20 +111,21 @@ impl Fixture {
 /// Records `session_id` as the settled primary Session of item `id`.
 pub(crate) fn link_session_on(host: &PluginHost, id: &str, session_id: &str) {
     host.with_suggestions_db(|conn, profile| {
-        crate::plugin::suggestions::claim_link(
+        aoe_core::plugin::suggestions::claim_link(
             conn,
             profile,
             PROVIDER,
             id,
-            crate::plugin::suggestions::Start {
+            aoe_core::plugin::suggestions::Start {
                 session_id,
-                via: crate::plugin::suggestions::StartedVia::Wizard,
+                via: aoe_core::plugin::suggestions::StartedVia::Wizard,
                 auto_start: None,
             },
             &|_| false,
         )
         .unwrap();
-        crate::plugin::suggestions::settle_link(conn, profile, PROVIDER, id, session_id).unwrap();
+        aoe_core::plugin::suggestions::settle_link(conn, profile, PROVIDER, id, session_id)
+            .unwrap();
     });
 }
 
@@ -144,8 +145,8 @@ pub(crate) fn seed_item_on(host: &PluginHost, id: &str, mapping_key: Option<&str
     if let Some(key) = mapping_key {
         item["mapping_key"] = json!(key);
     }
-    let hash = crate::plugin::suggestions::spec_hash(
-        &crate::plugin::registry()
+    let hash = aoe_core::plugin::suggestions::spec_hash(
+        &aoe_core::plugin::registry()
             .get(PROVIDER)
             .and_then(|p| p.manifest.suggestions.clone())
             .expect("fixture plugin declares suggestions"),
@@ -178,14 +179,14 @@ pub(crate) fn seed_item_on(host: &PluginHost, id: &str, mapping_key: Option<&str
 #[serial_test::serial]
 async fn started_session_comes_from_the_link_joined_to_live_sessions() {
     let origin = || {
-        Some(crate::session::SuggestionOrigin {
+        Some(aoe_core::session::SuggestionOrigin {
             provider_id: PROVIDER.into(),
             id: "a".into(),
             profile: None,
             source_url: None,
         })
     };
-    let mut linked = crate::session::Instance::new("terminal", "/tmp/x");
+    let mut linked = aoe_core::session::Instance::new("terminal", "/tmp/x");
     linked.source_profile = "default".into();
     linked.suggestion = origin();
     let mut trashed = linked.clone();
@@ -223,7 +224,9 @@ async fn an_unreadable_project_registry_is_reported_not_hidden() {
     let f = fixture();
     f.seed_item("a", None, "42");
     std::fs::write(
-        crate::session::get_app_dir().unwrap().join("projects.json"),
+        aoe_core::session::get_app_dir()
+            .unwrap()
+            .join("projects.json"),
         "not json",
     )
     .unwrap();
@@ -1004,7 +1007,7 @@ async fn auto_start_is_validated_and_leaves_what_needs_the_user_with_a_note() {
 #[serial_test::serial]
 async fn auto_start_is_refused_for_the_agent_provider() {
     let f = fixture();
-    let agent = crate::plugin::suggestions::AGENT_PROVIDER_ID;
+    let agent = aoe_core::plugin::suggestions::AGENT_PROVIDER_ID;
     let (status, code, _) = f
         .call(
             Method::PUT,
@@ -1018,12 +1021,12 @@ async fn auto_start_is_refused_for_the_agent_provider() {
     );
     // A stored switch is ignored by the sweep: the item gets no note at all.
     f.host.with_suggestions_db(|conn, profile| {
-        crate::plugin::suggestions::set_auto_start(
+        aoe_core::plugin::suggestions::set_auto_start(
             conn,
             profile,
             agent,
             "agent",
-            Some(crate::plugin::suggestions::AutoStart {
+            Some(aoe_core::plugin::suggestions::AutoStart {
                 cap: 3,
                 in_flight: 3,
             }),
@@ -1059,12 +1062,12 @@ async fn auto_start_waits_for_the_provider_switch_and_stays_out_of_cityhall() {
         )
         .await;
         f.host.with_suggestions_db(|conn, profile| {
-            crate::plugin::suggestions::set_auto_start(
+            aoe_core::plugin::suggestions::set_auto_start(
                 conn,
                 profile,
                 PROVIDER,
                 "assigned",
-                Some(crate::plugin::suggestions::AutoStart {
+                Some(aoe_core::plugin::suggestions::AutoStart {
                     cap: 3,
                     in_flight: 3,
                 }),
@@ -1099,11 +1102,11 @@ async fn auto_start_never_starts_a_yolo_preset() {
     )
     .await;
     f.host.with_suggestions_db(|conn, profile| {
-        let mut preset = crate::plugin::suggestions::default_preset(
-            &crate::session::config::profile_config::resolve_config_or_warn(profile),
+        let mut preset = aoe_core::plugin::suggestions::default_preset(
+            &aoe_core::session::config::profile_config::resolve_config_or_warn(profile),
         );
         preset.yolo = true;
-        crate::plugin::suggestions::set_preset(conn, profile, PROVIDER, "assigned", &preset)
+        aoe_core::plugin::suggestions::set_preset(conn, profile, PROVIDER, "assigned", &preset)
             .unwrap();
     });
     f.call(
@@ -1144,11 +1147,11 @@ async fn auto_start_attempts_each_item_once_and_stops_at_the_cap() {
     .await;
     // An agent that does not exist makes every create fail the same way.
     f.host.with_suggestions_db(|conn, profile| {
-        let mut preset = crate::plugin::suggestions::default_preset(
-            &crate::session::config::profile_config::resolve_config_or_warn(profile),
+        let mut preset = aoe_core::plugin::suggestions::default_preset(
+            &aoe_core::session::config::profile_config::resolve_config_or_warn(profile),
         );
         preset.agent = "no-such-agent".into();
-        crate::plugin::suggestions::set_preset(conn, profile, PROVIDER, "assigned", &preset)
+        aoe_core::plugin::suggestions::set_preset(conn, profile, PROVIDER, "assigned", &preset)
             .unwrap();
     });
     f.call(
@@ -1206,7 +1209,7 @@ async fn auto_start_attempts_each_item_once_and_stops_at_the_cap() {
 #[tokio::test]
 #[serial_test::serial]
 async fn auto_start_counts_the_session_it_starts_and_holds_the_next_candidate() {
-    use crate::plugin::suggestions as store;
+    use aoe_core::plugin::suggestions as store;
     use rusqlite::OptionalExtension;
     let ((_home, _adapter, _registry), state) =
         crate::server::api::sessions::tests::suggestion_state().await;
@@ -1233,7 +1236,7 @@ async fn auto_start_counts_the_session_it_starts_and_holds_the_next_candidate() 
         )
         .unwrap();
         let mut preset = store::default_preset(
-            &crate::session::config::profile_config::resolve_config_or_warn(profile),
+            &aoe_core::session::config::profile_config::resolve_config_or_warn(profile),
         );
         preset.worktree = false;
         store::set_preset(conn, profile, PROVIDER, "assigned", &preset).unwrap();
@@ -1304,17 +1307,17 @@ async fn auto_start_counts_the_session_it_starts_and_holds_the_next_candidate() 
 
     // The next refresh counts that Session, and archiving it frees the slot. It
     // runs in a worktree, so only the repo it was started from can key it.
-    let mut live = crate::session::Instance::new("live", "/tmp/aoe-worktree/first");
+    let mut live = aoe_core::session::Instance::new("live", "/tmp/aoe-worktree/first");
     live.id = session_id.clone();
-    live.status = crate::session::Status::Running;
-    live.worktree_info = Some(crate::session::WorktreeInfo {
+    live.status = aoe_core::session::Status::Running;
+    live.worktree_info = Some(aoe_core::session::WorktreeInfo {
         branch: "b".into(),
         main_repo_path: std::fs::canonicalize(&repo_path)
             .unwrap()
             .to_string_lossy()
             .into_owned(),
         managed_by_aoe: false,
-        created_at: crate::time::Timestamp::now(),
+        created_at: aoe_core::time::Timestamp::now(),
         base_branch: None,
     });
     {
@@ -1351,7 +1354,7 @@ async fn auto_start_counts_the_session_it_starts_and_holds_the_next_candidate() 
 #[tokio::test]
 #[serial_test::serial]
 async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
-    use crate::plugin::suggestions as store;
+    use aoe_core::plugin::suggestions as store;
     use rusqlite::OptionalExtension;
     let f = fixture();
     for id in ["a", "b"] {
@@ -1375,7 +1378,7 @@ async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
     // Claimed, not settled: the create this row belongs to is provisioning.
     let starting = f.host.with_suggestions_db(|conn, profile| {
         let mut preset = store::default_preset(
-            &crate::session::config::profile_config::resolve_config_or_warn(profile),
+            &aoe_core::session::config::profile_config::resolve_config_or_warn(profile),
         );
         // An agent that does not exist makes a start fail, which keeps an
         // admitted candidate apart from a held one.
@@ -1446,10 +1449,11 @@ async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
     /// it in: `queued` is its task, still waiting for the worker. The handoff
     /// marker is retained through the Running and Idle steps, as production does,
     /// and only the real status transitions clear it.
-    async fn set(f: &Fixture, status: crate::session::Status, queued: bool) {
+    async fn set(f: &Fixture, status: aoe_core::session::Status, queued: bool) {
         let mut instances = f.state.instances.write().await;
         if !instances.iter().any(|i| i.id == "s-admitted") {
-            let mut live = crate::session::Instance::new("admitted", "/tmp/aoe-worktree/admitted");
+            let mut live =
+                aoe_core::session::Instance::new("admitted", "/tmp/aoe-worktree/admitted");
             live.id = "s-admitted".into();
             instances.push(live);
         }
@@ -1462,7 +1466,7 @@ async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
         if queued {
             live.first_turn_handoff = None;
             live.pending_initial_turn =
-                Some(crate::session::PendingInitialTurn::for_test("Fix it"));
+                Some(aoe_core::session::PendingInitialTurn::for_test("Fix it"));
         } else {
             live.pending_initial_turn = None;
             live.note_terminal_first_turn_status(previous);
@@ -1478,7 +1482,7 @@ async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
     f.host.with_suggestions_db(|conn, profile| {
         store::settle_link(conn, profile, PROVIDER, "being-created", "s-admitted").unwrap();
     });
-    set(&f, crate::session::Status::Idle, true).await;
+    set(&f, aoe_core::session::Status::Idle, true).await;
     super::suggestions::sweep_auto_start(&f.state).await;
     held("with its task still queued");
 
@@ -1491,7 +1495,7 @@ async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
             .find(|i| i.id == "s-admitted")
             .expect("the Session is in the inventory");
         live.pending_initial_turn = None;
-        live.idle_entered_at = Some(crate::time::Timestamp::now());
+        live.idle_entered_at = Some(aoe_core::time::Timestamp::now());
         live.arm_first_turn_handoff("admitted-turn");
         live.mark_first_turn_delivered();
     }
@@ -1499,7 +1503,7 @@ async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
     held("with its task just handed off");
 
     // The turn began: the Session's own status holds the slot.
-    set(&f, crate::session::Status::Running, false).await;
+    set(&f, aoe_core::session::Status::Running, false).await;
     super::suggestions::sweep_auto_start(&f.state).await;
     held("while it runs");
 
@@ -1513,7 +1517,7 @@ async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
         )
         .unwrap();
     });
-    set(&f, crate::session::Status::Idle, false).await;
+    set(&f, aoe_core::session::Status::Idle, false).await;
     super::suggestions::sweep_auto_start(&f.state).await;
     assert_eq!(attempted(), 1, "the freed slot admits the candidate");
     let failure = f.host.with_suggestions_db(|conn, profile| {
@@ -1541,7 +1545,7 @@ async fn an_auto_start_holds_its_project_until_its_first_turn_begins() {
 #[tokio::test]
 #[serial_test::serial]
 async fn auto_start_keeps_attribution_while_the_session_inventory_is_degraded() {
-    use crate::plugin::suggestions as store;
+    use aoe_core::plugin::suggestions as store;
     let f = fixture();
     f.seed_item("a", Some("acme/web"), "42");
     let repo = f.repo.to_string_lossy().into_owned();
@@ -1562,7 +1566,7 @@ async fn auto_start_keeps_attribution_while_the_session_inventory_is_degraded() 
     let project = prepared["project"]["path"].as_str().unwrap().to_string();
     f.host.with_suggestions_db(|conn, profile| {
         let mut preset = store::default_preset(
-            &crate::session::config::profile_config::resolve_config_or_warn(profile),
+            &aoe_core::session::config::profile_config::resolve_config_or_warn(profile),
         );
         preset.agent = "no-such-agent".into();
         store::set_preset(conn, profile, PROVIDER, "assigned", &preset).unwrap();
@@ -1610,8 +1614,8 @@ async fn auto_start_keeps_attribution_while_the_session_inventory_is_degraded() 
     };
 
     // The reload could not read the Session, so the inventory lacks it.
-    *f.state.canonical_health.write().await = crate::daemon::RuntimeHealth::Degraded {
-        code: crate::daemon::ReloadFailureCode::ProfileData,
+    *f.state.canonical_health.write().await = aoe_core::daemon::RuntimeHealth::Degraded {
+        code: aoe_core::daemon::ReloadFailureCode::ProfileData,
         profiles: vec!["default".to_string()],
     };
     super::suggestions::sweep_auto_start(&f.state).await;
@@ -1628,10 +1632,10 @@ async fn auto_start_keeps_attribution_while_the_session_inventory_is_degraded() 
 
     // The store reads again and the Session is back; the row never stopped
     // holding the Project.
-    *f.state.canonical_health.write().await = crate::daemon::RuntimeHealth::Healthy;
-    let mut live = crate::session::Instance::new("running", "/tmp/aoe-worktree/running");
+    *f.state.canonical_health.write().await = aoe_core::daemon::RuntimeHealth::Healthy;
+    let mut live = aoe_core::session::Instance::new("running", "/tmp/aoe-worktree/running");
     live.id = "s-unreadable".into();
-    live.status = crate::session::Status::Running;
+    live.status = aoe_core::session::Status::Running;
     f.state.instances.write().await.push(live);
     super::suggestions::sweep_auto_start(&f.state).await;
     assert_eq!(count("suggestion_auto_sessions"), 1, "the row is kept");
@@ -1674,7 +1678,7 @@ async fn an_auto_start_refuses_a_suggestion_whose_project_moved() {
     let response = super::suggestions::start_suggestion_with(
         &f.state,
         Ok(axum::Json(body)),
-        Some(crate::plugin::suggestions::AutoOrigin {
+        Some(aoe_core::plugin::suggestions::AutoOrigin {
             criterion: "assigned".into(),
             project_path: "/somewhere/else".into(),
         }),
@@ -1698,7 +1702,7 @@ async fn an_auto_start_refuses_a_suggestion_whose_project_moved() {
 #[tokio::test]
 #[serial_test::serial]
 async fn an_auto_start_refuses_an_item_that_now_needs_the_user() {
-    use crate::plugin::suggestions as store;
+    use aoe_core::plugin::suggestions as store;
     let f = fixture();
     f.seed_item("a", Some("acme/web"), "42");
     let repo = f.repo.to_string_lossy().into_owned();
@@ -1718,7 +1722,7 @@ async fn an_auto_start_refuses_an_item_that_now_needs_the_user() {
     let project = prepared["project"]["path"].as_str().unwrap().to_string();
     f.host.with_suggestions_db(|conn, profile| {
         let mut preset = store::default_preset(
-            &crate::session::config::profile_config::resolve_config_or_warn(profile),
+            &aoe_core::session::config::profile_config::resolve_config_or_warn(profile),
         );
         preset.yolo = true;
         store::set_preset(conn, profile, PROVIDER, "assigned", &preset).unwrap();
@@ -1732,7 +1736,7 @@ async fn an_auto_start_refuses_an_item_that_now_needs_the_user() {
     let response = super::suggestions::start_suggestion_with(
         &f.state,
         Ok(axum::Json(body)),
-        Some(crate::plugin::suggestions::AutoOrigin {
+        Some(aoe_core::plugin::suggestions::AutoOrigin {
             criterion: "assigned".into(),
             project_path: project,
         }),

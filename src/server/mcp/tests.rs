@@ -4,7 +4,7 @@ use tower::ServiceExt;
 
 use crate::server::test_helpers::vecs;
 use crate::server::test_support;
-use crate::session::Instance;
+use aoe_core::session::Instance;
 
 const TOKEN: &str = "mcp-test-token";
 
@@ -670,8 +670,8 @@ fn structured_session(id: &str) -> Instance {
     let mut inst = Instance::new(id, &format!("/tmp/aoe-{id}"));
     inst.id = id.to_string();
     inst.source_profile = "default".into();
-    inst.view = crate::session::View::Structured;
-    inst.status = crate::session::Status::Idle;
+    inst.view = aoe_core::session::View::Structured;
+    inst.status = aoe_core::session::Status::Idle;
     inst
 }
 
@@ -680,7 +680,8 @@ async fn seeded_app(
     prior: Vec<Instance>,
     read_only: bool,
 ) -> (axum::Router, std::sync::Arc<crate::server::AppState>) {
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
     test_support::seed_instances_on_disk_for_test("default", prior.clone());
     let state = test_support::build_test_app_state_with_policy_configured(
         prior,
@@ -696,8 +697,8 @@ async fn seeded_app(
     (test_support::build_router_for_test(state.clone()), state)
 }
 
-fn user_prompt(text: &str) -> crate::acp::Event {
-    crate::acp::Event::UserPromptSent {
+fn user_prompt(text: &str) -> aoe_core::acp::Event {
+    aoe_core::acp::Event::UserPromptSent {
         text: text.into(),
         attachments: Vec::new(),
         prompt_id: None,
@@ -705,11 +706,11 @@ fn user_prompt(text: &str) -> crate::acp::Event {
         synthesized: false,
         origin_plugin: None,
         origin_session: None,
-        origin: crate::daemon::PromptOrigin::Unknown,
+        origin: aoe_core::daemon::PromptOrigin::Unknown,
     }
 }
 
-fn seed_events(state: &crate::server::AppState, id: &str, events: &[crate::acp::Event]) {
+fn seed_events(state: &crate::server::AppState, id: &str, events: &[aoe_core::acp::Event]) {
     for (seq, event) in events.iter().enumerate() {
         state
             .acp_event_store
@@ -726,7 +727,7 @@ fn seed_events(state: &crate::server::AppState, id: &str, events: &[crate::acp::
 #[tokio::test]
 #[serial_test::serial]
 async fn send_reports_the_dispatch_and_the_prompts_seq() {
-    let caps = |steering| crate::acp::Event::PromptCapabilities {
+    let caps = |steering| aoe_core::acp::Event::PromptCapabilities {
         image: false,
         audio: false,
         embedded_context: false,
@@ -750,7 +751,7 @@ async fn send_reports_the_dispatch_and_the_prompts_seq() {
         ),
     ];
     for (case, events, disposition, reason) in cases {
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let id = "mcp-send";
         let (app, state) = seeded_app(vec![structured_session(id)], false).await;
         let _cmds = state
@@ -772,7 +773,7 @@ async fn send_reports_the_dispatch_and_the_prompts_seq() {
             .replay_from(id, 0)
             .into_iter()
             .find_map(|(seq, e)| {
-                matches!(&e, crate::acp::Event::UserPromptSent { text, .. } if text == "the new prompt")
+                matches!(&e, aoe_core::acp::Event::UserPromptSent { text, .. } if text == "the new prompt")
                     .then_some(seq)
             });
         assert_eq!(sent["seq"].as_u64(), recorded, "{case}: {sent}");
@@ -782,14 +783,14 @@ async fn send_reports_the_dispatch_and_the_prompts_seq() {
                 .replay_from(id, 0)
                 .into_iter()
                 .find_map(|(_, e)| match e {
-                    crate::acp::Event::UserPromptSent { text, origin, .. }
+                    aoe_core::acp::Event::UserPromptSent { text, origin, .. }
                         if text == "the new prompt" =>
                     {
                         Some(origin)
                     }
                     _ => None,
                 });
-            assert_eq!(origin, Some(crate::daemon::PromptOrigin::Mcp), "{case}");
+            assert_eq!(origin, Some(aoe_core::daemon::PromptOrigin::Mcp), "{case}");
         }
         assert_eq!(
             sent["queued_id"].is_string(),
@@ -804,7 +805,7 @@ async fn send_reports_the_dispatch_and_the_prompts_seq() {
 #[tokio::test]
 #[serial_test::serial]
 async fn mcp_send_and_read_leave_an_ignored_managed_session_alone() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let managed = {
         let mut inst = structured_session("mcp-managed");
         inst.parent_session_id = Some("mcp-manager".into());
@@ -849,7 +850,7 @@ async fn mcp_send_and_read_leave_an_ignored_managed_session_alone() {
 #[tokio::test]
 #[serial_test::serial]
 async fn mcp_terminal_send_refuses_an_ignore_committed_after_the_snapshot() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let mut live = Instance::new("mcp-ignored-pane", "/tmp/aoe-mcp-ignored-pane");
     live.source_profile = "default".into();
     let id = live.id.clone();
@@ -897,7 +898,7 @@ fn mutating_tool_args(tool: &str, id: &str) -> Value {
 #[tokio::test]
 #[serial_test::serial]
 async fn every_tool_outside_the_allowlist_refuses_while_read_only() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let id = "mcp-read-only";
     let (app, state) = seeded_app(vec![structured_session(id)], true).await;
     let tools = all_tools();
@@ -931,15 +932,17 @@ async fn every_tool_outside_the_allowlist_refuses_while_read_only() {
 #[tokio::test]
 #[serial_test::serial]
 async fn create_session_stores_a_structured_prompt_and_its_parent() {
-    let _guard = crate::session::test_support::isolate_app_dir();
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::session::config::update_app_state(|state| {
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge the agent hook paths");
-    crate::session::Storage::new_unwatched("test").unwrap();
+    aoe_core::session::Storage::new_unwatched("test").unwrap();
     let mut parent = Instance::new("parent", "/tmp/aoe-mcp-parent");
     parent.id = "parent".into();
     parent.source_profile = "test".into();
@@ -956,7 +959,7 @@ async fn create_session_stores_a_structured_prompt_and_its_parent() {
     let (launcher, _launches) = test_support::counting_failing_launcher();
     let secret = std::sync::Arc::new(
         crate::server::session_credential::McpSessionSecret::load_or_generate(
-            &crate::session::get_app_dir()
+            &aoe_core::session::get_app_dir()
                 .unwrap()
                 .join("mcp_session_secret"),
         )
@@ -1021,7 +1024,7 @@ async fn create_session_stores_a_structured_prompt_and_its_parent() {
     assert_eq!(row.group_path, "team");
     let turn = row.pending_initial_turn.unwrap();
     assert_eq!(turn.text, "review the diff");
-    assert_eq!(turn.origin, crate::daemon::PromptOrigin::Mcp);
+    assert_eq!(turn.origin, aoe_core::daemon::PromptOrigin::Mcp);
     assert_eq!(turn.origin_session, None);
 
     // A caller that names no parent becomes it where the new session is in its profile; a group only places it.
@@ -1070,15 +1073,17 @@ async fn create_session_stores_a_structured_prompt_and_its_parent() {
 #[tokio::test]
 #[serial_test::serial]
 async fn scoped_create_session_always_makes_the_caller_the_parent() {
-    let _guard = crate::session::test_support::isolate_app_dir();
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::session::config::update_app_state(|state| {
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge the agent hook paths");
-    crate::session::Storage::new_unwatched("test").unwrap();
+    aoe_core::session::Storage::new_unwatched("test").unwrap();
     let mut caller = Instance::new("caller", "/tmp/aoe-mcp-scoped-caller");
     caller.id = "caller".into();
     caller.source_profile = "test".into();
@@ -1103,7 +1108,7 @@ async fn scoped_create_session_always_makes_the_caller_the_parent() {
     let (launcher, _launches) = test_support::counting_failing_launcher();
     let secret = std::sync::Arc::new(
         crate::server::session_credential::McpSessionSecret::load_or_generate(
-            &crate::session::get_app_dir()
+            &aoe_core::session::get_app_dir()
                 .unwrap()
                 .join("mcp_session_secret"),
         )
@@ -1220,7 +1225,7 @@ async fn scoped_create_session_always_makes_the_caller_the_parent() {
 #[tokio::test]
 #[serial_test::serial]
 async fn terminal_sessions_send_and_read_through_their_pane() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let mut live = Instance::new("mcp-pane", "/tmp/aoe-mcp-pane");
     live.source_profile = "default".into();
     let mut stopped = Instance::new("mcp-stopped", "/tmp/aoe-mcp-stopped");
@@ -1261,8 +1266,8 @@ async fn terminal_sessions_send_and_read_through_their_pane() {
         );
     }
 
-    if !crate::tmux::test_helpers::tmux_available() {
-        crate::test_require::skip_or_fail("tmux not available");
+    if !aoe_core::tmux::test_helpers::tmux_available() {
+        aoe_core::test_require::skip_or_fail("tmux not available");
         return;
     }
     let mut args: Vec<String> = [
@@ -1274,10 +1279,10 @@ async fn terminal_sessions_send_and_read_through_their_pane() {
     ]
     .map(str::to_string)
     .to_vec();
-    crate::tmux::utils::append_pane_base_index_args(&mut args, pane.name());
-    let started = crate::tmux::tmux_command().args(&args).status().unwrap();
+    aoe_core::tmux::utils::append_pane_base_index_args(&mut args, pane.name());
+    let started = aoe_core::tmux::tmux_command().args(&args).status().unwrap();
     assert!(started.success());
-    let _cleanup = crate::tmux::test_helpers::TmuxTestSession::from_name(pane.name());
+    let _cleanup = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(pane.name());
     let pane_shows = |needle: &'static str| {
         let (app, live_id) = (app.clone(), live_id.clone());
         async move {
@@ -1301,8 +1306,8 @@ async fn terminal_sessions_send_and_read_through_their_pane() {
     assert!(read["structuredContent"].get("next_since").is_none());
 
     // A shell pane reads as not running, so send once `cat` owns it; the pane echoes the keys.
-    crate::tmux::test_helpers::wait_for_pane_command(
-        &crate::tmux::test_helpers::only_pane_id(pane.name()),
+    aoe_core::tmux::test_helpers::wait_for_pane_command(
+        &aoe_core::tmux::test_helpers::only_pane_id(pane.name()),
         "cat",
     );
     let arguments = json!({"session_id": live_id, "message": "typed-by-mcp\n"});
@@ -1325,17 +1330,17 @@ async fn terminal_sessions_send_and_read_through_their_pane() {
 #[tokio::test]
 #[serial_test::serial]
 async fn an_mcp_send_types_into_the_pane_it_checked() {
-    use crate::tmux::test_helpers::{
+    use aoe_core::tmux::test_helpers::{
         on_draft_seen, on_input_checked, only_pane_id, split_pane, wait_for_pane_command,
         TmuxTestSession, INPUT_BOX_SCRIPT,
     };
-    if !crate::tmux::test_helpers::tmux_available() {
-        crate::test_require::skip_or_fail("tmux not available");
+    if !aoe_core::tmux::test_helpers::tmux_available() {
+        aoe_core::test_require::skip_or_fail("tmux not available");
         return;
     }
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let shows = |pane: &str, text: &str| {
-        crate::tmux::tmux_command()
+        aoe_core::tmux::tmux_command()
             .args(["capture-pane", "-p", "-t", pane])
             .output()
             .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains(text))
@@ -1344,8 +1349,8 @@ async fn an_mcp_send_types_into_the_pane_it_checked() {
         let mut args: Vec<String> = ["new-session", "-d", "-s", name, "exec cat"]
             .map(str::to_string)
             .to_vec();
-        crate::tmux::utils::append_pane_base_index_args(&mut args, name);
-        assert!(crate::tmux::tmux_command()
+        aoe_core::tmux::utils::append_pane_base_index_args(&mut args, name);
+        assert!(aoe_core::tmux::tmux_command()
             .args(&args)
             .status()
             .unwrap()
@@ -1399,7 +1404,7 @@ async fn an_mcp_send_types_into_the_pane_it_checked() {
             // The draft's clear, at the send's first read of it, would let a wait type.
             let target = checked.clone();
             on_draft_seen(&checked, move || {
-                assert!(crate::tmux::tmux_command()
+                assert!(aoe_core::tmux::tmux_command()
                     .args(["send-keys", "-t", &target, "C-u"])
                     .status()
                     .unwrap()
@@ -1413,7 +1418,7 @@ async fn an_mcp_send_types_into_the_pane_it_checked() {
         }
         let dir = tempfile::tempdir().unwrap();
         let pin =
-            crate::tmux::vt::register_live_target_for_test(session.name(), dir.path(), &checked);
+            aoe_core::tmux::vt::register_live_target_for_test(session.name(), dir.path(), &checked);
         let (target, to) = (checked.clone(), format!("={}:", other.name()));
         // The hook runs on the check's blocking thread, where a panic would read as an
         // unreadable pane; it reports to the test thread instead.
@@ -1423,18 +1428,18 @@ async fn an_mcp_send_types_into_the_pane_it_checked() {
             if let Some(mut row) = capture_row {
                 let sid = "019342ab-1234-7def-8901-abcdef012345";
                 let old_generation = row.lifecycle_generation;
-                let poller = crate::session::poller::SessionPoller::new(
+                let poller = aoe_core::session::poller::SessionPoller::new(
                     row.tmux_session().unwrap().name().to_owned(),
                     row.tool.clone(),
                     row.active_execution.clone(),
                 );
                 poller.inject_test_update(&row.id, sid);
                 row.capture_poller.install(poller);
-                let capture = crate::session::sync::drain_and_persist_session_ids(
+                let capture = aoe_core::session::sync::drain_and_persist_session_ids(
                     std::slice::from_mut(&mut row),
-                    &crate::file_watch::FileWatchService::noop(),
+                    &aoe_core::file_watch::FileWatchService::noop(),
                 );
-                let stored = crate::session::Storage::new_unwatched("default")
+                let stored = aoe_core::session::Storage::new_unwatched("default")
                     .unwrap()
                     .load()
                     .unwrap()
@@ -1456,7 +1461,7 @@ async fn an_mcp_send_types_into_the_pane_it_checked() {
                     return;
                 }
             };
-            let done = crate::tmux::tmux_command()
+            let done = aoe_core::tmux::tmux_command()
                 .args(action)
                 .status()
                 .is_ok_and(|status| status.success());
@@ -1479,7 +1484,7 @@ async fn an_mcp_send_types_into_the_pane_it_checked() {
             "{case}: the mutation failed"
         );
         // `display-message -t` falls back to another pane for a gone one; the pane list doesn't.
-        let panes = crate::tmux::tmux_command()
+        let panes = aoe_core::tmux::tmux_command()
             .args(["list-panes", "-a", "-F", "#{pane_id} #{session_name}"])
             .output()
             .unwrap();
@@ -1532,23 +1537,23 @@ async fn an_mcp_send_types_into_the_pane_it_checked() {
 #[tokio::test]
 #[serial_test::serial]
 async fn an_mcp_send_without_a_checked_pane_is_refused() {
-    use crate::tmux::test_helpers::{only_pane_id, wait_for_pane_command, TmuxTestSession};
-    if !crate::tmux::test_helpers::tmux_available() {
-        crate::test_require::skip_or_fail("tmux not available");
+    use aoe_core::tmux::test_helpers::{only_pane_id, wait_for_pane_command, TmuxTestSession};
+    if !aoe_core::tmux::test_helpers::tmux_available() {
+        aoe_core::test_require::skip_or_fail("tmux not available");
         return;
     }
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let mut stopped = Instance::new("mcp-stopped", "/tmp/aoe-mcp-stopped");
     stopped.source_profile = "default".into();
-    stopped.status = crate::session::Status::Stopped;
+    stopped.status = aoe_core::session::Status::Stopped;
     let id = stopped.id.clone();
     let session = stopped.tmux_session().unwrap();
     let (app, _state, _secret) = seeded_app_with_secret(vec![stopped], false).await;
     let mut args: Vec<String> = ["new-session", "-d", "-s", session.name(), "exec cat"]
         .map(str::to_string)
         .to_vec();
-    crate::tmux::utils::append_pane_base_index_args(&mut args, session.name());
-    assert!(crate::tmux::tmux_command()
+    aoe_core::tmux::utils::append_pane_base_index_args(&mut args, session.name());
+    assert!(aoe_core::tmux::tmux_command()
         .args(&args)
         .status()
         .unwrap()
@@ -1576,7 +1581,7 @@ async fn an_mcp_send_without_a_checked_pane_is_refused() {
 
 /// The pane's screen; a failed capture fails the test rather than reading as nothing typed.
 fn captured(pane: &str) -> String {
-    let out = crate::tmux::tmux_command()
+    let out = aoe_core::tmux::tmux_command()
         .args(["capture-pane", "-p", "-t", pane])
         .output()
         .expect("tmux capture-pane");
@@ -1593,7 +1598,7 @@ fn captured(pane: &str) -> String {
 #[tokio::test]
 #[serial_test::serial]
 async fn a_keyed_retry_returns_the_first_session_and_delivers_nothing() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let mut terminal = Instance::new("keyed-terminal", "/tmp/aoe-mcp-keyed-terminal");
     terminal.source_profile = "default".into();
     terminal.idempotency_key = Some("k-terminal".into());
@@ -1633,7 +1638,7 @@ async fn a_keyed_retry_returns_the_first_session_and_delivers_nothing() {
 #[tokio::test]
 #[serial_test::serial]
 async fn read_output_pages_text_by_rendered_size_without_skipping() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let (long, huge) = ("mcp-long", "mcp-huge");
     let (app, state) = seeded_app(
         vec![structured_session(long), structured_session(huge)],
@@ -1641,7 +1646,7 @@ async fn read_output_pages_text_by_rendered_size_without_skipping() {
     )
     .await;
     let filler = "x".repeat(1_500);
-    let prompts: Vec<crate::acp::Event> = (0..60)
+    let prompts: Vec<aoe_core::acp::Event> = (0..60)
         .map(|i| user_prompt(&format!("marker-{i:03} {filler}")))
         .collect();
     seed_events(&state, long, &prompts);
@@ -1697,7 +1702,7 @@ async fn read_output_pages_text_by_rendered_size_without_skipping() {
 #[serial_test::serial]
 async fn send_refuses_an_empty_message() {
     for (view, message) in [("structured", "  "), ("terminal", "\n")] {
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let id = "mcp-send-empty";
         let session = if view == "structured" {
             structured_session(id)
@@ -1738,7 +1743,7 @@ async fn send_refuses_an_empty_message() {
 #[tokio::test]
 #[serial_test::serial]
 async fn create_session_refuses_an_empty_prompt() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let (app, state) = seeded_app(Vec::new(), false).await;
     for (view, prompt) in [
         ("terminal", "\n"),
@@ -1766,18 +1771,20 @@ async fn create_session_refuses_an_empty_prompt() {
 #[tokio::test]
 #[serial_test::serial]
 async fn create_session_refuses_an_empty_prompt_before_the_create_uses_its_key() {
-    let _guard = crate::session::test_support::isolate_app_dir();
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::session::config::update_app_state(|state| {
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge the agent hook paths");
-    crate::session::config::update_config(|config| {
+    aoe_core::session::config::update_config(|config| {
         config.acp.structured_view_agents = vec!["claude".into()];
     })
     .expect("configure the Agent's default view");
-    crate::session::Storage::new_unwatched("test").unwrap();
+    aoe_core::session::Storage::new_unwatched("test").unwrap();
     test_support::seed_instances_on_disk_for_test("test", Vec::new());
     let state = test_support::build_test_app_state_impl(
         Vec::new(),
@@ -1831,19 +1838,21 @@ async fn create_session_refuses_an_empty_prompt_before_the_create_uses_its_key()
 #[tokio::test]
 #[serial_test::serial]
 async fn create_session_submits_an_omitted_views_prompt_into_the_structured_view() {
-    let _guard = crate::session::test_support::isolate_app_dir();
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::session::config::update_app_state(|state| {
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge the agent hook paths");
-    crate::session::config::update_config(|config| {
+    aoe_core::session::config::update_config(|config| {
         config.acp.structured_view_agents = vec!["claude".into()];
     })
     .expect("configure the Agent's default view");
-    crate::session::Storage::new_unwatched("test").unwrap();
+    aoe_core::session::Storage::new_unwatched("test").unwrap();
     test_support::seed_instances_on_disk_for_test("test", Vec::new());
 
     // (case, the launcher the worker starts through, the delivery it decides)
@@ -1893,7 +1902,7 @@ async fn create_session_submits_an_omitted_views_prompt_into_the_structured_view
             .replay_from(id, 0)
             .into_iter()
             .find_map(|(_, event)| match event {
-                crate::acp::Event::UserPromptSent { text, origin, .. } => Some((text, origin)),
+                aoe_core::acp::Event::UserPromptSent { text, origin, .. } => Some((text, origin)),
                 _ => None,
             });
         assert_eq!(created["prompt_sent"], true, "{case}: {created}");
@@ -1903,7 +1912,7 @@ async fn create_session_submits_an_omitted_views_prompt_into_the_structured_view
                 prompt,
                 Some((
                     "review the diff".to_string(),
-                    crate::daemon::PromptOrigin::Mcp
+                    aoe_core::daemon::PromptOrigin::Mcp
                 )),
                 "{case}: {created}"
             );
@@ -1924,19 +1933,19 @@ async fn create_session_submits_an_omitted_views_prompt_into_the_structured_view
 
 fn approval_requested(
     nonce: &str,
-    options: Vec<crate::acp::approvals::ApprovalOption>,
-) -> crate::acp::Event {
-    use crate::acp::approvals::{is_choice_list, Approval, Nonce};
-    crate::acp::Event::ApprovalRequested {
+    options: Vec<aoe_core::acp::approvals::ApprovalOption>,
+) -> aoe_core::acp::Event {
+    use aoe_core::acp::approvals::{is_choice_list, Approval, Nonce};
+    aoe_core::acp::Event::ApprovalRequested {
         approval: Approval {
             nonce: Nonce(nonce.into()),
-            tool_call: crate::acp::state::ToolCall {
+            tool_call: aoe_core::acp::state::ToolCall {
                 id: format!("call-{nonce}"),
                 name: "Bash".into(),
                 kind: "execute".into(),
                 args_preview: json!({"command": "cargo test\nmore"}).to_string(),
                 prompt: None,
-                started_at: crate::time::Timestamp::now(),
+                started_at: aoe_core::time::Timestamp::now(),
                 parent_tool_call_id: None,
                 memory_recall: None,
                 diffs: Vec::new(),
@@ -1945,7 +1954,7 @@ fn approval_requested(
             choice: is_choice_list(&options),
             options,
             plan: None,
-            requested_at: crate::time::Timestamp::now(),
+            requested_at: aoe_core::time::Timestamp::now(),
             resolved: None,
         },
     }
@@ -1964,7 +1973,7 @@ async fn await_subscriber(state: &crate::server::AppState, before: usize) {
 }
 
 /// Moves a session's status as the daemon does: in the store, then on the broadcast.
-async fn move_status(state: &crate::server::AppState, id: &str, to: crate::session::Status) {
+async fn move_status(state: &crate::server::AppState, id: &str, to: aoe_core::session::Status) {
     let mut instances = state.instances.write().await;
     let inst = instances.iter_mut().find(|i| i.id == id).unwrap();
     let old = inst.status;
@@ -1977,8 +1986,8 @@ async fn move_status(state: &crate::server::AppState, id: &str, to: crate::sessi
 #[tokio::test]
 #[serial_test::serial]
 async fn wait_for_returns_on_a_status_broadcast_or_times_out() {
-    use crate::session::Status;
-    let _guard = crate::session::test_support::isolate_app_dir();
+    use aoe_core::session::Status;
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let id = "mcp-wait";
     let mut session = structured_session(id);
     session.status = Status::Running;
@@ -2057,7 +2066,7 @@ async fn wait_for_returns_on_a_status_broadcast_or_times_out() {
 #[tokio::test]
 #[serial_test::serial]
 async fn wait_for_after_seq_waits_for_that_turn_and_returns_its_messages() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let id = "mcp-wait-seq";
     let (app, state) = seeded_app(vec![structured_session(id)], false).await;
     let prompt = user_prompt("what is two plus two");
@@ -2082,11 +2091,11 @@ async fn wait_for_after_seq_waits_for_that_turn_and_returns_its_messages() {
     });
     await_subscriber(&state, subscribers).await;
     let rest = [
-        crate::acp::Event::AgentMessageChunk {
+        aoe_core::acp::Event::AgentMessageChunk {
             text: "four".into(),
             message_id: None,
         },
-        crate::acp::Event::Stopped {
+        aoe_core::acp::Event::Stopped {
             reason: "end_turn".into(),
             initiator: None,
         },
@@ -2094,8 +2103,8 @@ async fn wait_for_after_seq_waits_for_that_turn_and_returns_its_messages() {
     for (seq, event) in (2..).zip(&rest) {
         state.acp_event_store.record(id, seq, event).expect("seed");
     }
-    move_status(&state, id, crate::session::Status::Running).await;
-    move_status(&state, id, crate::session::Status::Idle).await;
+    move_status(&state, id, aoe_core::session::Status::Running).await;
+    move_status(&state, id, aoe_core::session::Status::Idle).await;
     let done = tokio::time::timeout(std::time::Duration::from_secs(10), waiter)
         .await
         .expect("wait_for returned once the turn ended")
@@ -2113,7 +2122,7 @@ async fn wait_for_after_seq_waits_for_that_turn_and_returns_its_messages() {
 #[tokio::test]
 #[serial_test::serial]
 async fn wait_for_after_seq_does_not_settle_when_the_event_query_fails() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let id = "mcp-wait-seq-query-fails";
     let (app, state) = seeded_app(vec![structured_session(id)], false).await;
     seed_events(&state, id, &[user_prompt("what is two plus two")]);
@@ -2137,11 +2146,11 @@ async fn wait_for_after_seq_does_not_settle_when_the_event_query_fails() {
 #[tokio::test]
 #[serial_test::serial]
 async fn approvals_are_listed_and_settled_by_nonce() {
-    use crate::acp::approvals::{ApprovalDecision, ApprovalOption, ApprovalOptionKind};
-    let _guard = crate::session::test_support::isolate_app_dir();
+    use aoe_core::acp::approvals::{ApprovalDecision, ApprovalOption, ApprovalOptionKind};
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let id = "mcp-approve";
     let mut session = structured_session(id);
-    session.status = crate::session::Status::Waiting;
+    session.status = aoe_core::session::Status::Waiting;
     let (app, state) = seeded_app(vec![session], false).await;
 
     // Without a running worker nothing can settle them, so none are listed.
@@ -2287,7 +2296,8 @@ async fn seeded_app_with_secret(
     std::sync::Arc<crate::server::AppState>,
     std::sync::Arc<crate::server::session_credential::McpSessionSecret>,
 ) {
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
     test_support::seed_instances_on_disk_for_test("default", prior.clone());
     let (state, secret) = mcp_session_secret_state_configured(prior, Some(TOKEN), |state| {
         state.read_only = read_only;
@@ -2319,7 +2329,7 @@ async fn rpc_as(
 #[tokio::test]
 #[serial_test::serial]
 async fn send_to_parent_is_listed_and_delivers_only_for_a_live_parent() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let parent = structured_session("mcp-parent");
     let mut child = structured_session("mcp-child");
     child.parent_session_id = Some(parent.id.clone());
@@ -2389,7 +2399,7 @@ async fn send_to_parent_is_listed_and_delivers_only_for_a_live_parent() {
                 .replay_from("mcp-parent", 0)
                 .into_iter()
                 .find_map(|(seq, e)| {
-                    matches!(&e, crate::acp::Event::UserPromptSent { text, .. } if text == "child is done")
+                    matches!(&e, aoe_core::acp::Event::UserPromptSent { text, .. } if text == "child is done")
                         .then_some(seq)
                 });
             assert!(recorded.is_some(), "{result}");
@@ -2435,7 +2445,7 @@ async fn send_to_parent_is_listed_and_delivers_only_for_a_live_parent() {
 #[tokio::test]
 #[serial_test::serial]
 async fn mcp_send_attributes_the_authenticated_calling_session() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let parent = structured_session("mcp-attr-parent");
     let mut child = structured_session("mcp-attr-child");
     child.parent_session_id = Some(parent.id.clone());
@@ -2506,7 +2516,7 @@ async fn mcp_send_attributes_the_authenticated_calling_session() {
             .replay_from(target, 0)
             .into_iter()
             .find_map(|(_, e)| match e {
-                crate::acp::Event::UserPromptSent {
+                aoe_core::acp::Event::UserPromptSent {
                     text: t,
                     origin_session,
                     ..
@@ -2602,20 +2612,20 @@ async fn scoped_credential_passes_the_passphrase_wall_on_mcp_only() {
 #[tokio::test]
 #[serial_test::serial]
 async fn scoped_credential_is_confined_to_its_own_session_tree() {
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     std::fs::write(
-        crate::session::get_app_dir()
+        aoe_core::session::get_app_dir()
             .unwrap()
             .join("workspace-ordering.json"),
         br#"{"order":["manual-last"],"repositories":["/seeded-repo"]}"#,
     )
     .unwrap();
-    crate::session::Storage::new_unwatched("default")
+    aoe_core::session::Storage::new_unwatched("default")
         .unwrap()
         .update(|_instances, groups| {
             for path in ["seeded-group", "seeded-group/inner"] {
                 let mut group = aoe_daemon_client::Group::new(path, path);
-                group.hidden_at = Some(crate::time::Timestamp::now());
+                group.hidden_at = Some(aoe_core::time::Timestamp::now());
                 groups.push(group);
             }
             Ok(())
@@ -2853,7 +2863,8 @@ async fn access_app(
     std::sync::Arc<crate::server::AppState>,
     std::sync::Arc<crate::server::session_credential::McpSessionSecret>,
 ) {
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
     let (other, default): (Vec<_>, Vec<_>) = rows
         .iter()
         .cloned()
@@ -2894,7 +2905,7 @@ async fn scoped_call_as(
 #[serial_test::serial]
 async fn scoped_access_levels_reach_what_they_name() {
     use aoe_daemon_client::McpAccess::{Full, Profile, Tree};
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let targets = [
         "mcp-a",
         "mcp-child",
@@ -3055,7 +3066,7 @@ async fn scoped_access_levels_reach_what_they_name() {
 #[serial_test::serial]
 async fn list_sessions_returns_only_rows_the_caller_reaches() {
     use aoe_daemon_client::McpAccess::{Profile, Tree};
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let listed = |result: &Value| -> Vec<String> {
         let mut ids: Vec<String> = structured_content("list_sessions", result)["sessions"]
             .as_array()
@@ -3117,7 +3128,7 @@ async fn list_sessions_returns_only_rows_the_caller_reaches() {
 #[serial_test::serial]
 async fn set_mcp_access_stays_inside_the_callers_reach_and_level() {
     use aoe_daemon_client::McpAccess::{Full, Inherit, Profile, Tree};
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let stored = |state: &crate::server::AppState, id: &str| {
         let instances = state.instances.try_read().unwrap();
         instances.iter().find(|i| i.id == id).unwrap().mcp_access
@@ -3182,10 +3193,11 @@ async fn set_mcp_access_stays_inside_the_callers_reach_and_level() {
 #[serial_test::serial]
 async fn a_host_session_cannot_be_created_under_a_sandboxed_parent() {
     use aoe_daemon_client::McpAccess::Profile;
-    let _guard = crate::session::test_support::isolate_app_dir();
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::session::config::update_app_state(|state| {
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge the agent hook paths");
@@ -3228,19 +3240,20 @@ async fn a_host_session_cannot_be_created_under_a_sandboxed_parent() {
 #[tokio::test]
 #[serial_test::serial]
 async fn create_session_without_a_sandbox_choice_follows_the_project_then_the_default() {
-    let home = crate::session::test_support::isolate_app_dir();
-    let (_runtime, calls) = crate::session::test_support::probing_container_runtime(home.path());
+    let home = aoe_core::session::test_support::isolate_app_dir();
+    let (_runtime, calls) = aoe_core::session::test_support::probing_container_runtime(home.path());
     let runtime_calls = || std::fs::read_to_string(&calls).map_or(0, |log| log.lines().count());
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::session::config::update_app_state(|state| {
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge the agent hook paths");
     let repo = tempfile::tempdir().unwrap();
-    let scope = crate::session::ProjectScope::Global;
-    let project = crate::session::Project::new("repo", repo.path().to_string_lossy(), scope);
-    crate::session::projects::add("default", scope, project, false).unwrap();
+    let scope = aoe_core::session::ProjectScope::Global;
+    let project = aoe_core::session::Project::new("repo", repo.path().to_string_lossy(), scope);
+    aoe_core::session::projects::add("default", scope, project, false).unwrap();
     let mut parent = structured_session("mcp-boxed");
     parent.sandbox_info = Some(
         serde_json::from_value(json!({"enabled": true, "image": "img", "container_name": "boxed"}))
@@ -3255,8 +3268,8 @@ async fn create_session_without_a_sandbox_choice_follows_the_project_then_the_de
         (None, true, None, true),
         (Some(true), true, Some(false), false),
     ] {
-        crate::session::update_config(|c| c.sandbox.enabled_by_default = default).unwrap();
-        crate::session::projects::update_overrides("default", scope, "repo", |overrides| {
+        aoe_core::session::update_config(|c| c.sandbox.enabled_by_default = default).unwrap();
+        aoe_core::session::projects::update_overrides("default", scope, "repo", |overrides| {
             overrides.sandbox_enabled = project
         })
         .unwrap();
@@ -3284,7 +3297,7 @@ async fn create_session_without_a_sandbox_choice_follows_the_project_then_the_de
 #[serial_test::serial]
 async fn may_create_at_follows_the_callers_committed_level_and_row() {
     use aoe_daemon_client::McpAccess::{Full, Inherit, Profile, Tree};
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let (_app, state, _secret) = access_app(access_fleet(Tree)).await;
     let server = super::McpServer::new(state.clone());
     let admits = |caller: &'static str, level, parent: Option<&'static str>| {
@@ -3324,7 +3337,7 @@ async fn may_create_at_follows_the_callers_committed_level_and_row() {
 #[serial_test::serial]
 async fn an_unresolvable_level_leaves_a_scoped_caller_nothing_but_whoami() {
     use aoe_daemon_client::McpAccess::Full;
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let (app, _state, secret) = access_app(access_fleet(Full)).await;
     let read = || {
         scoped_call_as(
@@ -3338,7 +3351,9 @@ async fn an_unresolvable_level_leaves_a_scoped_caller_nothing_but_whoami() {
     assert_ne!(error_code(&read().await), Some("out_of_scope"));
 
     std::fs::write(
-        crate::session::get_app_dir().unwrap().join("projects.json"),
+        aoe_core::session::get_app_dir()
+            .unwrap()
+            .join("projects.json"),
         "{ not json",
     )
     .unwrap();
@@ -3358,8 +3373,9 @@ async fn a_login_session_needs_elevation_to_set_a_level_over_mcp() {
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
     use base64::Engine;
 
-    let _guard = crate::session::test_support::isolate_app_dir();
-    crate::session::purge_owners::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
+    aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
     let rows = vec![structured_session("mcp-target")];
     test_support::seed_instances_on_disk_for_test("default", rows.clone());
     let login = std::sync::Arc::new(crate::server::login::LoginManager::new(Some("passphrase")));
@@ -3442,7 +3458,7 @@ async fn a_login_session_needs_elevation_to_set_a_level_over_mcp() {
 #[serial_test::serial]
 async fn a_session_never_lists_or_answers_its_own_approvals() {
     use aoe_daemon_client::McpAccess::{Full, Profile, Tree};
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     for level in [Tree, Profile, Full] {
         let (app, _state, secret) = access_app(access_fleet(level)).await;
         for (tool, arguments) in [
@@ -3487,10 +3503,11 @@ async fn a_session_never_lists_or_answers_its_own_approvals() {
 #[serial_test::serial]
 async fn create_session_keeps_the_new_level_at_or_below_the_callers() {
     use aoe_daemon_client::McpAccess::{Full, Profile, Tree};
-    let _guard = crate::session::test_support::isolate_app_dir();
-    let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    crate::session::config::update_app_state(|state| {
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
+    let _adapter = aoe_core::session::test_support::stub_claude_adapter_on_agent_path();
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .expect("acknowledge the agent hook paths");
@@ -3588,7 +3605,7 @@ async fn create_session_keeps_the_new_level_at_or_below_the_callers() {
 #[serial_test::serial]
 async fn the_level_resolves_through_project_profile_and_global_settings() {
     use aoe_daemon_client::McpAccess::{Full, Inherit, Profile, Tree};
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let repo = tempfile::tempdir().unwrap();
     let mut rows = access_fleet(Inherit);
     rows.iter_mut()
@@ -3609,19 +3626,19 @@ async fn the_level_resolves_through_project_profile_and_global_settings() {
     };
     assert!(!reaches_stranger().await, "the global default is tree");
 
-    crate::session::config::update_config(|config| config.mcp.access = Profile).unwrap();
+    aoe_core::session::config::update_config(|config| config.mcp.access = Profile).unwrap();
     assert!(reaches_stranger().await, "global profile");
 
-    crate::session::config::update_config(|config| config.mcp.access = Tree).unwrap();
-    crate::session::projects::add(
+    aoe_core::session::config::update_config(|config| config.mcp.access = Tree).unwrap();
+    aoe_core::session::projects::add(
         "default",
-        crate::session::ProjectScope::Global,
-        crate::session::Project::new(
+        aoe_core::session::ProjectScope::Global,
+        aoe_core::session::Project::new(
             "repo",
             repo.path().to_string_lossy(),
-            crate::session::ProjectScope::Global,
+            aoe_core::session::ProjectScope::Global,
         )
-        .with_overrides(crate::session::ProjectOverrides {
+        .with_overrides(aoe_core::session::ProjectOverrides {
             mcp_access: Full,
             ..Default::default()
         }),
@@ -3650,7 +3667,7 @@ async fn the_level_resolves_through_project_profile_and_global_settings() {
 #[serial_test::serial]
 async fn a_session_asks_for_a_link_or_a_wider_level_and_only_the_user_can_grant_it() {
     use aoe_daemon_client::{AccessRequestKind, McpAccess, ResolveAccessRequestBody};
-    let _guard = crate::session::test_support::isolate_app_dir();
+    let _guard = aoe_core::session::test_support::isolate_app_dir();
     let (app, state, secret) = access_app(access_fleet(McpAccess::Tree)).await;
     let call = |tool: &'static str, args: Value| {
         let (app, secret) = (app.clone(), secret.clone());

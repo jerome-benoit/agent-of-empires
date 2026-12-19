@@ -7,7 +7,7 @@
 //! ratios suit content panes, but only above a usability floor: each constant
 //! documents the width below which it stops working.
 
-use crate::session::config::NarrowLayout;
+use aoe_core::session::config::NarrowLayout;
 
 /// Minimum width the preview pane needs to render a tmux capture
 /// without hash-soup wrapping. Used as the side-by-side preview floor.

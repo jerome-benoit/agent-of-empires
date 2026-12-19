@@ -17,7 +17,7 @@ fn archive_case(name: &str, kill_pane: bool) {
     h.prompt_until_accepted(&session_id, "hello", Duration::from_secs(30));
 
     // Archive requires verified ownership, not only a matching tool name.
-    let tool_name = agent_of_empires::tmux::ToolSession::new(&session_id, name, "tooltest")
+    let tool_name = aoe_core::tmux::ToolSession::new(&session_id, name, "tooltest")
         .session_name()
         .to_string();
     h.tmux_new_detached(&tool_name, "sleep 600");

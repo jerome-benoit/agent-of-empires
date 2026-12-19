@@ -18,9 +18,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::secure_store::{check_path_security, write_private};
 use super::AppState;
-pub(crate) use crate::util::binding_secret::decode_binding_secret;
-use crate::util::binding_secret::BINDING_SECRET_BYTES;
-use crate::util::{now_ms, system_time_to_ms};
+pub(crate) use aoe_core::util::binding_secret::decode_binding_secret;
+use aoe_core::util::binding_secret::BINDING_SECRET_BYTES;
+use aoe_core::util::{now_ms, system_time_to_ms};
 
 /// Session lifetime (sliding window).
 pub(crate) const SESSION_LIFETIME: Duration = Duration::from_secs(30 * 24 * 60 * 60);
@@ -461,8 +461,8 @@ impl LoginManager {
                     session_id: id.clone(),
                     user_agent: s.user_agent.clone(),
                     created_ip: s.created_ip.clone(),
-                    created_at: crate::time::Timestamp::from(s.created_at),
-                    last_seen: crate::time::Timestamp::from(last_seen),
+                    created_at: aoe_core::time::Timestamp::from(s.created_at),
+                    last_seen: aoe_core::time::Timestamp::from(last_seen),
                     current: current_session_id == Some(id.as_str()),
                 }
             })
@@ -537,8 +537,8 @@ pub struct DeviceSession {
     pub session_id: String,
     pub user_agent: String,
     pub created_ip: String,
-    pub created_at: crate::time::Timestamp,
-    pub last_seen: crate::time::Timestamp,
+    pub created_at: aoe_core::time::Timestamp,
+    pub last_seen: aoe_core::time::Timestamp,
     /// True for the session making the request, so the UI can label
     /// "this device" and guard self-revocation.
     pub current: bool,
@@ -1553,7 +1553,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn login_refuses_a_locked_ip_even_with_the_right_passphrase() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         use crate::server::rate_limit::AuthBudget;
         let state = login_state();
         let body = |pw: &str| {
@@ -1581,7 +1581,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn elevate_refuses_a_locked_ip_or_session_even_with_the_right_passphrase() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         use crate::server::rate_limit::AuthBudget;
         let secret = binding(2);
         let elevate = |state: Arc<AppState>, id: String, pw: &'static str| {

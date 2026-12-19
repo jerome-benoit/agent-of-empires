@@ -13,16 +13,16 @@ use super::input::{Focus, Intent};
 use super::queue::QueueMirror;
 use super::reducer::AcpTranscript;
 use super::{slash, PromptDraft};
-use crate::acp::client::{HttpClient, PluginCommandView, WsHandle};
-use crate::acp::session_paths::SessionPathRoots;
-use crate::acp::state::{AvailableCommand, SessionNotice};
-use crate::daemon::DaemonEndpoint;
-use crate::daemon::QueuedPromptView;
-use crate::plugin::ui_state::{Notification, UiSnapshot};
-use crate::session::config::NoticePolicy;
 use crate::tui::components::hover::HoverState;
 use crate::tui::plugin_ui;
 use crate::tui::styles::Theme;
+use aoe_core::acp::client::{HttpClient, PluginCommandView, WsHandle};
+use aoe_core::acp::session_paths::SessionPathRoots;
+use aoe_core::acp::state::{AvailableCommand, SessionNotice};
+use aoe_core::daemon::DaemonEndpoint;
+use aoe_core::daemon::QueuedPromptView;
+use aoe_core::plugin::ui_state::{Notification, UiSnapshot};
+use aoe_core::session::config::NoticePolicy;
 
 /// Most plugin notifications buffered awaiting a free toast slot. The daemon
 /// already bounds its ring; this second guard drops old un-shown toasts rather
@@ -291,9 +291,9 @@ pub enum ChoicePurpose {
         /// Field key the open picker answers.
         field_key: String,
         /// Single-select questions still to ask after this one.
-        remaining: Vec<crate::acp::elicitations::ElicitationQuestion>,
+        remaining: Vec<aoe_core::acp::elicitations::ElicitationQuestion>,
         /// Answers accumulated so far, keyed by field key.
-        answers: std::collections::BTreeMap<String, crate::acp::elicitations::AnswerValue>,
+        answers: std::collections::BTreeMap<String, aoe_core::acp::elicitations::AnswerValue>,
     },
 }
 
@@ -461,7 +461,7 @@ impl StructuredViewState {
     /// over, or the wakeup firing. None without a future wakeup.
     pub fn next_wakeup_deadline(&self) -> Option<Instant> {
         let at = self.transcript.pending_wakeup.as_ref()?.at;
-        wakeup_repaint_delay(at, crate::time::Timestamp::now()).map(|d| Instant::now() + d)
+        wakeup_repaint_delay(at, aoe_core::time::Timestamp::now()).map(|d| Instant::now() + d)
     }
 
     /// Drops dismissal and first-seen ids the daemon no longer reports, so the
@@ -852,8 +852,8 @@ impl StructuredViewState {
 /// minutes, so the count drops once under `60 * (mins - 1) + 1` seconds remain;
 /// a 1 ms margin keeps the wake after that edge.
 fn wakeup_repaint_delay(
-    at: crate::time::Timestamp,
-    now: crate::time::Timestamp,
+    at: aoe_core::time::Timestamp,
+    now: aoe_core::time::Timestamp,
 ) -> Option<std::time::Duration> {
     let remaining = at - now;
     let remaining_ms = u64::try_from(remaining.whole_milliseconds())
@@ -872,7 +872,7 @@ fn wakeup_repaint_delay(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::daemon::Source;
+    use aoe_core::daemon::Source;
 
     fn test_state(ws: Option<WsHandle>) -> StructuredViewState {
         let endpoint = DaemonEndpoint::new("http://127.0.0.1:8080".into(), None, Source::Env);

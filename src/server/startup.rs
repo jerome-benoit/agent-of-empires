@@ -1,11 +1,11 @@
 //! Bringing the server up: auth mode, fd limits, the listener, and the
 //! background loops it owns.
 
-use crate::file_watch::FileWatchService;
 use crate::server::push::{PushState, STATUS_CHANNEL_CAPACITY};
 use crate::server::rate_limit::RateLimiter;
 use crate::server::tunnel::FunnelReach;
 use anyhow::Context;
+use aoe_core::file_watch::FileWatchService;
 use std::future::Future;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -198,7 +198,7 @@ impl RemoteServeUrl {
         let _write = self.write.lock().await;
         let token = tokens.current_token().await;
         let reach = self.reach();
-        let Ok(app_dir) = crate::session::get_app_dir() else {
+        let Ok(app_dir) = aoe_core::session::get_app_dir() else {
             return;
         };
         for step in publish_order(reach, self.healthy) {
@@ -246,7 +246,7 @@ impl RemoteServeUrl {
 }
 
 /// Sleep until the retention sweep started at `swept_at` is due again, waking
-/// at least every [`SWEEP_RECHECK`](crate::session::trash::SWEEP_RECHECK) to
+/// at least every [`SWEEP_RECHECK`](aoe_core::session::trash::SWEEP_RECHECK) to
 /// re-read `interval`: a shortened window comes from the TUI or a hand edit as
 /// often as from this daemon. False on shutdown.
 async fn wait_for_trash_sweep<F, Fut>(
@@ -260,7 +260,7 @@ where
 {
     let mut due = swept_at + interval().await;
     loop {
-        let recheck = tokio::time::Instant::now() + crate::session::trash::SWEEP_RECHECK;
+        let recheck = tokio::time::Instant::now() + aoe_core::session::trash::SWEEP_RECHECK;
         tokio::select! {
             _ = tokio::time::sleep_until(due.min(recheck)) => {}
             _ = shutdown.cancelled() => return false,
@@ -467,7 +467,7 @@ async fn remove_passphrase_file(path: &std::path::Path) {
 #[cfg(unix)]
 async fn notify_ready(addr: &str) {
     let message = format!("READY=1\nSTATUS=listening on {addr}\n");
-    if let Err(e) = crate::process::systemd::notify::send(message).await {
+    if let Err(e) = aoe_core::process::systemd::notify::send(message).await {
         tracing::warn!(target: "serve.lifecycle", "sd_notify READY failed: {e}");
     }
 }
@@ -477,7 +477,7 @@ async fn notify_ready(_status: &str) {}
 
 #[cfg(unix)]
 async fn notify_stopping() {
-    let _ = crate::process::systemd::notify::send(b"STOPPING=1\n").await;
+    let _ = aoe_core::process::systemd::notify::send(b"STOPPING=1\n").await;
 }
 
 #[cfg(not(unix))]
@@ -564,7 +564,7 @@ fn watch_termination_signals() -> CancellationToken {
 /// processing configuration mutations that need the same transaction.
 pub(crate) async fn start_server(
     config: ServerConfig<'_>,
-    transaction: crate::daemon::lifecycle::Transaction,
+    transaction: aoe_core::daemon::lifecycle::Transaction,
 ) -> anyhow::Result<()> {
     let terminated = watch_termination_signals();
     let tunnel_deadline = tokio::time::Instant::now() + TUNNEL_STARTUP_DEADLINE;
@@ -592,11 +592,11 @@ pub(crate) async fn start_server(
     } = config;
 
     // Before anything can create a session scope.
-    crate::process::systemd::mark_daemon();
+    aoe_core::process::systemd::mark_daemon();
     raise_fd_limit();
 
     if !read_only {
-        if let Err(error) = crate::plugin::install::recover_stale_publication() {
+        if let Err(error) = aoe_core::plugin::install::recover_stale_publication() {
             tracing::warn!(target: "plugin.install", %error, "plugin publication recovery is fenced");
         }
     }
@@ -615,15 +615,15 @@ pub(crate) async fn start_server(
     });
 
     let ownership_repair = if !read_only && std::env::var_os("AOE_CITYHALL_MODE").is_none() {
-        if crate::session::list_profiles().is_ok_and(|profiles| profiles.is_empty()) {
+        if aoe_core::session::list_profiles().is_ok_and(|profiles| profiles.is_empty()) {
             let stale_default = read_acquisition && {
                 let configured_default =
-                    crate::session::config::Config::load_or_warn().default_profile;
+                    aoe_core::session::config::Config::load_or_warn().default_profile;
                 !configured_default.is_empty()
                     && (profile.is_empty() || profile == configured_default)
             };
             if !stale_default {
-                crate::session::Storage::new(profile, file_watch.clone())?;
+                aoe_core::session::Storage::new(profile, file_watch.clone())?;
             }
         }
         super::startup_recovery::repair_startup_profile_ownership(&file_watch)
@@ -635,15 +635,19 @@ pub(crate) async fn start_server(
         ownership_repair
             .map(|()| metadata)
             .map_err(|source| super::reload::ReloadFailure {
-                health: crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::ProfileData,
+                health: aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                     profiles: Vec::new(),
                 },
                 source,
             })
     });
     let (canonical_metadata, canonical_health, canonical_diagnostics) = match metadata {
-        Ok(metadata) => (metadata, crate::daemon::RuntimeHealth::Healthy, Vec::new()),
+        Ok(metadata) => (
+            metadata,
+            aoe_core::daemon::RuntimeHealth::Healthy,
+            Vec::new(),
+        ),
         Err(error) => {
             tracing::warn!(target: "server.runtime", %error, "native runtime unavailable; healthy CLI components remain readable");
             let diagnostics = error.owner_diagnostics();
@@ -682,14 +686,14 @@ pub(crate) async fn start_server(
         token_grace,
     ));
     super::token::register_daemon_tokens(Arc::clone(&token_manager));
-    let config = crate::session::config::profile_config::resolve_config_or_warn(profile);
+    let config = aoe_core::session::config::profile_config::resolve_config_or_warn(profile);
     // Feed the unread-feature gate from this daemon's resolved config.
-    crate::session::set_unread_enabled(config.session.unread_indicator);
+    aoe_core::session::set_unread_enabled(config.session.unread_indicator);
 
     // Login sessions persist across daemon restarts by default so signed-in devices are not
     // re-prompted for the passphrase on every bounce.
     let login_manager = Arc::new(if config.auth.persist_sessions {
-        match crate::session::get_app_dir() {
+        match aoe_core::session::get_app_dir() {
             Ok(app_dir) => login::LoginManager::with_persistence(passphrase, &app_dir),
             Err(e) => {
                 tracing::warn!(
@@ -704,7 +708,7 @@ pub(crate) async fn start_server(
     } else {
         login::LoginManager::new(passphrase)
     });
-    let passkey_manager = Arc::new(match crate::session::get_app_dir() {
+    let passkey_manager = Arc::new(match aoe_core::session::get_app_dir() {
         Ok(app_dir) => super::passkeys::PasskeyManager::with_persistence(&app_dir, passphrase),
         Err(_) => super::passkeys::PasskeyManager::in_memory(),
     });
@@ -726,14 +730,14 @@ pub(crate) async fn start_server(
 
     // Persist the plaintext passphrase so the TUI can display it on reopen, including after
     // a TUI restart or when the daemon was started from the CLI.
-    if let Ok(app_dir) = crate::session::get_app_dir() {
+    if let Ok(app_dir) = aoe_core::session::get_app_dir() {
         sync_passphrase_file(&app_dir.join("serve.passphrase"), passphrase).await;
     }
 
     // Push notifications.
     let push_enabled = config.web.notifications_enabled;
     let push_state = if push_enabled {
-        match crate::session::get_app_dir() {
+        match aoe_core::session::get_app_dir() {
             Ok(dir) => match PushState::init(&dir) {
                 Ok(s) => Some(Arc::new(s)),
                 Err(e) => {
@@ -755,36 +759,40 @@ pub(crate) async fn start_server(
     };
 
     let plugin_endpoints =
-        mcp_endpoints_wanted(config.mcp.enabled, crate::plugin::registry().all());
+        mcp_endpoints_wanted(config.mcp.enabled, aoe_core::plugin::registry().all());
     let crate::server::session_credential::McpSecrets {
         session: mcp_session_secret,
         oauth_proxy: mcp_oauth_proxy_secret,
     } = crate::server::session_credential::McpSecrets::load(
-        crate::session::get_app_dir(),
+        aoe_core::session::get_app_dir(),
         plugin_endpoints,
     );
 
     let acp_events_tx = broadcast::channel(ACP_CHANNEL_CAPACITY).0;
     let acp_event_store = {
-        let app_dir = crate::session::get_app_dir().context("acp event store: resolve app dir")?;
+        let app_dir =
+            aoe_core::session::get_app_dir().context("acp event store: resolve app dir")?;
         let db_path = app_dir.join("acp_events.db");
         Arc::new(
-            crate::acp::event_store::EventStore::open(&db_path, config.acp.replay_events as usize)
-                .context("acp event store: open")?,
+            aoe_core::acp::event_store::EventStore::open(
+                &db_path,
+                config.acp.replay_events as usize,
+            )
+            .context("acp event store: open")?,
         )
     };
-    let acp_control_cache = Arc::new(crate::acp::control_cache::ControlStateCache::new());
+    let acp_control_cache = Arc::new(aoe_core::acp::control_cache::ControlStateCache::new());
     let acp_supervisor = {
         // Approval pushes are dispatched from `acp_event_listener`, which subscribes to the
         // broadcast that ChannelSink::publish feeds and has `Arc<AppState>` in scope
         // without a closure dance through the supervisor.
-        let sink = std::sync::Arc::new(crate::acp::supervisor::ChannelSink::new(
+        let sink = std::sync::Arc::new(aoe_core::acp::supervisor::ChannelSink::new(
             acp_events_tx.clone(),
             acp_event_store.clone(),
             acp_control_cache.clone(),
         ));
         let supervisor = std::sync::Arc::new(
-            crate::acp::supervisor::Supervisor::with_capacity(
+            aoe_core::acp::supervisor::Supervisor::with_capacity(
                 sink,
                 config.acp.max_concurrent_workers,
             )
@@ -826,19 +834,19 @@ pub(crate) async fn start_server(
         tracing::info!(target: "plugin.host", "plugin host disabled in read-only serve mode");
         None
     } else {
-        match crate::session::get_app_dir() {
+        match aoe_core::session::get_app_dir() {
             Ok(app_dir) => {
                 // Session RPCs need the automation-policy ledger and the message key
                 // store; if either cannot open, workers still run but session RPCs
                 // answer service_unavailable (fail closed on limits, not open).
                 let plugin_db = app_dir.join("plugin_events.db");
-                let session_rpc: Option<Arc<dyn crate::plugin::session_rpc::SessionRpc>> =
-                    match crate::plugin::automation_policy::AutomationPolicy::open(&plugin_db)
+                let session_rpc: Option<Arc<dyn aoe_core::plugin::session_rpc::SessionRpc>> =
+                    match aoe_core::plugin::automation_policy::AutomationPolicy::open(&plugin_db)
                         .context("automation policy store")
                         .and_then(|policy| {
                             Ok((
                                 policy,
-                                crate::plugin::message_keys::MessageKeys::open(&plugin_db)
+                                aoe_core::plugin::message_keys::MessageKeys::open(&plugin_db)
                                     .context("message key store")?,
                             ))
                         }) {
@@ -860,7 +868,7 @@ pub(crate) async fn start_server(
                             None
                         }
                     };
-                match crate::plugin::host::PluginHost::new(
+                match aoe_core::plugin::host::PluginHost::new(
                     &app_dir,
                     profile,
                     session_rpc,
@@ -883,7 +891,7 @@ pub(crate) async fn start_server(
     install_mcp_rewriter(plugin_host.clone());
 
     // Telemetry (opt-in, no-op otherwise).
-    crate::telemetry::spawn_process_start(crate::telemetry::Surface::Serve);
+    aoe_core::telemetry::spawn_process_start(aoe_core::telemetry::Surface::Serve);
 
     // Resolve the coarse auth mode once at launch; `/api/about` and the
     // telemetry snapshot both read this single value.
@@ -899,7 +907,7 @@ pub(crate) async fn start_server(
         .map(|listener| listener.local_addr().map(|addr| addr.port()))
         .transpose()?
         .unwrap_or(0);
-    let socket_path = crate::daemon::host_transport::local_socket_path()?;
+    let socket_path = aoe_core::daemon::host_transport::local_socket_path()?;
     let (unix_listener, _socket_lease) = super::peer::bind_private(&socket_path).await?;
 
     let mut remote_serve_url: Option<Arc<RemoteServeUrl>> = None;
@@ -983,7 +991,7 @@ pub(crate) async fn start_server(
             }
         }
 
-        if let Ok(app_dir) = crate::session::get_app_dir() {
+        if let Ok(app_dir) = aoe_core::session::get_app_dir() {
             // Written before the first publish so `--status` words its notice for this mode.
             // serve.mode lets the TUI reattach to a running daemon and render the right
             // transport label.
@@ -1015,7 +1023,7 @@ pub(crate) async fn start_server(
         Some(handle)
     } else if core_only {
         println!("aoe core daemon listening on {}", socket_path.display());
-        let app_dir = crate::session::get_app_dir()?;
+        let app_dir = aoe_core::session::get_app_dir()?;
         tokio::fs::write(app_dir.join("serve.mode"), "core\n").await?;
         match tokio::fs::remove_file(app_dir.join("serve.url")).await {
             Ok(()) => {}
@@ -1074,7 +1082,7 @@ pub(crate) async fn start_server(
             // waits on the serve loop started below.
             let url = url.to_owned();
             std::thread::spawn(move || {
-                if let Err(e) = crate::util::open_url::open_url(&url) {
+                if let Err(e) = aoe_core::util::open_url::open_url(&url) {
                     tracing::info!(target: "http.middleware", "browser open skipped: {e}");
                 }
             });
@@ -1082,7 +1090,7 @@ pub(crate) async fn start_server(
 
         // serve.url: primary URL on line 1 (unlabeled, backward-compatible with any `head
         // -1 serve.url` consumer).
-        if let Ok(app_dir) = crate::session::get_app_dir() {
+        if let Ok(app_dir) = aoe_core::session::get_app_dir() {
             let mut contents = String::new();
             if let Some((_, primary)) = labeled_urls.first() {
                 contents.push_str(primary);
@@ -1165,12 +1173,12 @@ pub(crate) async fn start_server(
         .and_then(std::path::Path::to_str)
         .context("daemon namespace is not UTF-8")?
         .to_owned();
-    let runtime_tmux_socket = tokio::task::spawn_blocking(crate::tmux::native_socket_locator)
+    let runtime_tmux_socket = tokio::task::spawn_blocking(aoe_core::tmux::native_socket_locator)
         .await?
         .and_then(|path| path.to_str().map(str::to_owned));
     let shutdown = session_service.work.shutdown.clone();
     let mcp_auth = Arc::new(super::mcp_auth::LoginManager::new(
-        &crate::session::get_app_dir()?,
+        &aoe_core::session::get_app_dir()?,
         plugin_host
             .clone()
             .map(|host| host as Arc<dyn super::mcp_auth::LoginNotifier>),
@@ -1227,20 +1235,20 @@ pub(crate) async fn start_server(
         smart_rename_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
         smart_rename_attempted: std::sync::Mutex::new(std::collections::HashSet::new()),
         smart_rename_semaphore: tokio::sync::Semaphore::new(
-            crate::session::smart_rename::MAX_CONCURRENT,
+            aoe_core::session::smart_rename::MAX_CONCURRENT,
         ),
         summary_inflight: std::sync::Mutex::new(std::collections::HashSet::new()),
         retry_starting: std::sync::Mutex::new(std::collections::HashMap::new()),
         boot_seeds: std::sync::Mutex::new(std::collections::HashMap::new()),
         summary_semaphore: tokio::sync::Semaphore::new(
-            crate::session::conversation_summary::MAX_CONCURRENT,
+            aoe_core::session::conversation_summary::MAX_CONCURRENT,
         ),
         runtime_read_semaphore: Arc::new(tokio::sync::Semaphore::new(
             crate::server::runtime_ws::RUNTIME_READ_CONCURRENCY,
         )),
-        recently_restarted: crate::session::recovery::new_recently_restarted(),
+        recently_restarted: aoe_core::session::recovery::new_recently_restarted(),
         mutation_epoch: Arc::clone(&mutation_epoch),
-        recovery_pending: crate::session::recovery::new_recovery_pending(),
+        recovery_pending: aoe_core::session::recovery::new_recovery_pending(),
         metrics_sampler: tokio::sync::Mutex::new(Default::default()),
         cleanup_defaults_cache: RwLock::new(CleanupDefaultsCache {
             // Seed with an already-stale timestamp so the first request
@@ -1273,7 +1281,7 @@ pub(crate) async fn start_server(
         mcp_config: config.mcp.clone(),
         web_presence: std::sync::Mutex::new(std::collections::HashMap::new()),
         sleep_inhibit_snapshot: std::sync::atomic::AtomicU8::new(0),
-        telemetry_usage_seen: crate::telemetry::usage_signals::UsageSeenCounters::new(),
+        telemetry_usage_seen: aoe_core::telemetry::usage_signals::UsageSeenCounters::new(),
         telemetry_web_clients: FormFactorCounters::default(),
         telemetry_structured_clients: FormFactorCounters::default(),
         telemetry_session_creates,
@@ -1295,9 +1303,9 @@ pub(crate) async fn start_server(
     // without a usable checkpoint finish in the background, then the connect
     // seeds warm, so the boot fold of a session is not repeated.
     let boot_seed = seed_acp_statuses(state.clone()).await;
-    crate::task_util::spawn_supervised(
+    aoe_core::task_util::spawn_supervised(
         "acp.warm_connect_seeds",
-        crate::task_util::PanicPolicy::Log,
+        aoe_core::task_util::PanicPolicy::Log,
         {
             let state = state.clone();
             async move {
@@ -1349,13 +1357,14 @@ pub(crate) async fn start_server(
             .runtime
             .work
             .spawn("server.gc.recently_restarted", async move {
-                let mut interval =
-                    tokio::time::interval(crate::session::recovery::RECENTLY_RESTARTED_GC_INTERVAL);
+                let mut interval = tokio::time::interval(
+                    aoe_core::session::recovery::RECENTLY_RESTARTED_GC_INTERVAL,
+                );
                 interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                 loop {
                     tokio::select! {
                         _ = interval.tick() => {
-                            crate::session::recovery::gc_recently_restarted(&gc_map);
+                            aoe_core::session::recovery::gc_recently_restarted(&gc_map);
                         }
                         _ = shutdown.cancelled() => break,
                     }
@@ -1407,8 +1416,9 @@ pub(crate) async fn start_server(
                 .runtime
                 .work
                 .spawn("server.startup_recovery_refresher", async move {
-                    let mut interval =
-                        tokio::time::interval(crate::session::recovery::RECENTLY_RESTARTED_TTL / 2);
+                    let mut interval = tokio::time::interval(
+                        aoe_core::session::recovery::RECENTLY_RESTARTED_TTL / 2,
+                    );
                     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
                     // First tick fires immediately; skip past it so we don't
                     // redundantly re-stamp the marks Phase A just wrote.
@@ -1416,7 +1426,7 @@ pub(crate) async fn start_server(
                     loop {
                         tokio::select! {
                             _ = interval.tick() => {
-                                if !crate::session::recovery::refresh_recovery_pending(
+                                if !aoe_core::session::recovery::refresh_recovery_pending(
                                     &pending, &recently,
                                 ) {
                                     break;
@@ -1464,7 +1474,7 @@ pub(crate) async fn start_server(
         .runtime
         .work
         .spawn("server.event_store_read_stats", async move {
-            crate::acp::event_store::read_stats::report_every(
+            aoe_core::acp::event_store::read_stats::report_every(
                 std::time::Duration::from_secs(60),
                 read_stats_shutdown,
             )
@@ -1477,7 +1487,7 @@ pub(crate) async fn start_server(
     // are still logged and skipped; polling stays canonical when a watch
     // cannot be installed.
     init_disk_watch_subscriptions(state.clone()).await;
-    if let Ok(app_dir) = crate::session::get_app_dir() {
+    if let Ok(app_dir) = aoe_core::session::get_app_dir() {
         let file_watch = state.file_watch.clone();
         let shutdown = state.shutdown.clone();
         state
@@ -1485,7 +1495,7 @@ pub(crate) async fn start_server(
             .work
             .spawn("server.log_filter_watcher", async move {
                 tokio::select! {
-                    _ = crate::logging::watch_runtime_filter(file_watch, app_dir) => {}
+                    _ = aoe_core::logging::watch_runtime_filter(file_watch, app_dir) => {}
                     _ = shutdown.cancelled() => {}
                 }
             });
@@ -1554,7 +1564,7 @@ pub(crate) async fn start_server(
         // Subscribe before any worker can register, or a transition published meanwhile has no
         // forwarder to carry it.
         plugin_status::spawn_forwarder(state.clone(), host.clone());
-        host.start(&crate::plugin::registry()).await;
+        host.start(&aoe_core::plugin::registry()).await;
         api::spawn_auto_start(&state);
     }
 
@@ -1562,13 +1572,13 @@ pub(crate) async fn start_server(
     let update_notifier = state
         .plugin_host
         .clone()
-        .map(|h| h as std::sync::Arc<dyn crate::plugin::auto_update::UpdateNotifier>);
+        .map(|h| h as std::sync::Arc<dyn aoe_core::plugin::auto_update::UpdateNotifier>);
     state
         .runtime
         .work
         .spawn("server.plugin_auto_update", async move {
-            crate::plugin::auto_update::run_if_enabled(
-                &crate::session::Config::load_or_warn(),
+            aoe_core::plugin::auto_update::run_if_enabled(
+                &aoe_core::session::Config::load_or_warn(),
                 update_notifier,
             )
             .await;
@@ -1697,7 +1707,7 @@ pub(crate) async fn start_server(
         handle.shutdown().await;
     }
 
-    if let Ok(app_dir) = crate::session::get_app_dir() {
+    if let Ok(app_dir) = aoe_core::session::get_app_dir() {
         remove_passphrase_file(&app_dir.join("serve.passphrase")).await;
     }
     tracing::info!(
@@ -1757,9 +1767,9 @@ fn serve_plugin_socket(
 ) -> Option<tokio::task::JoinHandle<()>> {
     let socket = socket?;
     let state = state.clone();
-    Some(crate::task_util::spawn_supervised(
+    Some(aoe_core::task_util::spawn_supervised(
         "plugin.mcp.socket",
-        crate::task_util::PanicPolicy::Log,
+        aoe_core::task_util::PanicPolicy::Log,
         super::plugin_mcp_socket::serve(state, socket),
     ))
 }
@@ -1897,15 +1907,15 @@ async fn remote_rotation_loop(
 
 /// Always installed, read-only serve included: it still resumes and respawns agents, and with no
 /// host a rewriter fails closed for sessions a hook applies to.
-fn install_mcp_rewriter(plugin_host: Option<std::sync::Arc<crate::plugin::host::PluginHost>>) {
-    crate::acp::mcp_rewrite::set_rewriter(Some(std::sync::Arc::new(
-        crate::plugin::mcp_rewrite::PluginMcpRewriter::new(plugin_host),
+fn install_mcp_rewriter(plugin_host: Option<std::sync::Arc<aoe_core::plugin::host::PluginHost>>) {
+    aoe_core::acp::mcp_rewrite::set_rewriter(Some(std::sync::Arc::new(
+        aoe_core::plugin::mcp_rewrite::PluginMcpRewriter::new(plugin_host),
     )));
 }
 
 /// Whether the daemon serves the plugin endpoints: with `/mcp`, or when any installed plugin,
 /// active or not, holds `mcp.serve`.
-fn mcp_endpoints_wanted(mcp_enabled: bool, plugins: &[crate::plugin::LoadedPlugin]) -> bool {
+fn mcp_endpoints_wanted(mcp_enabled: bool, plugins: &[aoe_core::plugin::LoadedPlugin]) -> bool {
     mcp_enabled
         || plugins.iter().any(|p| {
             p.manifest
@@ -2162,11 +2172,11 @@ mod tests {
             ))
             .unwrap()
         };
-        let plugin = |caps: &str, enabled: bool| crate::plugin::LoadedPlugin {
+        let plugin = |caps: &str, enabled: bool| aoe_core::plugin::LoadedPlugin {
             manifest: manifest(caps),
             enabled,
             trust: aoe_plugin_api::TrustLevel::Builtin,
-            validation: crate::plugin::registry::ValidationState::Builtin,
+            validation: aoe_core::plugin::registry::ValidationState::Builtin,
             source: None,
             dir: None,
             manifest_hash: String::new(),
@@ -2237,7 +2247,7 @@ mod tests {
     #[serial_test::parallel]
     async fn notifications_send_ready_status_and_stopping_to_notify_socket() {
         use std::os::unix::net::UnixDatagram;
-        let _exclusion = crate::session::test_support::EnvGuard::read_lock();
+        let _exclusion = aoe_core::session::test_support::EnvGuard::read_lock();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("notify.sock");
         let destinations = vec![(
@@ -2260,7 +2270,7 @@ mod tests {
             socket
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
-            let _env = crate::session::test_support::EnvGuard::set(&[(
+            let _env = aoe_core::session::test_support::EnvGuard::set(&[(
                 "NOTIFY_SOCKET",
                 destination.as_os_str(),
             )]);
@@ -2277,7 +2287,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn install_mcp_rewriter_sets_the_slot_without_a_plugin_host() {
-        use crate::acp::mcp_rewrite::test_support::{slot_is_set, SlotGuard};
+        use aoe_core::acp::mcp_rewrite::test_support::{slot_is_set, SlotGuard};
 
         let _slot = SlotGuard::clear_on_drop();
         assert!(!slot_is_set());
@@ -2596,9 +2606,9 @@ mod tests {
     /// restores it, each from the current token.
     #[tokio::test]
     async fn serve_url_advertises_the_funnel_only_while_it_routes_here() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let read = || {
-            std::fs::read_to_string(crate::session::get_app_dir().unwrap().join("serve.url"))
+            std::fs::read_to_string(aoe_core::session::get_app_dir().unwrap().join("serve.url"))
                 .unwrap_or_default()
         };
         let tokens = Arc::new(TokenManager::new(
@@ -2606,12 +2616,18 @@ mod tests {
             Duration::from_secs(3600),
         ));
         let marker = || {
-            std::fs::read_to_string(crate::session::get_app_dir().unwrap().join("serve.funnel"))
-                .ok()
+            std::fs::read_to_string(
+                aoe_core::session::get_app_dir()
+                    .unwrap()
+                    .join("serve.funnel"),
+            )
+            .ok()
         };
         // A crashed daemon's marker is gone after the next start's first publish.
         std::fs::write(
-            crate::session::get_app_dir().unwrap().join("serve.funnel"),
+            aoe_core::session::get_app_dir()
+                .unwrap()
+                .join("serve.funnel"),
             "lost\n",
         )
         .unwrap();
@@ -2686,7 +2702,7 @@ mod tests {
     /// `--tailnet` has no watcher, yet its URL is labeled tailnet-only from the first publish.
     #[tokio::test]
     async fn an_unwatched_tailnet_route_publishes_its_url_with_the_tailnet_marker() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let tokens = TokenManager::new(Some("t1".to_string()), Duration::from_secs(3600));
         let url = RemoteServeUrl::new(
             "https://node.ts.net".to_string(),
@@ -2695,7 +2711,7 @@ mod tests {
             FunnelReach::Tailnet,
         );
         url.publish(&tokens).await;
-        let app_dir = crate::session::get_app_dir().unwrap();
+        let app_dir = aoe_core::session::get_app_dir().unwrap();
         assert_eq!(
             std::fs::read_to_string(app_dir.join("serve.url")).unwrap(),
             "https://node.ts.net/?token=t1\nlocalhost\thttp://127.0.0.1:8080/?token=t1\n"
@@ -2730,7 +2746,7 @@ mod tests {
     /// however long the work after rotating takes (#3731).
     #[tokio::test(start_paused = true)]
     async fn rotation_cleanup_runs_at_the_validation_deadline() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let lifetime = Duration::from_secs(60);
         let grace = Duration::from_secs(8);
         let stall = grace / 2;
@@ -2749,7 +2765,7 @@ mod tests {
                 auth: "auth".into(),
                 owner_token_hash: push::sha256_token("old_token"),
                 user_agent: "UA".into(),
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
                 generation: 0,
                 origin: "https://aoe.example.test".into(),
                 client: None,

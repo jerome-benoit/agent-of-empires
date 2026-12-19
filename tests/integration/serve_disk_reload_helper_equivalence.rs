@@ -10,8 +10,8 @@ use agent_of_empires::server::test_support::build_test_app_state;
 use agent_of_empires::server::test_support::{
     reload_disk_only_for_test, reload_tmux_applied_for_test,
 };
-use agent_of_empires::session::{DetectionState, Instance, Status};
-use agent_of_empires::time::Timestamp;
+use aoe_core::session::{DetectionState, Instance, Status};
+use aoe_core::time::Timestamp;
 
 #[tokio::test]
 #[serial_test::parallel]

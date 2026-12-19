@@ -215,7 +215,7 @@ jobs:
           # The lib and its tests do not fit in a GitHub-hosted runner's memory
           # together, so the tests compile first there.
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
-            cargo test --features web --lib --no-run
+            cargo test --locked -j 1 --features web --lib --no-run
           fi
           cargo test --features web --test e2e --test integration --lib --no-run
       - name: Cargo test (web, e2e only)
@@ -271,7 +271,7 @@ jobs:
       # Scoped to core-rest deliberately: lib + bins + integration were measured
       # clean under a symlinked root, the e2e legs were not, and those are the
       # ones binding sockets under `temp_dir()`. Keep the path short for the
-      # same reason (`sun_path` is 104 bytes on macOS, and src/tmux/vt.rs binds
+      # same reason (`sun_path` is 104 bytes on macOS, and aoe-core/src/tmux/vt.rs binds
       # inside `temp_dir()`).
       - name: Symlinked temp root
         if: matrix.leg == 'core-rest'
@@ -303,7 +303,7 @@ jobs:
           # Lib tests first, as in the web-e2e build. It stays in this step so
           # build.rs never runs without the stubs.
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
-            cargo nextest run --lib --no-run
+            CARGO_BUILD_JOBS=1 cargo nextest run --lib --no-run
           fi
           cargo nextest run --no-run
       - name: Cargo test (default features, everything except e2e)
@@ -406,12 +406,12 @@ jobs:
         run: |
           set -euo pipefail
           test_binary="$(
-            cargo test --no-run --lib --message-format=json \
+            cargo test -p aoe-core --no-run --lib --message-format=json \
               | jq -r '
                   select(
                     .reason == "compiler-artifact"
                     and .profile.test == true
-                    and .target.name == "agent_of_empires"
+                    and .target.name == "aoe_core"
                     and .executable != null
                   )
                   | .executable

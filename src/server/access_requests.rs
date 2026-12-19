@@ -9,7 +9,7 @@ use std::sync::Mutex;
 
 use aoe_daemon_client::{AccessRequestInfo, AccessRequestKind, McpAccess};
 
-use crate::session::Status;
+use aoe_core::session::Status;
 use tokio::sync::oneshot;
 
 pub(crate) const MAX_REASON_CHARS: usize = 500;
@@ -79,7 +79,7 @@ impl AccessRequests {
             id: self.last_id.fetch_add(1, Ordering::Relaxed) + 1,
             request,
             reason: reason.chars().take(MAX_REASON_CHARS).collect(),
-            created_at: crate::time::Timestamp::now().to_rfc3339(),
+            created_at: aoe_core::time::Timestamp::now().to_rfc3339(),
         };
         let id = info.id;
         let (answer, receiver) = oneshot::channel();

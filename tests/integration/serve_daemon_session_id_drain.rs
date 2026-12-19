@@ -6,7 +6,7 @@ use agent_of_empires::server::test_support::{
     attach_session_id_update_for_test, build_test_app_state, drain_session_id_updates_for_test,
     load_instances_from_disk_for_test, seed_instances_on_disk_for_test,
 };
-use agent_of_empires::session::Instance;
+use aoe_core::session::Instance;
 use serial_test::serial;
 
 struct EnvGuard {

@@ -5,24 +5,24 @@ use clap::{Subcommand, ValueEnum};
 use reqwest::Method;
 
 use super::serve::{DaemonStatus, ServeLaunch, ServeUrl};
-use crate::acp::client::{CodedError, HttpError};
-use crate::daemon::{
+use crate::server::exposure_auth::AuthMode;
+use crate::server::ip_discovery::IpKind;
+use aoe_core::acp::client::{CodedError, HttpError};
+use aoe_core::daemon::{
     ApiErrorCode, McpLoginAttemptState, McpLoginAttemptStatus, McpLoginComplete, McpLoginCompleted,
     McpLoginList, McpLoginStart, McpLoginStarted, McpLoginSummary, McpLogoutResult,
     McpPluginListStatus, McpPluginListing, McpRedirectMode, McpRedirectRequest, McpToggleLayer,
     McpToggleList, McpToggleRow, McpToggleTarget, McpToggleWrite, ProjectResponse,
 };
-use crate::server::exposure_auth::AuthMode;
-use crate::server::ip_discovery::IpKind;
 
-use crate::session::mcp::mcp_model::{
+use aoe_core::session::mcp::mcp_model::{
     resolve_surface, resolve_surface_with, McpProvenance, McpSurfaceView,
 };
-use crate::session::mcp::mcp_overrides::{
+use aoe_core::session::mcp::mcp_overrides::{
     self, classify_missing, McpServerInput, McpWriteError, SecretEntry,
 };
-use crate::session::mcp::mcp_toggle::OwnedToggleLayers;
-use crate::session::mcp::project_mcp::{ProjectMcpServer, ProjectMcpTransport};
+use aoe_core::session::mcp::mcp_toggle::OwnedToggleLayers;
+use aoe_core::session::mcp::project_mcp::{ProjectMcpServer, ProjectMcpTransport};
 
 #[derive(Subcommand, Debug)]
 pub enum McpCommands {
@@ -256,7 +256,7 @@ pub async fn run(profile: &str, profile_explicit: bool, command: McpCommands) ->
 }
 
 async fn api<T: serde::de::DeserializeOwned>(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     method: Method,
     path: &str,
     body: Option<serde_json::Value>,
@@ -274,7 +274,7 @@ pub(crate) const LOGIN_REQUEST_TIMEOUT: std::time::Duration =
 const LOGOUT_REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(75);
 
 async fn login_api<T: serde::de::DeserializeOwned>(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     path: &str,
     body: serde_json::Value,
 ) -> Result<T, CodedError> {
@@ -412,7 +412,7 @@ fn read_redirect(
 }
 
 async fn named_project(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     profile: Option<&str>,
     wanted: Option<&str>,
 ) -> Result<Option<String>> {
@@ -516,7 +516,7 @@ const CALLBACK_DEADLINE: std::time::Duration = std::time::Duration::from_secs(11
 const MAX_TRANSIENT_POLLS: u32 = 5;
 
 async fn wait_for_callback(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     attempt_id: &str,
     name: &str,
 ) -> Result<bool> {
@@ -541,7 +541,7 @@ async fn wait_for_callback(
 }
 
 async fn poll_callback(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     path: &str,
     name: &str,
 ) -> Result<bool> {
@@ -603,7 +603,7 @@ fn login_label(login: &McpLoginSummary) -> (String, String) {
 }
 
 async fn list_logins(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     profile: Option<&str>,
     project: Option<&str>,
 ) -> Result<McpLoginList> {
@@ -785,7 +785,7 @@ async fn auth(args: McpAuthArgs) -> Result<()> {
 fn remote_daemon(url: Option<&str>) -> Option<String> {
     let url = url?;
     let parsed = reqwest::Url::parse(url);
-    let local = parsed.as_ref().is_ok_and(crate::daemon::is_loopback_url);
+    let local = parsed.as_ref().is_ok_and(aoe_core::daemon::is_loopback_url);
     (!local).then(|| match parsed {
         Ok(parsed) => parsed
             .host_str()
@@ -893,7 +893,7 @@ fn match_project(
 }
 
 async fn registered_projects(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     profile: Option<&str>,
 ) -> Result<Vec<ProjectResponse>> {
     let path = match profile {
@@ -906,11 +906,11 @@ async fn registered_projects(
 }
 
 async fn registered_project(
-    client: &crate::acp::client::HttpClient,
+    client: &aoe_core::acp::client::HttpClient,
     profile: Option<&str>,
     wanted: &str,
 ) -> Result<Option<String>> {
-    let configured = crate::acp::client::discovery::discover_env().map(|e| e.base_url);
+    let configured = aoe_core::acp::client::discovery::discover_env().map(|e| e.base_url);
     let local = remote_daemon(configured.as_deref()).is_none();
     match_project(&registered_projects(client, profile).await?, wanted, local)
 }
@@ -932,7 +932,7 @@ async fn toggle(
     enabled: Option<bool>,
 ) -> Result<()> {
     let (target, mut write) = toggle_request(profile, profile_explicit, args, enabled)?;
-    let client = crate::acp::client::HttpClient::new(
+    let client = aoe_core::acp::client::HttpClient::new(
         crate::cli::daemon_start::require_config_daemon().await?,
     )?;
     if let Some(wanted) = write.project.take() {
@@ -996,7 +996,10 @@ fn lists_key(list: &McpToggleList, key: &str) -> bool {
     list.rows.iter().any(|row| row.key == key && !row.unknown)
 }
 
-async fn names_a_server(client: &crate::acp::client::HttpClient, write: &McpToggleWrite) -> bool {
+async fn names_a_server(
+    client: &aoe_core::acp::client::HttpClient,
+    write: &McpToggleWrite,
+) -> bool {
     let mut query = Vec::new();
     for (name, value) in [
         ("profile", write.profile.as_deref()),
@@ -1261,7 +1264,7 @@ fn list_table(agent: &str, view: &McpSurfaceView, toggles: Result<&McpToggleList
 }
 
 fn default_agent(profile: &str) -> String {
-    crate::session::config::profile_config::resolve_config_or_warn(profile)
+    aoe_core::session::config::profile_config::resolve_config_or_warn(profile)
         .session
         .default_tool
         .unwrap_or_else(|| "claude".to_string())
@@ -1434,7 +1437,7 @@ fn remove(profile: &str, args: McpRemoveArgs) -> Result<()> {
 }
 
 async fn list(profile: &str, profile_explicit: bool, args: McpListArgs) -> Result<()> {
-    let profile = crate::session::config::effective_profile(profile);
+    let profile = aoe_core::session::config::effective_profile(profile);
     let agent = args.agent.unwrap_or_else(|| default_agent(&profile));
     let cwd = std::env::current_dir()?;
 
@@ -1461,7 +1464,7 @@ async fn list(profile: &str, profile_explicit: bool, args: McpListArgs) -> Resul
 
 fn queried_profile(profile: &str, explicit: bool) -> Option<String> {
     let known = explicit
-        || crate::session::list_profiles()
+        || aoe_core::session::list_profiles()
             .map(|listed| listed.iter().any(|name| name == profile))
             .unwrap_or(true);
     known.then(|| profile.to_string())
@@ -1494,11 +1497,11 @@ async fn toggle_rows(
     profile: Option<&str>,
     cwd: &std::path::Path,
 ) -> Result<McpToggleList> {
-    let configured = crate::acp::client::discovery::discover_env().map(|e| e.base_url);
+    let configured = aoe_core::acp::client::discovery::discover_env().map(|e| e.base_url);
     if let Some(url) = remote_daemon(configured.as_deref()) {
         bail!("the daemon at {url} is remote, and this list reads this host's files");
     }
-    let client = crate::acp::client::HttpClient::new(
+    let client = aoe_core::acp::client::HttpClient::new(
         crate::cli::daemon_start::require_config_daemon().await?,
     )?;
     let project = match (registered_projects(&client, profile).await, profile) {
@@ -1512,7 +1515,7 @@ async fn toggle_rows(
     )?)
 }
 
-fn transport_detail(r: &crate::session::mcp::mcp_model::RedactedMcpServer) -> String {
+fn transport_detail(r: &aoe_core::session::mcp::mcp_model::RedactedMcpServer) -> String {
     let mut s = match (&r.command, &r.url) {
         (Some(command), _) => {
             let mut d = format!("{} ({})", command, r.transport);
@@ -1559,7 +1562,7 @@ async fn config(profile: &str) -> Result<()> {
         }
     }
     let entry = client_entry(&super::serve::read_serve_urls())?;
-    let configured = crate::session::config::profile_config::resolve_config_or_warn(profile)
+    let configured = aoe_core::session::config::profile_config::resolve_config_or_warn(profile)
         .mcp
         .enabled;
     match probe_mcp(&entry).await {
@@ -1772,7 +1775,7 @@ fn rejected_message(entry: &ClientEntry, status: reqwest::StatusCode) -> String 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::mcp::mcp_model::ResolvedMcpServer;
+    use aoe_core::session::mcp::mcp_model::ResolvedMcpServer;
 
     fn stored(args: &[&str]) -> ProjectMcpServer {
         ProjectMcpServer {
@@ -1969,10 +1972,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
-        let project = |name: &str, path: &std::path::Path| crate::daemon::ProjectResponse {
+        let project = |name: &str, path: &std::path::Path| aoe_core::daemon::ProjectResponse {
             name: name.into(),
             path: path.to_string_lossy().into_owned(),
-            scope: crate::daemon::ProjectScope::Global,
+            scope: aoe_core::daemon::ProjectScope::Global,
             default_base_branch: None,
             pinned: false,
             overrides: Default::default(),

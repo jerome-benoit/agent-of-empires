@@ -4,8 +4,8 @@ use anyhow::Result;
 use clap::Args;
 use serde::Serialize;
 
-use crate::session::{Instance, Status, Storage};
-use crate::util::now_secs;
+use aoe_core::session::{Instance, Status, Storage};
+use aoe_core::util::now_secs;
 
 const COL_SESSION: usize = 30;
 const COL_SUBSTRATE: usize = 9;
@@ -477,7 +477,7 @@ fn load_instances(profile: &str, profile_explicit: bool) -> Vec<Instance> {
     let profiles = if profile_explicit {
         vec![profile.to_string()]
     } else {
-        crate::session::list_profiles().unwrap_or_default()
+        aoe_core::session::list_profiles().unwrap_or_default()
     };
     for name in &profiles {
         let opened = if profile_explicit {
@@ -500,8 +500,8 @@ fn load_instances(profile: &str, profile_explicit: bool) -> Vec<Instance> {
 /// The `@aoe_kind` marker disambiguates an agent titled `term Foo` from the
 /// terminal of `Foo`; unmarked legacy sessions fall back to the name shape.
 fn is_agent_session_name(name: &str, marker: Option<&str>) -> bool {
-    name.starts_with(crate::tmux::SESSION_PREFIX)
-        && crate::tmux::SessionKind::of(name, marker) == Some(crate::tmux::SessionKind::Agent)
+    name.starts_with(aoe_core::tmux::SESSION_PREFIX)
+        && aoe_core::tmux::SessionKind::of(name, marker) == Some(aoe_core::tmux::SessionKind::Agent)
 }
 
 fn collect_tmux_states(instances: &mut [Instance]) -> Vec<TmuxState> {
@@ -511,15 +511,15 @@ fn collect_tmux_states(instances: &mut [Instance]) -> Vec<TmuxState> {
         let mut resolved: HashSet<&str> = HashSet::new();
         for inst in instances.iter() {
             if resolved.insert(inst.source_profile.as_str()) {
-                crate::session::config::profile_config::resolve_config_or_warn(
+                aoe_core::session::config::profile_config::resolve_config_or_warn(
                     &inst.source_profile,
                 );
             }
         }
     }
 
-    crate::tmux::refresh_session_cache();
-    let meta = match crate::tmux::batch_pane_metadata() {
+    aoe_core::tmux::refresh_session_cache();
+    let meta = match aoe_core::tmux::batch_pane_metadata() {
         Ok(meta) => meta,
         Err(err) => {
             tracing::warn!(error = %err, "failed to collect tmux pane metadata");
@@ -527,10 +527,10 @@ fn collect_tmux_states(instances: &mut [Instance]) -> Vec<TmuxState> {
         }
     };
 
-    let live = crate::tmux::probe_live_sessions();
+    let live = aoe_core::tmux::probe_live_sessions();
     let markers: std::collections::HashMap<&str, Option<&str>> = live
         .as_ref()
-        .map(|live| crate::tmux::marked_names(live).collect())
+        .map(|live| aoe_core::tmux::marked_names(live).collect())
         .unwrap_or_default();
 
     let mut states = Vec::new();
@@ -540,10 +540,10 @@ fn collect_tmux_states(instances: &mut [Instance]) -> Vec<TmuxState> {
         if inst.is_structured() {
             continue;
         }
-        let name = crate::tmux::resolve_agent_session_name_in(
+        let name = aoe_core::tmux::resolve_agent_session_name_in(
             &meta,
             &inst.id,
-            &crate::tmux::Session::generate_name(&inst.id, &inst.title),
+            &aoe_core::tmux::Session::generate_name(&inst.id, &inst.title),
         );
         inst.update_status_once(meta.get(&name), Some(&name));
         let agent = if inst.tool.is_empty() {
@@ -556,8 +556,8 @@ fn collect_tmux_states(instances: &mut [Instance]) -> Vec<TmuxState> {
         states.push(TmuxState {
             session_name: name.clone(),
             status: inst.status,
-            pid: pane_pid_or(meta.get(&name), || crate::process::get_pane_pid(&name)),
-            activity_epoch: crate::tmux::session_activity(&name),
+            pid: pane_pid_or(meta.get(&name), || aoe_core::process::get_pane_pid(&name)),
+            activity_epoch: aoe_core::tmux::session_activity(&name),
             agent,
         });
         known.insert(name);
@@ -575,8 +575,8 @@ fn collect_tmux_states(instances: &mut [Instance]) -> Vec<TmuxState> {
             } else {
                 Status::Idle
             },
-            pid: pane_pid_or(Some(m), || crate::process::get_pane_pid(name)),
-            activity_epoch: crate::tmux::session_activity(name),
+            pid: pane_pid_or(Some(m), || aoe_core::process::get_pane_pid(name)),
+            activity_epoch: aoe_core::tmux::session_activity(name),
             agent: m.pane_current_command.clone().unwrap_or_default(),
         });
     }
@@ -588,7 +588,7 @@ fn collect_tmux_states(instances: &mut [Instance]) -> Vec<TmuxState> {
 /// from a later window (for example a first window with pane-base-index 1)
 /// goes to the per-session probe.
 fn pane_pid_or(
-    meta: Option<&crate::tmux::PaneMetadata>,
+    meta: Option<&aoe_core::tmux::PaneMetadata>,
     probe: impl FnOnce() -> Option<u32>,
 ) -> Option<u32> {
     match meta {
@@ -598,13 +598,13 @@ fn pane_pid_or(
 }
 
 /// Same filter as `process::get_pane_pid`, read from the batched snapshot.
-fn live_pane_pid(meta: &crate::tmux::PaneMetadata) -> Option<u32> {
+fn live_pane_pid(meta: &aoe_core::tmux::PaneMetadata) -> Option<u32> {
     meta.pane_pid
         .filter(|pid| !meta.pane_dead && *pid > 0 && i32::try_from(*pid).is_ok())
 }
 
-fn acp_state_from_record(rec: crate::process::worker_registry::WorkerRecord) -> AcpState {
-    use crate::process::worker_registry;
+fn acp_state_from_record(rec: aoe_core::process::worker_registry::WorkerRecord) -> AcpState {
+    use aoe_core::process::worker_registry;
     let live = worker_registry::is_record_live(&rec);
     let state = worker_registry::worker_state_label(&rec, live);
     let build_stale = !worker_registry::is_build_current(&rec);
@@ -628,7 +628,7 @@ fn acp_state_from_record(rec: crate::process::worker_registry::WorkerRecord) -> 
 }
 
 fn collect_acp_states() -> Vec<AcpState> {
-    crate::process::worker_registry::list()
+    aoe_core::process::worker_registry::list()
         .unwrap_or_default()
         .into_iter()
         .map(acp_state_from_record)

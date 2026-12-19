@@ -10,7 +10,7 @@ impl HomeView {
     pub(in crate::tui) fn config_profile(&self) -> String {
         self.active_profile
             .clone()
-            .unwrap_or_else(crate::session::config::resolve_default_profile)
+            .unwrap_or_else(aoe_core::session::config::resolve_default_profile)
     }
 
     /// Resolve `live_send_on_view_switch` for an existing session row:
@@ -31,7 +31,7 @@ impl HomeView {
     pub(in crate::tui) fn help_live_on_enter(&self) -> Option<bool> {
         let id = self.selected_session.as_deref()?;
         let mode = self.default_attach_mode(id)?;
-        Some(matches!(mode, crate::session::AttachMode::LiveSend))
+        Some(matches!(mode, aoe_core::session::AttachMode::LiveSend))
     }
 
     /// Refresh config-derived state for the active profile (Interactive
@@ -67,7 +67,7 @@ impl HomeView {
             + 1;
         self.maybe_export_watcher_refresh_count(new_count);
         let profile = self.config_profile();
-        let config = crate::session::resolve_config(&profile)?;
+        let config = aoe_core::session::resolve_config(&profile)?;
         // The Daemon owns plugin policy: link authority and `plugin_name` are
         // marked in UI state, not re-derived here by swapping the TUI's
         // registry (which also reinstalls pane detection rules).
@@ -78,7 +78,7 @@ impl HomeView {
     /// Re-read only `session.preview_link_prefixes`; true when it changed. A read
     /// failure is left to the full reload, which reports it.
     pub(in crate::tui) fn refresh_link_policy(&mut self) -> bool {
-        let Ok(config) = crate::session::resolve_config(&self.config_profile()) else {
+        let Ok(config) = aoe_core::session::resolve_config(&self.config_profile()) else {
             return false;
         };
         let changed = self.preview_link_prefixes != config.session.preview_link_prefixes;
@@ -87,14 +87,14 @@ impl HomeView {
     }
 
     fn set_link_prefixes(&mut self, prefixes: &[String]) {
-        crate::session::set_preview_link_prefixes(prefixes);
+        aoe_core::session::set_preview_link_prefixes(prefixes);
         self.preview_link_prefixes = prefixes.to_vec();
     }
 
     /// Apply a snapshot, reporting interactive warnings without interrupting watcher reloads.
     fn apply_config_to_state(
         &mut self,
-        config: crate::session::Config,
+        config: aoe_core::session::Config,
         origin: ConfigRefreshOrigin,
     ) {
         self.default_terminal_mode = match config.sandbox.default_terminal_mode {
@@ -121,7 +121,7 @@ impl HomeView {
         self.show_shortcut_bar = config.session.show_shortcut_bar;
         self.set_link_prefixes(&config.session.preview_link_prefixes);
         self.agent_clipboard_forward =
-            config.tmux.clipboard != crate::session::config::TmuxSettingMode::Disabled;
+            config.tmux.clipboard != aoe_core::session::config::TmuxSettingMode::Disabled;
         self.vt_live_enabled = config.tmux.vt_live;
         if let Some(worker) = self.preview_capture_worker.as_ref() {
             worker.set_vt_enabled(self.preview_vt_enabled(self.preview_capture_target.as_deref()));
@@ -130,7 +130,7 @@ impl HomeView {
         self.profile_default_attach_mode = config.session.default_attach_mode;
         self.idle_decay_window =
             crate::tui::styles::idle_decay_window(config.theme.idle_decay_minutes);
-        crate::session::set_unread_enabled(config.session.unread_indicator);
+        aoe_core::session::set_unread_enabled(config.session.unread_indicator);
         self.tips_unseen = self.tips_unseen_count(&config);
         self.queue_shortcut_bar_tip(&config);
         let keybind_warnings = install_keybinds(&config);
@@ -142,7 +142,7 @@ impl HomeView {
         }
         // Interactive saves already dispatch `Action::SetTheme`; the theme is global-only.
         if matches!(origin, ConfigRefreshOrigin::Watcher) {
-            self.pending_watcher_theme = Some(crate::session::config::resolve_theme_name());
+            self.pending_watcher_theme = Some(aoe_core::session::config::resolve_theme_name());
         }
         if hide_snoozed_changed && self.hide_stopped_in_groups {
             self.rebuild_flat_items_keeping_cursor();
@@ -181,7 +181,7 @@ impl HomeView {
         if std::env::var("AOE_E2E_DEBUG").as_deref() != Ok("1") {
             return;
         }
-        let app_dir = match crate::session::get_app_dir() {
+        let app_dir = match aoe_core::session::get_app_dir() {
             Ok(p) => p,
             Err(e) => {
                 tracing::trace!(
@@ -207,7 +207,7 @@ impl HomeView {
 /// Make the config's `[keybinds]` the active keymap, logging and returning its warnings.
 /// The only logging point: building the keymap is pure, since the settings page rebuilds
 /// it on every search keystroke.
-pub(super) fn install_keybinds(config: &crate::session::Config) -> Vec<String> {
+pub(super) fn install_keybinds(config: &aoe_core::session::Config) -> Vec<String> {
     let (keymap, warnings) = super::keybinds::from_config(config);
     super::keybinds::install(keymap);
     for w in &warnings {

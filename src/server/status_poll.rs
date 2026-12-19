@@ -1,7 +1,7 @@
 //! The status poll loop and the passive transitions it decides and writes.
 
-use crate::session::Instance;
-use crate::session::Status;
+use aoe_core::session::Instance;
+use aoe_core::session::Status;
 use std::sync::Arc;
 
 use super::idle_reap::reap_idle_sessions;
@@ -31,7 +31,7 @@ pub(super) struct PassiveTransitionDecision {
     /// (a `#[cfg(test)]` item; kept as a code-span rather than an
     /// intra-doc link that would degrade to literal text under
     /// `cargo doc`).
-    patch: Option<crate::session::PassiveStatusPatch>,
+    patch: Option<aoe_core::session::PassiveStatusPatch>,
     /// Always `false` for structured / ACP sessions: `should_mark_acp_unread`,
     /// driven off the live ACP turn-end event, is the sole producer of their
     /// automatic mark. See the gate in `decide_passive_transition`.
@@ -55,9 +55,9 @@ pub(super) fn decide_passive_transition(
     // to overwrite either the pre-launch status or a row with a fresh durable
     // lifecycle reservation.
     let lifecycle_owned = inst.status == Status::Starting
-        || inst.has_fresh_lifecycle_reservation(crate::time::Timestamp::now());
+        || inst.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now());
     let patch = (!inst.is_structured() && !lifecycle_owned)
-        .then(|| crate::session::PassiveStatusPatch::from_instance(inst));
+        .then(|| aoe_core::session::PassiveStatusPatch::from_instance(inst));
     // Structured rows are excluded for the same reason as the patch: the poll
     // loop has no authority over a paneless row, and since #3162 one never
     // reaches here anyway (it compares equal to `prev`, so `observed_transitions`
@@ -77,17 +77,17 @@ pub(super) fn decide_passive_transition(
 /// patches and their unread marks from concurrent lifecycle commits.
 #[derive(Default)]
 pub(super) struct PassiveTransitionWrites {
-    patches: std::collections::HashMap<String, crate::session::PassiveStatusPatch>,
+    patches: std::collections::HashMap<String, aoe_core::session::PassiveStatusPatch>,
     unread_ids: Vec<String>,
 }
 
 /// Apply passive writes and retain their exact rows/groups before publication.
 pub(super) async fn flush_passive_transition_writes(
-    file_watch: std::sync::Arc<crate::file_watch::FileWatchService>,
+    file_watch: std::sync::Arc<aoe_core::file_watch::FileWatchService>,
     instances: &mut Vec<Instance>,
     metadata: &mut super::reload::CanonicalMetadata,
     bundles: std::collections::HashMap<String, PassiveTransitionWrites>,
-    transition: &Arc<crate::session::StorageTransition>,
+    transition: &Arc<aoe_core::session::StorageTransition>,
     _publication: &tokio::sync::RwLockWriteGuard<'_, ()>,
 ) -> Result<(), super::reload::ReloadFailure> {
     for (
@@ -104,7 +104,7 @@ pub(super) async fn flush_passive_transition_writes(
         let storage_profile = profile.clone();
         let transition = transition.clone();
         let persisted = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-            let storage = crate::session::Storage::open(&storage_profile, file_watch)?;
+            let storage = aoe_core::session::Storage::open(&storage_profile, file_watch)?;
             transition.update_with_snapshot(&storage, |insts, _| {
                 for inst in insts.iter_mut() {
                     if inst.is_structured() {
@@ -142,8 +142,8 @@ pub(super) async fn flush_passive_transition_writes(
             "persisted passive-status batch"
         );
         let (patches, rows, groups) = persisted.map_err(|error| super::reload::ReloadFailure {
-            health: crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::ProfileData,
+            health: aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                 profiles: vec![profile.clone()],
             },
             source: error,
@@ -203,7 +203,7 @@ async fn sample_sandbox_health(
                     row.status,
                     Status::Starting | Status::Creating | Status::Deleting
                 )
-                && !row.has_fresh_lifecycle_reservation(crate::time::Timestamp::now())
+                && !row.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now())
         })
         .filter_map(|row| {
             row.sandbox_info.as_ref().map(|sandbox| {
@@ -219,7 +219,7 @@ async fn sample_sandbox_health(
         return Arc::default();
     }
     match tokio::task::spawn_blocking(move || {
-        let states = crate::containers::batch_container_health();
+        let states = aoe_core::containers::batch_container_health();
         candidates
             .into_iter()
             .filter_map(|(id, generation, container_name)| {
@@ -247,8 +247,8 @@ async fn sample_sandbox_health(
 }
 
 async fn refresh_sandbox_stores(state: &Arc<AppState>) {
-    use crate::session::config::container_config::{self, CredentialFold};
-    use crate::session::SessionStore;
+    use aoe_core::session::config::container_config::{self, CredentialFold};
+    use aoe_core::session::SessionStore;
     let candidates: Vec<_> = state
         .instances
         .read()
@@ -261,7 +261,7 @@ async fn refresh_sandbox_stores(state: &Arc<AppState>) {
         return;
     }
     let auto_propagate = match tokio::task::spawn_blocking(|| {
-        crate::session::Config::load().map(|config| config.skills.auto_propagate)
+        aoe_core::session::Config::load().map(|config| config.skills.auto_propagate)
     })
     .await
     {
@@ -278,7 +278,7 @@ async fn refresh_sandbox_stores(state: &Arc<AppState>) {
         let namespace = state.profile_namespace.read().await;
         let worker_state = state.clone();
         let result = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            let _identity = crate::session::acquire_session_identity_lock()?;
+            let _identity = aoe_core::session::acquire_session_identity_lock()?;
             let profile = worker_state
                 .instances
                 .blocking_read()
@@ -304,13 +304,13 @@ async fn refresh_sandbox_stores(state: &Arc<AppState>) {
                     row.status,
                     Status::Starting | Status::Creating | Status::Deleting
                 )
-                || row.has_fresh_lifecycle_reservation(crate::time::Timestamp::now())
+                || row.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now())
                 || row.sandbox_store_generation < container_config::CURRENT_SANDBOX_STORE_GENERATION
             {
                 return Ok(());
             }
             let config = store.configuration(Some(store.storage().profile()))?;
-            let container = crate::containers::DockerContainer::from_session_id(&id);
+            let container = aoe_core::containers::DockerContainer::from_session_id(&id);
             let command = row.get_tool_command();
             if row.predates_shared_credential(&container, &command, &config.session)? {
                 return Ok(());
@@ -353,7 +353,7 @@ pub(super) async fn maintenance_loop(
         std::collections::HashSet::new();
     let mut acp_reap_cadence = acp_reconciler::ReapCadence::default();
     let mut last_session_idle_reap: Option<std::time::Instant> = None;
-    let mut sleep_inhibitor: Option<Box<dyn crate::process::SleepInhibit>> = None;
+    let mut sleep_inhibitor: Option<Box<dyn aoe_core::process::SleepInhibit>> = None;
     let mut last_sleep_inhibit_reconcile: Option<std::time::Instant> = None;
     let mut acp_respawn_history: std::collections::HashMap<String, Vec<std::time::Instant>> =
         std::collections::HashMap::new();
@@ -504,23 +504,23 @@ pub(super) async fn status_poll_loop_observed(
         // metadata with a cleared mark and re-emit the phantom Error transition the
         // suppression exists to prevent.
         let suppressed_ids =
-            crate::session::recovery::snapshot_recently_restarted(&state.recently_restarted);
+            aoe_core::session::recovery::snapshot_recently_restarted(&state.recently_restarted);
         let file_watch_for_poll = state.file_watch.clone();
         let sandbox_health = health.borrow().clone();
         let updated = tokio::task::spawn_blocking(move || {
             let (mut loaded, mut metadata) = sessions_cache.load(&file_watch_for_poll);
             drop(snapshot_guard);
             seed_tick_tracking(&mut loaded.instances, &prev_tracking);
-            crate::tmux::refresh_session_cache();
-            let pane_metadata = crate::tmux::batch_pane_metadata();
-            let pending = match crate::tmux::ToolSession::pending_retirement_targets() {
+            aoe_core::tmux::refresh_session_cache();
+            let pane_metadata = aoe_core::tmux::batch_pane_metadata();
+            let pending = match aoe_core::tmux::ToolSession::pending_retirement_targets() {
                 Ok(pending) => pending,
                 Err(source) => {
                     tracing::warn!(target: "server.status", %source, "tool retirement inventory is unavailable");
                     if metadata.is_ok() {
                         metadata = Err(super::reload::ReloadFailure {
-                            health: crate::daemon::RuntimeHealth::Degraded {
-                                code: crate::daemon::ReloadFailureCode::Metadata,
+                            health: aoe_core::daemon::RuntimeHealth::Degraded {
+                                code: aoe_core::daemon::ReloadFailureCode::Metadata,
                                 profiles: Vec::new(),
                             },
                             source,
@@ -580,8 +580,8 @@ pub(super) async fn status_poll_loop_observed(
             Err(error) => {
                 tracing::error!(target: "server.status", %error, "session reload task failed");
                 state
-                    .mark_reload_failure(crate::daemon::RuntimeHealth::Degraded {
-                        code: crate::daemon::ReloadFailureCode::Metadata,
+                    .mark_reload_failure(aoe_core::daemon::RuntimeHealth::Degraded {
+                        code: aoe_core::daemon::ReloadFailureCode::Metadata,
                         profiles: Vec::new(),
                     })
                     .await;
@@ -593,7 +593,7 @@ pub(super) async fn status_poll_loop_observed(
             let (mut loaded, metadata, live_worker_records, prev, returned_cache) = updated;
             sessions_cache = returned_cache;
             let instances = &mut loaded.instances;
-            let unread_enabled = crate::session::unread_enabled();
+            let unread_enabled = aoe_core::session::unread_enabled();
             let mut bundles: std::collections::HashMap<String, PassiveTransitionWrites> =
                 std::collections::HashMap::new();
             for (idx, old) in observed_transitions(instances, &prev) {
@@ -638,7 +638,9 @@ pub(super) async fn status_poll_loop_observed(
                             .iter()
                             .find(|row| row.id == change.instance_id)
                             .filter(|row| {
-                                crate::session::smart_rename::terminal_smart_rename_candidate(row)
+                                aoe_core::session::smart_rename::terminal_smart_rename_candidate(
+                                    row,
+                                )
                             })
                             .map(|row| (row.source_profile.clone(), row.id.clone()))
                     };
@@ -667,10 +669,10 @@ mod tests {
         instances: &mut Vec<Instance>,
         bundles: std::collections::HashMap<String, PassiveTransitionWrites>,
     ) {
-        let file_watch = crate::file_watch::FileWatchService::noop();
+        let file_watch = aoe_core::file_watch::FileWatchService::noop();
         let mut metadata = load_all_profiles(&file_watch).unwrap().metadata;
         let publication = tokio::sync::RwLock::new(());
-        let transition = Arc::new(crate::session::StorageTransition::acquire().unwrap());
+        let transition = Arc::new(aoe_core::session::StorageTransition::acquire().unwrap());
         let guard = publication.write().await;
         flush_passive_transition_writes(
             file_watch,
@@ -691,7 +693,7 @@ mod tests {
         // poller-authoritative (the ACP overlay is), so a disk/detected
         // mismatch must not be persisted as a passive status patch.
         let mut inst = Instance::new("acp-session", "/tmp/test");
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         inst.status = Status::Idle;
 
         let decision = decide_passive_transition(&inst, Status::Starting, false);
@@ -712,9 +714,9 @@ mod tests {
 
         starting
             .try_acquire_lifecycle_reservation(
-                crate::session::LifecycleOperation::Launch,
+                aoe_core::session::LifecycleOperation::Launch,
                 Instance::LIFECYCLE_RESERVATION_TTL,
-                crate::time::Timestamp::now(),
+                aoe_core::time::Timestamp::now(),
             )
             .unwrap();
         // Model the delayed pane-absent observation: the in-memory sample has
@@ -754,7 +756,7 @@ mod tests {
         // read structured session cannot be re-marked seconds after the user
         // read it (the #3162 defect).
         let mut structured = Instance::new("acp-session", "/tmp/test");
-        structured.view = crate::session::View::Structured;
+        structured.view = aoe_core::session::View::Structured;
         structured.status = Status::Idle;
         let decision = decide_passive_transition(&structured, Status::Running, true);
         assert!(
@@ -766,14 +768,14 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn flush_passive_transition_defers_unread_until_persist_ok() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
 
         let profile = "flush-persist-failure";
         // Force the flock write to fail: making `sessions.json` a directory
         // makes the store's read-modify-write error out during `update`.
         // (`dir` is bound here but blocked below, after the metadata preload:
         // the preload reads this same profile, so it must run first.)
-        let dir = crate::session::get_profile_dir(profile).expect("profile dir");
+        let dir = aoe_core::session::get_profile_dir(profile).expect("profile dir");
 
         let mut inst = Instance::new("idle-session", "/tmp/idle");
         inst.source_profile = profile.to_string();
@@ -787,10 +789,10 @@ mod tests {
             .or_default()
             .unread_ids
             .push(id.clone());
-        let file_watch = crate::file_watch::FileWatchService::noop();
+        let file_watch = aoe_core::file_watch::FileWatchService::noop();
         let mut metadata = load_all_profiles(&file_watch).unwrap().metadata;
         let publication = tokio::sync::RwLock::new(());
-        let transition = Arc::new(crate::session::StorageTransition::acquire().unwrap());
+        let transition = Arc::new(aoe_core::session::StorageTransition::acquire().unwrap());
         // Block the data file only now: the preload above must read this
         // profile successfully so the failure surfaces at persist time,
         // where the flush defers the unread mark, not at reload.
@@ -818,10 +820,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn flush_passive_transition_routes_patches_per_profile() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
 
-        let old = crate::time::Timestamp::now() - crate::time::Duration::minutes(1);
-        let new_ts = crate::time::Timestamp::now();
+        let old = aoe_core::time::Timestamp::now() - aoe_core::time::Duration::minutes(1);
+        let new_ts = aoe_core::time::Timestamp::now();
 
         let mut a1 = Instance::new("session-a", "/tmp/a");
         a1.source_profile = "flush-a".to_string();
@@ -836,7 +838,7 @@ mod tests {
         let b1_id = b1.id.clone();
 
         let seed_a = a1.clone();
-        crate::session::Storage::new_unwatched("flush-a")
+        aoe_core::session::Storage::new_unwatched("flush-a")
             .expect("storage")
             .update(move |instances, _groups| {
                 *instances = vec![seed_a];
@@ -844,7 +846,7 @@ mod tests {
             })
             .expect("seed write");
         let seed_b = b1.clone();
-        crate::session::Storage::new_unwatched("flush-b")
+        aoe_core::session::Storage::new_unwatched("flush-b")
             .expect("storage")
             .update(move |instances, _groups| {
                 *instances = vec![seed_b];
@@ -860,7 +862,7 @@ mod tests {
             .patches
             .insert(
                 a1_id.clone(),
-                crate::session::PassiveStatusPatch {
+                aoe_core::session::PassiveStatusPatch {
                     lifecycle_generation: 0,
                     status: Status::Idle,
                     idle_entered_at: None,
@@ -878,7 +880,7 @@ mod tests {
             .patches
             .insert(
                 b1_id.clone(),
-                crate::session::PassiveStatusPatch {
+                aoe_core::session::PassiveStatusPatch {
                     lifecycle_generation: 0,
                     status: Status::Running,
                     idle_entered_at: None,
@@ -889,7 +891,7 @@ mod tests {
         let mut instances = vec![a1, b1];
         flush_test_rows(&mut instances, bundles).await;
 
-        let disk_a = crate::session::Storage::new_unwatched("flush-a")
+        let disk_a = aoe_core::session::Storage::new_unwatched("flush-a")
             .expect("storage")
             .load()
             .expect("load");
@@ -914,7 +916,7 @@ mod tests {
         );
         assert!(!instances[1].unread);
 
-        let disk_b = crate::session::Storage::new_unwatched("flush-b")
+        let disk_b = aoe_core::session::Storage::new_unwatched("flush-b")
             .expect("storage")
             .load()
             .expect("load");

@@ -30,7 +30,7 @@ use super::login::{
 use super::rate_limit::AuthBudget;
 use super::secure_store::{check_path_security, write_private};
 use super::AppState;
-use crate::util::now_ms;
+use aoe_core::util::now_ms;
 
 const STORE_FILE: &str = "passkeys.json";
 const STORE_SCHEMA_VERSION: u32 = 1;

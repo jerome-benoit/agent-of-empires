@@ -4,7 +4,7 @@
 use jiff::tz::TimeZone;
 use jiff::ZonedDateTime;
 
-use crate::time::Timestamp;
+use aoe_core::time::Timestamp;
 
 /// The zone message times are read in: the host's, or a fixed one in tests.
 #[derive(Debug, Clone, Default, PartialEq)]

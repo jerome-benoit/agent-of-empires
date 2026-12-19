@@ -41,8 +41,8 @@ fn select_only_click_on_different_row_exits_live_mode() {
     // With SelectOnly, clicking a different row while live-sending must leave live mode, or
     // keystrokes stay aimed at the old session while the cursor and preview walk away. The
     // click still emits no action and still moves the cursor.
-    use crate::session::config::{update_config, ClickAction};
     use crate::tui::home::live_send::{LiveSendState, LiveSendTarget};
+    use aoe_core::session::config::{update_config, ClickAction};
     let mut env = create_test_env_with_sessions(3);
     setup_inner(&mut env);
     env.view.cursor = 0;
@@ -78,8 +78,8 @@ fn select_only_click_on_live_row_exits_live_mode() {
     // Clicking the row that is already live-sending is a "leave" gesture: in SelectOnly a
     // single click selects it and drops out of live mode, rather than stranding keystrokes
     // the user is stepping away from.
-    use crate::session::config::{update_config, ClickAction};
     use crate::tui::home::live_send::{LiveSendState, LiveSendTarget};
+    use aoe_core::session::config::{update_config, ClickAction};
     let mut env = create_test_env_with_sessions(3);
     setup_inner(&mut env);
     // Row 3 resolves to index 2, so make index 2 the live row.
@@ -167,8 +167,8 @@ fn single_click_on_archived_row_selects_without_reviving() {
 #[test]
 #[serial]
 fn trash_inspection_never_requests_interaction() {
-    use crate::session::config::{update_config, AttachMode, ClickAction, ToolSessionConfig};
     use crate::tui::home::{live_send::LiveSendState, ViewMode};
+    use aoe_core::session::config::{update_config, AttachMode, ClickAction, ToolSessionConfig};
     for archived in [false, true] {
         for click in [ClickAction::LiveSend, ClickAction::SelectOnly] {
             for attach in [AttachMode::Tmux, AttachMode::LiveSend] {
@@ -182,8 +182,8 @@ fn trash_inspection_never_requests_interaction() {
                 .unwrap();
                 let id = env.view.instance_at(0).id.clone();
                 env.view.mutate_instance(&id, |inst| {
-                    inst.trashed_at = Some(crate::time::Timestamp::now());
-                    inst.archived_at = archived.then(crate::time::Timestamp::now);
+                    inst.trashed_at = Some(aoe_core::time::Timestamp::now());
+                    inst.archived_at = archived.then(aoe_core::time::Timestamp::now);
                 });
                 env.view.trashed_section_collapsed = false;
                 env.view.rebuild_flat_items();
@@ -276,11 +276,11 @@ fn trash_transition_discards_edit_dialog_and_stale_menu_actions() {
         let id = env.view.instance_at(0).id.clone();
         env.view.mutate_instance(&id, |inst| {
             inst.status = Status::Stopped;
-            inst.worktree_info = Some(crate::session::WorktreeInfo {
+            inst.worktree_info = Some(aoe_core::session::WorktreeInfo {
                 branch: "fixture".into(),
                 main_repo_path: "/tmp".into(),
                 managed_by_aoe: true,
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
                 base_branch: None,
             });
         });
@@ -289,7 +289,7 @@ fn trash_transition_discards_edit_dialog_and_stale_menu_actions() {
             .handle_key(bindings::key_event(action, false).unwrap(), None);
         assert!(env.view.rename_dialog.is_some() || env.view.worktree_name_dialog.is_some());
         env.view.mutate_instance(&id, |inst| {
-            inst.trashed_at = Some(crate::time::Timestamp::now())
+            inst.trashed_at = Some(aoe_core::time::Timestamp::now())
         });
         env.view.enforce_trash_read_only();
         assert!(env.view.rename_dialog.is_none());
@@ -336,7 +336,7 @@ fn double_click_still_attaches_under_select_only() {
     // Defensive: `SelectOnly` changes only single-click, so double-click must still
     // activate through `default_attach_mode` (pinned to Tmux here), locking the separation
     // between the two settings.
-    use crate::session::config::{update_config, ClickAction};
+    use aoe_core::session::config::{update_config, ClickAction};
     let mut env = create_test_env_with_sessions(3);
     pin_tmux_attach();
     setup_inner(&mut env);
@@ -357,7 +357,7 @@ fn double_click_still_attaches_under_select_only() {
     let t1 = t0 + std::time::Duration::from_millis(100);
     let second = env.view.handle_click_at(t1, 5, 3);
     let expected_id = match &env.view.flat_items[2] {
-        crate::session::Item::Session { id, .. } => id.clone(),
+        aoe_core::session::Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[2] should be a session"),
     };
     assert_eq!(
@@ -373,7 +373,7 @@ fn double_click_tears_down_live_send_before_tmux_attach() {
     // #2290: with `click_action = LiveSend` the first click of a double enters live-send
     // and the second resolves to a tmux attach, which must exit live mode first or the
     // worker is stranded against a pane we are leaving and detaching returns to live mode.
-    use crate::session::config::{update_config, ClickAction};
+    use aoe_core::session::config::{update_config, ClickAction};
     let mut env = create_test_env_with_sessions(3);
     pin_tmux_attach();
     setup_inner(&mut env);
@@ -388,7 +388,7 @@ fn double_click_tears_down_live_send_before_tmux_attach() {
     // Simulate the first click having already entered live-send (the real install runs in
     // App::execute_action, which a HomeView unit test can't drive).
     let expected_id = match &env.view.flat_items[2] {
-        crate::session::Item::Session { id, .. } => id.clone(),
+        aoe_core::session::Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[2] should be a session"),
     };
     env.view.live_send = Some(crate::tui::home::live_send::LiveSendState {
@@ -439,8 +439,9 @@ fn structured_click_leaves_a_relay_on_another_session() {
         Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[2] should be a session"),
     };
-    env.view
-        .mutate_instance(&target, |inst| inst.view = crate::session::View::Structured);
+    env.view.mutate_instance(&target, |inst| {
+        inst.view = aoe_core::session::View::Structured
+    });
     env.view.view_mode = ViewMode::Structured;
     env.view.live_send = Some(LiveSendState {
         session_id: left_behind,
@@ -485,7 +486,7 @@ fn structured_click_keeps_a_relay_on_the_same_session() {
     env.view.update_selected();
     let id = env.view.selected_session.clone().unwrap();
     env.view
-        .mutate_instance(&id, |inst| inst.view = crate::session::View::Structured);
+        .mutate_instance(&id, |inst| inst.view = aoe_core::session::View::Structured);
     env.view.view_mode = ViewMode::Structured;
     env.view.live_send = Some(LiveSendState {
         session_id: id.clone(),
@@ -515,11 +516,11 @@ fn two_clicks_on_different_rows_do_not_activate() {
     env.view.update_selected();
 
     let id_row2 = match &env.view.flat_items[1] {
-        crate::session::Item::Session { id, .. } => id.clone(),
+        aoe_core::session::Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[1] should be a session"),
     };
     let id_row3 = match &env.view.flat_items[2] {
-        crate::session::Item::Session { id, .. } => id.clone(),
+        aoe_core::session::Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[2] should be a session"),
     };
 
@@ -554,7 +555,7 @@ fn double_click_activates_clicked_row_even_if_cursor_moved_between_clicks() {
     // Capture the id at flat_items[2] so we know which session
     // the row-3 click is targeting.
     let clicked_id = match &env.view.flat_items[2] {
-        crate::session::Item::Session { id, .. } => id.clone(),
+        aoe_core::session::Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[2] should be a session"),
     };
 
@@ -598,11 +599,11 @@ fn click_on_other_session_while_live_switches_target() {
     env.view.update_selected();
 
     let id_a = match &env.view.flat_items[1] {
-        crate::session::Item::Session { id, .. } => id.clone(),
+        aoe_core::session::Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[1] should be a session"),
     };
     let id_b = match &env.view.flat_items[2] {
-        crate::session::Item::Session { id, .. } => id.clone(),
+        aoe_core::session::Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[2] should be a session"),
     };
 
@@ -638,7 +639,7 @@ fn click_on_already_live_session_is_noop() {
     env.view.update_selected();
 
     let id_a = match &env.view.flat_items[2] {
-        crate::session::Item::Session { id, .. } => id.clone(),
+        aoe_core::session::Item::Session { id, .. } => id.clone(),
         _ => panic!("flat_items[2] should be a session"),
     };
 
@@ -668,10 +669,10 @@ fn click_on_session_that_cannot_go_live_only_selects() {
 
     let cases: [(&str, fn(&mut Instance)); 2] = [
         ("creating", |inst| {
-            inst.status = crate::session::Status::Creating
+            inst.status = aoe_core::session::Status::Creating
         }),
         ("structured", |inst| {
-            inst.view = crate::session::View::Structured
+            inst.view = aoe_core::session::View::Structured
         }),
     ];
     for (label, mutate) in cases {
@@ -705,7 +706,7 @@ fn click_on_session_that_cannot_go_live_only_selects() {
 #[serial]
 async fn click_on_group_row_toggles_collapsed() {
     let mut env = create_test_env_with_mixed_sessions();
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
     setup_inner(&mut env);
@@ -717,7 +718,7 @@ async fn click_on_group_row_toggles_collapsed() {
         .iter()
         .enumerate()
         .find_map(|(i, item)| match item {
-            crate::session::Item::Group { path, .. } => Some((i, path.clone())),
+            aoe_core::session::Item::Group { path, .. } => Some((i, path.clone())),
             _ => None,
         })
         .expect("mixed env should produce at least one group row");
@@ -728,21 +729,21 @@ async fn click_on_group_row_toggles_collapsed() {
         .flat_items
         .iter()
         .find_map(|item| match item {
-            crate::session::Item::Group {
+            aoe_core::session::Item::Group {
                 path, collapsed, ..
             } if path == &group_path => Some(*collapsed),
             _ => None,
         })
         .unwrap();
 
-    let group = crate::daemon::GroupLocation {
+    let group = aoe_core::daemon::GroupLocation {
         profile: env.view.profile_for_cursor(group_idx).unwrap(),
         path: group_path.clone(),
     };
     super::pickers_groups_sort::settle_namespace(
         &state,
         &mut env.view,
-        crate::daemon::NamespaceMutation::CollapseGroup(crate::daemon::CollapseGroupBody {
+        aoe_core::daemon::NamespaceMutation::CollapseGroup(aoe_core::daemon::CollapseGroupBody {
             group,
             collapsed: !was_collapsed,
         }),
@@ -762,7 +763,7 @@ async fn click_on_group_row_toggles_collapsed() {
         .flat_items
         .iter()
         .find_map(|item| match item {
-            crate::session::Item::Group {
+            aoe_core::session::Item::Group {
                 path, collapsed, ..
             } if path == &group_path => Some(*collapsed),
             _ => None,

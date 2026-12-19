@@ -39,12 +39,12 @@ fn move_out(path: &Path, outside: &Path) -> Result<()> {
 #[test]
 #[serial]
 fn migrations_on_hostile_layouts() -> Result<()> {
-    let current = agent_of_empires::migrations::current_schema_version();
+    let current = aoe_core::migrations::current_schema_version();
     let plain = {
         let _home = hermetic_home();
-        let app = agent_of_empires::session::get_app_dir()?;
-        seed(&app, &agent_of_empires::session::get_profile_dir("work")?)?;
-        agent_of_empires::migrations::run_migrations()?;
+        let app = aoe_core::session::get_app_dir()?;
+        seed(&app, &aoe_core::session::get_profile_dir("work")?)?;
+        aoe_core::migrations::run_migrations()?;
         snapshot(&app)
             .into_iter()
             .map(|(path, bytes)| (path.strip_prefix(&app).unwrap().to_path_buf(), bytes))
@@ -148,8 +148,8 @@ fn migrations_on_hostile_layouts() -> Result<()> {
             continue;
         }
         let temp = hermetic_home();
-        let app = agent_of_empires::session::get_app_dir()?;
-        let profile = agent_of_empires::session::get_profile_dir("work")?;
+        let app = aoe_core::session::get_app_dir()?;
+        let profile = aoe_core::session::get_profile_dir("work")?;
         let outside = temp.path().join("outside");
         fs::create_dir(&outside)?;
         seed(&app, &profile)?;
@@ -157,7 +157,7 @@ fn migrations_on_hostile_layouts() -> Result<()> {
         let links = symlinks(&app);
         let before = snapshot(&outside);
 
-        let result = std::panic::catch_unwind(agent_of_empires::migrations::run_migrations)
+        let result = std::panic::catch_unwind(aoe_core::migrations::run_migrations)
             .unwrap_or_else(|_| panic!("{name}: migrations panicked"));
 
         assert_eq!(result.is_ok(), ok, "{name}: {result:?}");
@@ -181,7 +181,7 @@ fn migrations_on_hostile_layouts() -> Result<()> {
             assert!(sessions.contains(ROW), "{name}: {sessions}");
         }
         if ok {
-            let config = agent_of_empires::session::resolve_config("work")?;
+            let config = aoe_core::session::resolve_config("work")?;
             assert_eq!(config.theme.name, "dracula", "{name}");
         }
     }

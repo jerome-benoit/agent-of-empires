@@ -56,7 +56,7 @@ pub(super) struct StartingObservation {
     pub(super) tailnet: bool,
     pub(super) passphrase: Option<String>,
     pub(super) log_offset: u64,
-    pub(super) tail: crate::acp::client::autostart::LogContext,
+    pub(super) tail: aoe_core::acp::client::autostart::LogContext,
 }
 
 pub(super) enum JobResult {

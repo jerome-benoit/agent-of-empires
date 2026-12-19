@@ -4,9 +4,9 @@
 
 ## Where to look
 
-- `src/process/`: OS process handling plus reusable worker supervision.
-- `src/events/`: durable topic event log used by ACP and plugins.
-- `src/migrations/`: versioned migrations for persisted data.
+- `aoe-core/src/process/`: OS process handling plus reusable worker supervision.
+- `aoe-core/src/events/`: durable topic event log used by ACP and plugins.
+- `aoe-core/src/migrations/`: versioned migrations for persisted data.
 - `tests/e2e/`: full-binary tests. See [E2E tests](#e2e-tests).
 - `aoe-plugin-api/`: public plugin manifest and capability types.
 - `docs/development/`: contributor and architecture references.
@@ -57,7 +57,7 @@ under PID 1, each holding several GB of memory with no consumer.
   documentation in the same change that makes it stale.
 - Do not use em dashes or `--` as prose separators in hand-written docs and
   comments.
-- Keep OS-specific behavior in `src/process/{macos,linux}.rs`.
+- Keep OS-specific behavior in `aoe-core/src/process/{macos,linux}.rs`.
 - Breaking changes do not need compatibility shims unless explicitly requested.
 
 Settings are declared once on their `Config` field with `#[setting(...)]`.
@@ -87,7 +87,7 @@ every test must pass when run alone. nextest skips doctests; write examples
 that need checking as unit tests.
 Tmux sockets isolate servers, not user configuration. Fixtures targeting `^.0`
 must use managed session creation or reuse `append_pane_base_index_args` from
-`src/tmux/utils.rs`.
+`aoe-core/src/tmux/utils.rs`.
 
 ### When a test is worth having
 
@@ -190,7 +190,7 @@ fork remote for review is the only exception.
 
 ## Stored data and generated content
 
-Persisted schema or path changes require a migration in `src/migrations/`; see
+Persisted schema or path changes require a migration in `aoe-core/src/migrations/`; see
 `docs/development/adding-a-migration.md`. Do not add inline compatibility paths.
 
 `docs/cli/reference.md` is generated from clap help via `cargo xtask gen-docs`.

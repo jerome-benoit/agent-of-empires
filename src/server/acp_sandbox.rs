@@ -1,8 +1,8 @@
 //! Sandbox container lifecycle for structured view sessions.
 
 use crate::server::session_store::NativeSessionStore;
-use crate::session::{BeforeStartHook, Instance, Releasing, SessionStore};
 use anyhow::{Context, Result};
+use aoe_core::session::{BeforeStartHook, Instance, Releasing, SessionStore};
 use std::sync::Arc;
 
 pub(crate) struct LaunchExclusion {
@@ -28,7 +28,7 @@ impl LaunchExclusion {
                     .session_service
                     .prompt_submission_for_session(id)
                     .await
-                    .ok_or(crate::session::SessionGone)?,
+                    .ok_or(aoe_core::session::SessionGone)?,
             )
         } else {
             None
@@ -84,7 +84,7 @@ impl LaunchExclusion {
             self,
             |exclusion: &mut &mut Self,
              instance: &mut Instance,
-             config: &crate::session::LaunchConfig| {
+             config: &aoe_core::session::LaunchConfig| {
                 exclusion.release_for_hook();
                 instance.mint_before_start_env(config)
             },
@@ -143,7 +143,7 @@ pub(crate) async fn ensure_container_for_session(
     store: Arc<NativeSessionStore>,
     instance: Instance,
     exclusion: LaunchExclusion,
-) -> Result<(Option<crate::session::SandboxInfo>, LaunchExclusion)> {
+) -> Result<(Option<aoe_core::session::SandboxInfo>, LaunchExclusion)> {
     ensure_container_for_session_with_request_env(store, instance, exclusion, None, Vec::new())
         .await
 }
@@ -160,7 +160,7 @@ pub(crate) async fn ensure_container_for_session_with_request_env(
     mut exclusion: LaunchExclusion,
     launch_agent: Option<String>,
     request_env: Vec<(String, String)>,
-) -> Result<(Option<crate::session::SandboxInfo>, LaunchExclusion)> {
+) -> Result<(Option<aoe_core::session::SandboxInfo>, LaunchExclusion)> {
     tokio::task::spawn_blocking(move || {
         validate_launch(&*store, &instance)?;
         if !instance.is_sandboxed() {
@@ -178,7 +178,7 @@ pub(crate) async fn ensure_container_for_session_with_request_env(
             .is_some_and(|sandbox| sandbox.provider != instance.agent_provider);
         instance.ensure_workspace_mount_is_project(&*store, provider_swap)?;
         reconcile_provider_container_with(&mut instance, &*store, |id| {
-            crate::containers::DockerContainer::from_session_id(id).discard()
+            aoe_core::containers::DockerContainer::from_session_id(id).discard()
         })?;
         let (container, created) = instance
             .ensure_container_with_hook_in(
@@ -200,7 +200,7 @@ fn validate_launch(store: &dyn SessionStore, expected: &Instance) -> Result<()> 
         .load()?
         .into_iter()
         .find(|row| row.id == expected.id)
-        .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+        .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
     anyhow::ensure!(
         store.storage().profile() == expected.source_profile
             && row.lifecycle_generation == expected.lifecycle_generation
@@ -208,7 +208,7 @@ fn validate_launch(store: &dyn SessionStore, expected: &Instance) -> Result<()> 
             && row.agent_provider == expected.agent_provider
             && row.is_structured()
             && row.launch_is_finalized(),
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     row.ensure_startable()?;
     Ok(())
@@ -217,14 +217,14 @@ fn validate_launch(store: &dyn SessionStore, expected: &Instance) -> Result<()> 
 fn publish_built_sandbox(
     store: &NativeSessionStore,
     instance: &Instance,
-    container: &crate::containers::DockerContainer,
+    container: &aoe_core::containers::DockerContainer,
     created: bool,
 ) -> Result<()> {
     if let Err(error) = record_built_sandbox(store, instance) {
         if created
-            && !error.is::<crate::session::SessionCommitApplied>()
-            && (error.is::<crate::session::LifecycleReservationError>()
-                || error.is::<crate::session::SessionGone>())
+            && !error.is::<aoe_core::session::SessionCommitApplied>()
+            && (error.is::<aoe_core::session::LifecycleReservationError>()
+                || error.is::<aoe_core::session::SessionGone>())
         {
             let id = instance
                 .sandbox_info
@@ -249,12 +249,12 @@ fn record_built_sandbox(store: &NativeSessionStore, instance: &Instance) -> Resu
         let row = rows
             .iter_mut()
             .find(|row| row.id == instance.id)
-            .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+            .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
         anyhow::ensure!(
             row.lifecycle_generation == instance.lifecycle_generation
                 && row.title == instance.title
                 && row.agent_provider == instance.agent_provider,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         row.sandbox_info = instance.sandbox_info.clone();
         row.sandbox_pin = instance.sandbox_pin.clone();
@@ -262,7 +262,7 @@ fn record_built_sandbox(store: &NativeSessionStore, instance: &Instance) -> Resu
     })?;
     store
         .adopt_runtime_fields(instance)
-        .context(crate::session::SessionCommitApplied)
+        .context(aoe_core::session::SessionCommitApplied)
 }
 
 /// Discard first, persist the new mount stamp second, then build. A failed
@@ -270,7 +270,7 @@ fn record_built_sandbox(store: &NativeSessionStore, instance: &Instance) -> Resu
 fn reconcile_provider_container_with(
     instance: &mut Instance,
     store: &dyn SessionStore,
-    discard: impl FnOnce(&str) -> crate::containers::Teardown,
+    discard: impl FnOnce(&str) -> aoe_core::containers::Teardown,
 ) -> Result<bool> {
     let _lifecycle = store
         .storage()
@@ -282,7 +282,7 @@ fn reconcile_provider_container_with(
     if sandbox.provider == instance.agent_provider {
         return Ok(false);
     }
-    if let crate::containers::Teardown::Failed(error) = discard(&instance.id) {
+    if let aoe_core::containers::Teardown::Failed(error) = discard(&instance.id) {
         anyhow::bail!(
             "failed to remove sandbox container {} built for a different provider: {error}",
             instance.id
@@ -293,12 +293,12 @@ fn reconcile_provider_container_with(
             let row = rows
                 .iter_mut()
                 .find(|row| row.id == instance.id)
-                .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+                .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
             anyhow::ensure!(
                 row.lifecycle_generation == instance.lifecycle_generation
                     && row.title == instance.title
                     && row.agent_provider == instance.agent_provider,
-                crate::session::LifecycleReservationError::Superseded
+                aoe_core::session::LifecycleReservationError::Superseded
             );
             let sandbox = row
                 .sandbox_info
@@ -319,12 +319,12 @@ pub(crate) mod test_support {
 
     impl Drop for ConstructionHookCleanup {
         fn drop(&mut self) {
-            crate::hooks::cleanup_hook_status_dir(&self.0);
+            aoe_core::hooks::cleanup_hook_status_dir(&self.0);
         }
     }
 
     pub(crate) fn construction_runtime(
-    ) -> (tempfile::TempDir, crate::session::test_support::EnvGuard) {
+    ) -> (tempfile::TempDir, aoe_core::session::test_support::EnvGuard) {
         use std::os::unix::fs::PermissionsExt;
         let root = tempfile::tempdir().unwrap();
         let bin = root.path().join("bin");
@@ -435,12 +435,12 @@ esac
 "#
         .replace(
             "@ROOT@",
-            &crate::session::environment::shell_escape(&root.path().to_string_lossy()),
+            &aoe_core::session::environment::shell_escape(&root.path().to_string_lossy()),
         );
         let docker = bin.join("docker");
         std::fs::write(&docker, script).unwrap();
         std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let path = crate::session::test_support::path_prepended(&bin);
+        let path = aoe_core::session::test_support::path_prepended(&bin);
         (root, path)
     }
 }
@@ -451,14 +451,14 @@ mod tests {
     #[cfg(unix)]
     use super::test_support::{construction_runtime, ConstructionHookCleanup};
     use super::*;
-    use crate::containers::Teardown;
-    use crate::session::SandboxInfo;
+    use aoe_core::containers::Teardown;
+    use aoe_core::session::SandboxInfo;
     use std::sync::atomic::Ordering;
 
     fn sandboxed(built_for: Option<&str>) -> Instance {
         let mut instance = Instance::new("claude", "/tmp/aoe-provider-stamp");
         instance.source_profile = "default".into();
-        instance.view = crate::session::View::Structured;
+        instance.view = aoe_core::session::View::Structured;
         instance.agent_provider = Some("vertex".into());
         instance.sandbox_info = Some(SandboxInfo {
             provider: built_for.map(str::to_owned),
@@ -498,10 +498,10 @@ mod tests {
         instance.tool = "bash".into();
         instance.agent_provider = None;
         instance.sandbox_store_generation =
-            crate::session::config::container_config::CURRENT_SANDBOX_STORE_GENERATION;
+            aoe_core::session::config::container_config::CURRENT_SANDBOX_STORE_GENERATION;
         let sandbox = instance.sandbox_info.as_mut().unwrap();
         sandbox.container_id = None;
-        sandbox.container_name = crate::containers::DockerContainer::generate_name(&instance.id);
+        sandbox.container_name = aoe_core::containers::DockerContainer::generate_name(&instance.id);
         sandbox.container_workdir = None;
         instance
     }
@@ -510,7 +510,7 @@ mod tests {
     async fn construct_for_test(
         store: Arc<NativeSessionStore>,
         mut instance: Instance,
-    ) -> (Instance, crate::containers::DockerContainer, bool) {
+    ) -> (Instance, aoe_core::containers::DockerContainer, bool) {
         tokio::task::spawn_blocking(move || -> Result<_> {
             let (container, created) = instance.ensure_container_with_hook_in(
                 &*store,
@@ -530,7 +530,8 @@ mod tests {
         let resource = root.join("resources").join(id);
         std::fs::create_dir(&resource).unwrap();
         let generation =
-            crate::session::config::container_config::CURRENT_SANDBOX_STORE_GENERATION.to_string();
+            aoe_core::session::config::container_config::CURRENT_SANDBOX_STORE_GENERATION
+                .to_string();
         for (field, value) in [
             ("name", name),
             ("workdir", "/workspace/project"),
@@ -548,15 +549,15 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(hook_base)]
     async fn reusing_a_container_replaces_a_stale_stored_id() {
-        use crate::session::DirectoryIdentity;
+        use aoe_core::session::DirectoryIdentity;
         let stale = DirectoryIdentity { dev: 1, ino: 2 };
         let labelled = DirectoryIdentity { dev: 7, ino: 42 };
         // Adoption takes the identity from the container's own label: a labelled
         // container restores it, an unlabelled one clears the stored value.
         for (label, expected) in [(Some("7:42"), Some(labelled)), (None, None)] {
-            let _app = crate::session::test_support::isolate_app_dir();
-            crate::session::config::update_config(|config| {
-                config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+            let _app = aoe_core::session::test_support::isolate_app_dir();
+            aoe_core::session::config::update_config(|config| {
+                config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
             })
             .unwrap();
             let (runtime, _path) = construction_runtime();
@@ -588,9 +589,9 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(hook_base)]
     async fn a_present_root_label_is_validated_even_when_empty() {
-        let _app = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|config| {
-            config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|config| {
+            config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
         })
         .unwrap();
         let (runtime, _path) = construction_runtime();
@@ -626,7 +627,7 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(hook_base)]
     async fn an_overridden_workspace_mount_is_refused_by_path_before_anything_runs() {
-        let _app = crate::session::test_support::isolate_app_dir();
+        let _app = aoe_core::session::test_support::isolate_app_dir();
         let (runtime, _path) = construction_runtime();
         let project = runtime.path().join("project");
         std::fs::create_dir(&project).unwrap();
@@ -634,8 +635,8 @@ mod tests {
         let _hooks = ConstructionHookCleanup(instance.id.clone());
         let (_state, store) = native(&instance).await;
         let set_volumes = |volumes: Vec<String>| {
-            crate::session::config::update_config(|config| {
-                config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+            aoe_core::session::config::update_config(|config| {
+                config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
                 config.sandbox.extra_volumes = volumes;
             })
             .unwrap();
@@ -703,9 +704,9 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(hook_base)]
     async fn a_reused_container_is_judged_at_its_live_workdir_not_a_stale_pin() {
-        let _app = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|config| {
-            config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|config| {
+            config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
         })
         .unwrap();
         let (runtime, _path) = construction_runtime();
@@ -749,9 +750,9 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(hook_base)]
     async fn a_shared_credential_replacement_is_checked_before_the_container_is_removed() {
-        let app = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|config| {
-            config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+        let app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|config| {
+            config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
             config.sandbox.extra_volumes = vec!["/nonexistent/elsewhere:/workspace/project".into()];
         })
         .unwrap();
@@ -759,7 +760,7 @@ mod tests {
         std::fs::create_dir_all(&claude).unwrap();
         std::fs::write(
             claude.join(".credentials.json"),
-            crate::session::sandbox_login::claude::fixtures::credential(u64::MAX / 2),
+            aoe_core::session::sandbox_login::claude::fixtures::credential(u64::MAX / 2),
         )
         .unwrap();
         let (runtime, _path) = construction_runtime();
@@ -801,7 +802,7 @@ mod tests {
         );
 
         let mut terminal = instance;
-        terminal.view = crate::session::View::Terminal;
+        terminal.view = aoe_core::session::View::Terminal;
         let (_built, _container, created) = construct_for_test(store, terminal).await;
         assert!(created, "a Terminal launch still replaces it");
         assert!(!runtime.path().join("resources/old").exists());
@@ -812,16 +813,16 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(hook_base)]
     async fn a_stopped_containers_old_bind_is_judged_where_it_is_reused() {
-        let app = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|config| {
-            config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+        let app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|config| {
+            config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
         })
         .unwrap();
         let claude = app.path().join(".claude");
         std::fs::create_dir_all(&claude).unwrap();
         std::fs::write(
             claude.join(".credentials.json"),
-            crate::session::sandbox_login::claude::fixtures::credential(u64::MAX / 2),
+            aoe_core::session::sandbox_login::claude::fixtures::credential(u64::MAX / 2),
         )
         .unwrap();
         let (runtime, _path) = construction_runtime();
@@ -898,9 +899,10 @@ mod tests {
     async fn a_structured_launch_refuses_a_conflicting_mount_before_it_removes_or_creates() {
         for case in ["none", "another-tool", "stale-generation"] {
             for structured in [true, false] {
-                let _app = crate::session::test_support::isolate_app_dir();
-                crate::session::config::update_config(|config| {
-                    config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+                let _app = aoe_core::session::test_support::isolate_app_dir();
+                aoe_core::session::config::update_config(|config| {
+                    config.sandbox.container_runtime =
+                        aoe_core::session::ContainerRuntimeName::Docker;
                     config.sandbox.extra_volumes =
                         vec!["/nonexistent/elsewhere:/workspace/project".into()];
                 })
@@ -928,7 +930,7 @@ mod tests {
                 }
                 let (_state, store) = native(&instance).await;
                 if !structured {
-                    instance.view = crate::session::View::Terminal;
+                    instance.view = aoe_core::session::View::Terminal;
                 }
                 let result = tokio::task::spawn_blocking(move || {
                     instance
@@ -965,9 +967,9 @@ mod tests {
     #[serial_test::serial(hook_base)]
     async fn a_pending_store_move_does_not_reap_a_container_a_structured_launch_refuses() {
         for structured in [true, false] {
-            let app = crate::session::test_support::isolate_app_dir();
-            crate::session::config::update_config(|config| {
-                config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+            let app = aoe_core::session::test_support::isolate_app_dir();
+            aoe_core::session::config::update_config(|config| {
+                config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
                 config.sandbox.extra_volumes =
                     vec!["/nonexistent/elsewhere:/workspace/project".into()];
             })
@@ -976,7 +978,7 @@ mod tests {
             std::fs::create_dir_all(&claude).unwrap();
             std::fs::write(
                 claude.join(".credentials.json"),
-                crate::session::sandbox_login::claude::fixtures::credential(u64::MAX / 2),
+                aoe_core::session::sandbox_login::claude::fixtures::credential(u64::MAX / 2),
             )
             .unwrap();
             let (runtime, _path) = construction_runtime();
@@ -998,7 +1000,7 @@ mod tests {
             std::fs::write(old.join("running"), "false").unwrap();
             let (_state, store) = native(&instance).await;
             if !structured {
-                instance.view = crate::session::View::Terminal;
+                instance.view = aoe_core::session::View::Terminal;
             }
             let probe = instance.clone();
             let result = tokio::task::spawn_blocking(move || {
@@ -1037,9 +1039,9 @@ mod tests {
             (true, true, true),
             (false, false, true),
         ] {
-            let _app = crate::session::test_support::isolate_app_dir();
-            crate::session::config::update_config(|config| {
-                config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+            let _app = aoe_core::session::test_support::isolate_app_dir();
+            aoe_core::session::config::update_config(|config| {
+                config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
             })
             .unwrap();
             let (runtime, _path) = construction_runtime();
@@ -1068,7 +1070,7 @@ mod tests {
             .unwrap();
             let (_state, store) = native(&instance).await;
             if !structured {
-                instance.view = crate::session::View::Terminal;
+                instance.view = aoe_core::session::View::Terminal;
             }
             let result = tokio::task::spawn_blocking(move || {
                 instance
@@ -1099,9 +1101,9 @@ mod tests {
     #[serial_test::serial(hook_base)]
     async fn unpublished_sandbox_cleanup_preserves_resource_ownership() {
         for case in ["created", "reused", "replacement", "gone", "cleanup-fails"] {
-            let _app = crate::session::test_support::isolate_app_dir();
-            crate::session::config::update_config(|config| {
-                config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+            let _app = aoe_core::session::test_support::isolate_app_dir();
+            aoe_core::session::config::update_config(|config| {
+                config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
             })
             .unwrap();
             let (runtime, _path) = construction_runtime();
@@ -1168,8 +1170,8 @@ mod tests {
                 assert!(format!("{error:#}").contains("built-original"));
             } else {
                 assert!(
-                    error.is::<crate::session::LifecycleReservationError>()
-                        || error.is::<crate::session::SessionGone>(),
+                    error.is::<aoe_core::session::LifecycleReservationError>()
+                        || error.is::<aoe_core::session::SessionGone>(),
                     "{case}: {error:#}"
                 );
             }
@@ -1190,7 +1192,7 @@ mod tests {
                     name
                 );
             }
-            let disk = crate::session::Storage::open_unwatched("default").unwrap();
+            let disk = aoe_core::session::Storage::open_unwatched("default").unwrap();
             assert_eq!(
                 std::fs::read(disk.sessions_path()).unwrap(),
                 disk_before,
@@ -1209,9 +1211,9 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(hook_base)]
     async fn committed_sandbox_survives_canonical_adoption_failure() {
-        let _app = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|config| {
-            config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|config| {
+            config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
         })
         .unwrap();
         let (runtime, _path) = construction_runtime();
@@ -1237,7 +1239,7 @@ mod tests {
         .unwrap()
         .unwrap_err();
         assert!(
-            error.is::<crate::session::SessionCommitApplied>(),
+            error.is::<aoe_core::session::SessionCommitApplied>(),
             "{error:#}"
         );
         assert!(runtime.path().join("resources/built-original").is_dir());
@@ -1259,7 +1261,7 @@ mod tests {
             .is_none());
         assert!(matches!(
             *state.canonical_health.read().await,
-            crate::daemon::RuntimeHealth::Degraded { .. }
+            aoe_core::daemon::RuntimeHealth::Degraded { .. }
         ));
     }
 
@@ -1268,9 +1270,9 @@ mod tests {
     #[serial_test::serial]
     #[serial_test::serial(hook_base)]
     async fn unpublished_sandbox_does_not_cross_a_replaced_physical_profile() {
-        let _app = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|config| {
-            config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|config| {
+            config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
         })
         .unwrap();
         let (runtime, _path) = construction_runtime();
@@ -1289,7 +1291,7 @@ mod tests {
             .to_path_buf();
         let detached = profile.with_file_name("detached-default");
         std::fs::rename(&profile, &detached).unwrap();
-        let replacement = crate::session::Storage::new_unwatched("default").unwrap();
+        let replacement = aoe_core::session::Storage::new_unwatched("default").unwrap();
         replacement
             .update(|rows, _| {
                 rows.push(Instance::new("replacement profile", "/tmp/replacement"));
@@ -1305,7 +1307,7 @@ mod tests {
         .unwrap()
         .unwrap_err();
         assert!(
-            !error.is::<crate::session::SessionCommitApplied>(),
+            !error.is::<aoe_core::session::SessionCommitApplied>(),
             "{error:#}"
         );
         assert!(runtime.path().join("resources/built-original").is_dir());
@@ -1328,7 +1330,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_rebuild_invalidates_snapshots_read_before_it() {
-        let _tmp = crate::session::test_support::isolate_app_dir();
+        let _tmp = aoe_core::session::test_support::isolate_app_dir();
         let old = sandboxed(None);
         let (state, store) = native(&old).await;
         let epoch = state.mutation_epoch.load(Ordering::SeqCst);
@@ -1381,11 +1383,11 @@ mod tests {
             ("already gone", Teardown::AlreadyGone, true),
             (
                 "discard failed",
-                Teardown::Failed(crate::containers::error::DockerError::DaemonNotRunning),
+                Teardown::Failed(aoe_core::containers::error::DockerError::DaemonNotRunning),
                 false,
             ),
         ] {
-            let _tmp = crate::session::test_support::isolate_app_dir();
+            let _tmp = aoe_core::session::test_support::isolate_app_dir();
             let mut instance = sandboxed(None);
             let (state, store) = native(&instance).await;
             tokio::task::spawn_blocking(move || {
@@ -1432,10 +1434,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn overlapping_admissions_run_one_hook_without_a_lock_order_cycle() {
-        let app_dir = crate::session::test_support::isolate_app_dir();
+        let app_dir = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(app_dir.path());
-        let _env = crate::session::test_support::EnvGuard::unset(&[
+            aoe_core::session::test_support::failing_container_runtime(app_dir.path());
+        let _env = aoe_core::session::test_support::EnvGuard::unset(&[
             "ANTHROPIC_API_KEY",
             "ANTHROPIC_AUTH_TOKEN",
             "CLAUDE_CODE_OAUTH_TOKEN",
@@ -1443,9 +1445,9 @@ mod tests {
             "CLAUDE_CODE_USE_VERTEX",
         ])
         .and_set("SHELL", "/bin/sh");
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.sandbox.shared_credential =
-                crate::session::config::SharedCredentialMode::SeparateLogin;
+                aoe_core::session::config::SharedCredentialMode::SeparateLogin;
         })
         .unwrap();
         let root = app_dir.path().join(".claude").join("sandbox-v2");
@@ -1478,7 +1480,7 @@ mod tests {
         };
         let (mut up_fifo, mut go_fifo) = (open_fifo(&up), open_fifo(&go));
         let quoted = |path: &std::path::Path| {
-            crate::session::environment::shell_escape(&path.to_string_lossy())
+            aoe_core::session::environment::shell_escape(&path.to_string_lossy())
         };
         let hook = format!(
             "echo run >> {}; echo up > {}; read go < {}; echo ANTHROPIC_API_KEY=sk-hook",
@@ -1486,7 +1488,8 @@ mod tests {
             quoted(&up),
             quoted(&go),
         );
-        crate::session::config::update_config(|c| c.host_hooks.before_start = vec![hook]).unwrap();
+        aoe_core::session::config::update_config(|c| c.host_hooks.before_start = vec![hook])
+            .unwrap();
         let mut instance = sandboxed(None);
         instance.project_path = project.to_string_lossy().into_owned();
         instance.tool = "claude".into();
@@ -1501,7 +1504,7 @@ mod tests {
             let (store, mut instance) = (store.clone(), instance.clone());
             tokio::task::spawn_blocking(move || {
                 let _deadline =
-                    crate::session::HookTimeoutScope::new(std::time::Duration::from_secs(10));
+                    aoe_core::session::HookTimeoutScope::new(std::time::Duration::from_secs(10));
                 let mut exclusion = exclusion;
                 admit_sandbox_launch_blocking(&store, &mut instance, &mut exclusion, None, &[])
                     .map(|()| exclusion)
@@ -1539,7 +1542,7 @@ mod tests {
             .unwrap();
         let second = admit(second);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while crate::session::before_start_slot_waiters(&id) == 0 {
+        while aoe_core::session::before_start_slot_waiters(&id) == 0 {
             assert!(
                 std::time::Instant::now() < deadline,
                 "the second admission never waited for the slot"

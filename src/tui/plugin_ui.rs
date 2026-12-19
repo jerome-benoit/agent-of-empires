@@ -18,10 +18,10 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use serde_json::Value;
 
-use crate::plugin::ui_state::{
+use crate::tui::styles::Theme;
+use aoe_core::plugin::ui_state::{
     BadgePresentation, Notification, SortValue, Tone, UiEntry, UiSnapshot,
 };
-use crate::tui::styles::Theme;
 
 /// Global entries for `slot`: those a plugin pushed without a `session_id`.
 pub fn global_entries(snapshot: &UiSnapshot, slot: UiSlot) -> impl Iterator<Item = &UiEntry> {
@@ -248,7 +248,7 @@ pub fn session_row_links(snapshot: &UiSnapshot, session_id: &str) -> Vec<Session
             let Some(href) = href.and_then(Value::as_str) else {
                 return;
             };
-            if !crate::util::is_http_url(href) || !seen.insert(href.to_string()) {
+            if !aoe_core::util::is_http_url(href) || !seen.insert(href.to_string()) {
                 return;
             }
             let label = label

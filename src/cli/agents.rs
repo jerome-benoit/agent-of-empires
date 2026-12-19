@@ -33,8 +33,8 @@ pub struct DetectArgs {
 
 #[tracing::instrument(target = "cli.agents", skip_all)]
 pub fn run() -> Result<()> {
-    let config = crate::session::Config::load_or_warn();
-    let available = crate::tmux::AvailableTools::detect_with_custom_agents(&config.session);
+    let config = aoe_core::session::Config::load_or_warn();
+    let available = aoe_core::tmux::AvailableTools::detect_with_custom_agents(&config.session);
     let available_list = available.available_list();
     let colorize = crate::cli::color_enabled();
     let installed_mark = if colorize {
@@ -50,7 +50,7 @@ pub fn run() -> Result<()> {
 
     println!("Supported AI coding agents:\n");
 
-    for agent in crate::agents::listed_agents() {
+    for agent in aoe_core::agents::listed_agents() {
         let installed = available_list.iter().any(|s| s == agent.name);
         if installed {
             println!("  {installed_mark} {:<12} installed", agent.name);
@@ -64,10 +64,10 @@ pub fn run() -> Result<()> {
             println!("{}", crate::cli::lifecycle_notice_line("      ", &notice));
         }
     }
-    let registry = crate::plugin::registry();
-    let plugin_agents = crate::plugin::agent_integration::catalog(
+    let registry = aoe_core::plugin::registry();
+    let plugin_agents = aoe_core::plugin::agent_integration::catalog(
         &registry,
-        crate::agents::builtin_tool_names(),
+        aoe_core::agents::builtin_tool_names(),
         config
             .session
             .custom_agents
@@ -101,16 +101,16 @@ pub fn run() -> Result<()> {
         })
         .count();
     let installed_count = plugin_installed
-        + crate::agents::listed_agents()
+        + aoe_core::agents::listed_agents()
             .filter(|a| available_list.iter().any(|s| s == a.name))
             .count();
-    let total_count = crate::agents::listed_agents().count() + plugin_agents.len();
+    let total_count = aoe_core::agents::listed_agents().count() + plugin_agents.len();
 
     println!("\n{}/{} agents installed.", installed_count, total_count);
 
     if installed_count == 0 {
         println!("\nInstall at least one agent to get started.");
-        if let Some((name, hint)) = crate::agents::labels_for("claude") {
+        if let Some((name, hint)) = aoe_core::agents::labels_for("claude") {
             println!("Recommended: {name}: {hint}");
         }
     }
@@ -140,14 +140,14 @@ fn detect(args: &DetectArgs) -> Result<bool> {
         .hook
         .as_ref()
         .map(|path| -> Result<_> {
-            let status = crate::hooks::parse_status(&read(path)?)
+            let status = aoe_core::hooks::parse_status(&read(path)?)
                 .with_context(|| format!("{} holds no hook status", path.display()))?;
             let age = std::fs::metadata(path)?.modified()?.elapsed().ok();
-            Ok(crate::tmux::detect::HookObservation { status, age })
+            Ok(aoe_core::tmux::detect::HookObservation { status, age })
         })
         .transpose()?;
-    let observation = crate::tmux::detect::Observation::new(&args.osc_title, hook, true);
-    let report = crate::tmux::detect::detect_with_manifest_source(&source, &pane, &observation)?;
+    let observation = aoe_core::tmux::detect::Observation::new(&args.osc_title, hook, true);
+    let report = aoe_core::tmux::detect::detect_with_manifest_source(&source, &pane, &observation)?;
     let detection = report.detection;
     let status = detection
         .as_ref()

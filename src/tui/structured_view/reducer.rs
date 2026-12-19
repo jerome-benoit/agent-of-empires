@@ -27,13 +27,13 @@
 //! - The context-loss notice is derived from the rows rather than latched
 //!   from an event. See [`AcpTranscript::context_primer_pending`].
 
-use crate::acp::elicitations::ElicitationKind;
-use crate::acp::state::{
+use aoe_core::acp::elicitations::ElicitationKind;
+use aoe_core::acp::state::{
     AcpState, ArmedMonitor, AuthStatus, AvailableCommand, ConfigOptionDescriptor,
     ConfigOptionSwitchFailure, DiffPreview, IntegrationLostReason, LifecycleRunRecord, ModeInfo,
     PendingWakeup, PlanStepStatus, SessionNotice, SessionUsage, SubagentRecord, SubagentState,
 };
-use crate::acp::transcript::{
+use aoe_core::acp::transcript::{
     merge_transcript_rows, patch_transcript_row, prepend_transcript_rows, upsert_transcript_row,
     TranscriptDelta, TranscriptRow, TranscriptRowKind,
 };
@@ -206,7 +206,7 @@ pub struct PendingApproval {
     pub destructive: bool,
     /// Options the agent offered, kept so the option picker can render
     /// their labels and submit the chosen `option_id`. See #3741.
-    pub options: Vec<crate::acp::approvals::ApprovalOption>,
+    pub options: Vec<aoe_core::acp::approvals::ApprovalOption>,
     /// The options carry a question, so `a` opens the option picker
     /// instead of resolving allow-once.
     pub choice: bool,
@@ -427,13 +427,13 @@ impl AcpTranscript {
             || state
                 .background_tasks
                 .iter()
-                .any(|t| t.status == crate::acp::state::BackgroundTaskStatus::Running)
+                .any(|t| t.status == aoe_core::acp::state::BackgroundTaskStatus::Running)
             || !state.lifecycle_runs.is_empty()
             || state.subagents.iter().any(|s| s.state.is_active());
         self.background_task_count = state
             .background_tasks
             .iter()
-            .filter(|t| t.status == crate::acp::state::BackgroundTaskStatus::Running)
+            .filter(|t| t.status == aoe_core::acp::state::BackgroundTaskStatus::Running)
             .count();
         self.lifecycle_runs = state.lifecycle_runs;
         self.pending_wakeup = state.pending_wakeup;
@@ -560,11 +560,11 @@ impl AcpTranscript {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::approvals::{Approval, Nonce};
-    use crate::acp::elicitations::{Elicitation, ElicitationKind};
-    use crate::acp::state::{AcpSessionId, AgentName, Event, Plan, PlanStep, ToolCall};
-    use crate::acp::transcript::TranscriptModel;
-    use crate::time::Timestamp;
+    use aoe_core::acp::approvals::{Approval, Nonce};
+    use aoe_core::acp::elicitations::{Elicitation, ElicitationKind};
+    use aoe_core::acp::state::{AcpSessionId, AgentName, Event, Plan, PlanStep, ToolCall};
+    use aoe_core::acp::transcript::TranscriptModel;
+    use aoe_core::time::Timestamp;
 
     fn tool(id: &str, name: &str) -> ToolCall {
         ToolCall {
@@ -635,7 +635,7 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
             Event::PromptCapabilities {
                 steering: true,
@@ -723,8 +723,8 @@ mod tests {
 
     #[test]
     fn reduced_state_carries_lifecycle_badges_and_their_end() {
-        use crate::acp::state::WorkflowProgress;
-        let at = crate::time::Timestamp::now();
+        use aoe_core::acp::state::WorkflowProgress;
+        let at = aoe_core::time::Timestamp::now();
         let open = reduced(&[
             Event::BackgroundTaskStarted {
                 task_id: "g".into(),
@@ -783,7 +783,7 @@ mod tests {
 
     #[test]
     fn stoppable_subagent_is_the_newest_running_cancel_capable() {
-        use crate::acp::state::{SubagentRecord, SubagentState::*};
+        use aoe_core::acp::state::{SubagentRecord, SubagentState::*};
         let record = |id: &str, state, cancel_capable| SubagentRecord {
             session_id: id.into(),
             parent_session_id: "s-1".into(),
@@ -896,7 +896,7 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
             Event::AgentMessageChunk {
                 text: "one".into(),

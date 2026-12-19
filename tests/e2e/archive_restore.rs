@@ -85,17 +85,15 @@ fn test_cli_archive_kills_agent_and_terminal_tmux_sessions() {
 
     let agent_tmux_name = format!(
         "{}ArchiveTeardown_{}",
-        agent_of_empires::tmux::SESSION_PREFIX,
+        aoe_core::tmux::SESSION_PREFIX,
         truncated_id
     );
     let terminal_tmux_name =
-        agent_of_empires::tmux::TerminalSession::generate_name(&session_id, "ArchiveTeardown");
-    let cterm_tmux_name = agent_of_empires::tmux::ContainerTerminalSession::generate_name(
-        &session_id,
-        "ArchiveTeardown",
-    );
+        aoe_core::tmux::TerminalSession::generate_name(&session_id, "ArchiveTeardown");
+    let cterm_tmux_name =
+        aoe_core::tmux::ContainerTerminalSession::generate_name(&session_id, "ArchiveTeardown");
     let tool_tmux_name =
-        agent_of_empires::tmux::ToolSession::new(&session_id, "ArchiveTeardown", "lazygit")
+        aoe_core::tmux::ToolSession::new(&session_id, "ArchiveTeardown", "lazygit")
             .session_name()
             .to_string();
 
@@ -177,7 +175,7 @@ fn test_cli_archive_kills_agent_and_terminal_tmux_sessions() {
 #[parallel]
 fn trash_retained_transcript_is_read_only() {
     use crate::harness::{app_dir_in, wait_until};
-    use agent_of_empires::{
+    use aoe_core::{
         acp::{
             event_store::EventStore,
             state::{Event, ToolCall},
@@ -191,13 +189,13 @@ fn trash_retained_transcript_is_read_only() {
     let project = h.project_path();
     let mut retained = Instance::new("TrashRetained", project.to_str().unwrap());
     retained.tool = "fake-agent".to_string();
-    retained.trashed_at = Some(agent_of_empires::time::Timestamp::now());
+    retained.trashed_at = Some(aoe_core::time::Timestamp::now());
     retained.status = Status::Stopped;
     retained.mark_unread();
     let id = retained.id.clone();
     let mut empty = Instance::new("TrashEmpty", project.to_str().unwrap());
     empty.tool = "fake-agent".to_string();
-    empty.trashed_at = Some(agent_of_empires::time::Timestamp::now());
+    empty.trashed_at = Some(aoe_core::time::Timestamp::now());
     empty.archived_at = empty.trashed_at;
     empty.status = Status::Stopped;
     let empty_id = empty.id.clone();
@@ -228,7 +226,7 @@ fn trash_retained_transcript_is_read_only() {
                     kind: "execute".into(),
                     args_preview: "{}".into(),
                     prompt: None,
-                    started_at: agent_of_empires::time::Timestamp::now(),
+                    started_at: aoe_core::time::Timestamp::now(),
                     parent_tool_call_id: None,
                     memory_recall: None,
                     diffs: Vec::new(),
@@ -262,7 +260,7 @@ fn trash_retained_transcript_is_read_only() {
                 is_error: false,
                 content: String::new(),
                 output: Vec::new(),
-                completed_at: agent_of_empires::time::Timestamp::now(),
+                completed_at: aoe_core::time::Timestamp::now(),
                 async_subagent: false,
             },
         )
@@ -289,7 +287,7 @@ fn trash_retained_transcript_is_read_only() {
                 is_error: true,
                 content: String::new(),
                 output: Vec::new(),
-                completed_at: agent_of_empires::time::Timestamp::now(),
+                completed_at: aoe_core::time::Timestamp::now(),
                 async_subagent: false,
             },
         )
@@ -327,12 +325,12 @@ fn trash_retained_transcript_is_read_only() {
                 tool_call_id: "media-tool".into(),
                 is_error: false,
                 content: String::new(),
-                output: vec![agent_of_empires::acp::state::ToolOutputBlock::Image {
+                output: vec![aoe_core::acp::state::ToolOutputBlock::Image {
                     mime_type: "image/png".into(),
                     data: None,
                     uri: None,
                 }],
-                completed_at: agent_of_empires::time::Timestamp::now(),
+                completed_at: aoe_core::time::Timestamp::now(),
                 async_subagent: false,
             },
         )
@@ -668,7 +666,7 @@ fn trash_retained_transcript_is_read_only() {
 #[test]
 #[parallel]
 fn trash_retry_ignores_permanent_delete_policy() {
-    use agent_of_empires::session::{Instance, LifecycleOperation, Status};
+    use aoe_core::session::{Instance, LifecycleOperation, Status};
     require_tmux!();
     let mut h = TuiTestHarness::new("trash_retry_policy");
     h.stop_daemon_on_drop();
@@ -679,9 +677,9 @@ fn trash_retry_ignores_permanent_delete_policy() {
         .try_acquire_lifecycle_reservation(
             LifecycleOperation::Trash,
             Instance::LIFECYCLE_RESERVATION_TTL,
-            agent_of_empires::time::Timestamp::now()
+            aoe_core::time::Timestamp::now()
                 - Instance::LIFECYCLE_RESERVATION_TTL
-                - agent_of_empires::time::Duration::seconds(1),
+                - aoe_core::time::Duration::seconds(1),
         )
         .unwrap();
     row.trash();
@@ -735,7 +733,7 @@ fn pending_trash_row(
     title: &str,
     unverified: bool,
 ) -> (serde_json::Value, String, std::path::PathBuf) {
-    use agent_of_empires::session::{Instance, LifecycleOperation, Status, WorktreeInfo};
+    use aoe_core::session::{Instance, LifecycleOperation, Status, WorktreeInfo};
     let checkout = h.home_path().join(title);
     std::fs::create_dir(&checkout).unwrap();
     let sentinel = checkout.join("kept.txt");
@@ -747,16 +745,16 @@ fn pending_trash_row(
             branch: "unverified".into(),
             main_repo_path: h.project_path().to_string_lossy().into_owned(),
             managed_by_aoe: true,
-            created_at: agent_of_empires::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             base_branch: None,
         });
     }
     row.try_acquire_lifecycle_reservation(
         LifecycleOperation::Trash,
         Instance::LIFECYCLE_RESERVATION_TTL,
-        agent_of_empires::time::Timestamp::now()
+        aoe_core::time::Timestamp::now()
             - Instance::LIFECYCLE_RESERVATION_TTL
-            - agent_of_empires::time::Duration::seconds(1),
+            - aoe_core::time::Duration::seconds(1),
     )
     .unwrap();
     row.trash();

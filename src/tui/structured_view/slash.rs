@@ -7,7 +7,7 @@
 //! substring beats description match), lowercased on both sides so the
 //! TUI and web rank the same way.
 
-use crate::acp::state::AvailableCommand;
+use aoe_core::acp::state::AvailableCommand;
 
 /// Largest number of matches the picker will surface. The render layer
 /// windows around the selection, so this is a sanity bound, not a

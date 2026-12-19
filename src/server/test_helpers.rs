@@ -31,7 +31,7 @@ pub(super) fn capture_logs() -> (
         .with_max_level(tracing::Level::TRACE)
         .with_writer(move || sink.clone())
         .with_ansi(false)
-        .event_format(crate::logging::NoSpanFormat)
+        .event_format(aoe_core::logging::NoSpanFormat)
         .finish();
     (tracing::subscriber::set_default(subscriber), buf)
 }

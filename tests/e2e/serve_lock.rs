@@ -81,7 +81,7 @@ fn managed_controls_migrate_historical_launch_before_replay() {
         assert_eq!(current["profile"], launch["profile"]);
         assert_eq!(
             std::fs::read_to_string(app.join(VERSION_FILE)).unwrap(),
-            agent_of_empires::migrations::current_schema_version().to_string()
+            aoe_core::migrations::current_schema_version().to_string()
         );
         assert!(crate::harness::wait_for_port(
             port,
@@ -218,7 +218,7 @@ fn managed_core_promotion_migrates_historical_launch_before_replay() {
     assert_eq!(current["port"], port);
     assert_eq!(
         std::fs::read_to_string(app.join(VERSION_FILE)).unwrap(),
-        agent_of_empires::migrations::current_schema_version().to_string()
+        aoe_core::migrations::current_schema_version().to_string()
     );
     assert!(crate::harness::wait_for_port(
         port,
@@ -309,7 +309,7 @@ fn pending_schema_startup_gates_cli_tui_and_explicit_migrate_before_daemon_write
     let marker = app.join(VERSION_FILE);
     std::fs::write(
         &marker,
-        (agent_of_empires::migrations::current_schema_version() - 1).to_string(),
+        (aoe_core::migrations::current_schema_version() - 1).to_string(),
     )
     .unwrap();
     let original_marker = std::fs::read(&marker).unwrap();
@@ -329,7 +329,7 @@ fn pending_schema_startup_gates_cli_tui_and_explicit_migrate_before_daemon_write
     h.run_cli_ok(&["serve", "--restart"]);
     assert_eq!(
         std::fs::read_to_string(&marker).unwrap(),
-        agent_of_empires::migrations::current_schema_version().to_string()
+        aoe_core::migrations::current_schema_version().to_string()
     );
     h.run_cli_ok(&["serve", "--stop"]);
 }

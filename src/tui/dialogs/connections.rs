@@ -18,7 +18,7 @@ const SEPARATE_PRESS: Duration = Duration::from_millis(700);
 /// Who can fix a Daemon that serves this protocol from another aoe version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SkewRemedy {
-    Restart(crate::daemon::DaemonIncarnation),
+    Restart(aoe_core::daemon::DaemonIncarnation),
     Command,
     Manual,
     Newer,
@@ -29,7 +29,7 @@ pub enum SkewRemedy {
 pub enum DaemonAttention {
     Offline,
     /// An older local Daemon this aoe can restart in place: this incarnation only.
-    Outdated(crate::daemon::DaemonIncarnation),
+    Outdated(aoe_core::daemon::DaemonIncarnation),
     /// An older Daemon aoe launched, under `--no-autostart`: the user runs the restart.
     OutdatedCommand,
     /// An older Daemon that something other than this aoe has to restart.
@@ -46,7 +46,7 @@ pub enum DaemonAttention {
 
 impl DaemonAttention {
     /// The older Daemon `r` can restart in place.
-    pub fn restartable(self) -> Option<crate::daemon::DaemonIncarnation> {
+    pub fn restartable(self) -> Option<aoe_core::daemon::DaemonIncarnation> {
         match self {
             DaemonAttention::Outdated(daemon)
             | DaemonAttention::VersionSkew(SkewRemedy::Restart(daemon)) => Some(daemon),

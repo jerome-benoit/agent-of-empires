@@ -5,8 +5,8 @@
 
 use std::path::Path;
 
-use crate::session::config::McpAccess;
-use crate::session::Instance;
+use aoe_core::session::config::McpAccess;
+use aoe_core::session::Instance;
 
 use super::scope::in_tree;
 use super::McpServer;
@@ -154,11 +154,13 @@ impl McpServer {
         };
         let caller_profile = profile.clone();
         let resolved = tokio::task::spawn_blocking(move || {
-            let project =
-                crate::session::projects::find_by_canonical_path_strict(&profile, Path::new(&repo))
-                    .ok()
-                    .map(|found| found.map_or(McpAccess::Inherit, |p| p.overrides.mcp_access));
-            let config = crate::session::config::profile_config::mcp_access_for(&profile);
+            let project = aoe_core::session::projects::find_by_canonical_path_strict(
+                &profile,
+                Path::new(&repo),
+            )
+            .ok()
+            .map(|found| found.map_or(McpAccess::Inherit, |p| p.overrides.mcp_access));
+            let config = aoe_core::session::config::profile_config::mcp_access_for(&profile);
             project.zip(config)
         })
         .await

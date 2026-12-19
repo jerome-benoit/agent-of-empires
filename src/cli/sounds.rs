@@ -3,7 +3,7 @@
 use anyhow::Result;
 use clap::Subcommand;
 
-use crate::sound::{self, SoundEvent};
+use aoe_core::sound::{self, SoundEvent};
 
 #[derive(Subcommand)]
 pub enum SoundsCommands {
@@ -23,7 +23,7 @@ pub async fn run(command: SoundsCommands) -> Result<()> {
 }
 
 fn test_sound(event: SoundEvent) -> Result<()> {
-    let volume = crate::session::Config::load()
+    let volume = aoe_core::session::Config::load()
         .map(|c| c.sound.server_volume)
         .unwrap_or(1.0);
 

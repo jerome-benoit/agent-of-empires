@@ -3,7 +3,7 @@
 
 use std::io::{self, Write};
 
-use crate::migrations::progress::{fit_width, ConsoleProgress};
+use aoe_core::migrations::progress::{fit_width, ConsoleProgress};
 
 const FRAMES: &[char] = &['◐', '◓', '◑', '◒'];
 

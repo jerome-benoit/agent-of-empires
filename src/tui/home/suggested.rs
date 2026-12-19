@@ -101,7 +101,7 @@ impl HomeView {
         self.retained_focus = None;
         if !self.suggestions_focused {
             crate::tui::telemetry::report_feature_use(
-                crate::telemetry::feature_use::FeatureUse::SuggestFromTui,
+                aoe_core::telemetry::feature_use::FeatureUse::SuggestFromTui,
             );
         }
         self.suggestions_focused = true;
@@ -178,7 +178,8 @@ impl HomeView {
             return;
         };
         if self.group_by == GroupByMode::Project {
-            let path = crate::session::archived_project_sub_path(&super::project_group_key(inst));
+            let path =
+                aoe_core::session::archived_project_sub_path(&super::project_group_key(inst));
             self.project_group_collapsed.insert(path, false);
         }
     }
@@ -192,7 +193,7 @@ impl HomeView {
             if let Some(url) = origin
                 .source_url
                 .as_deref()
-                .filter(|url| crate::util::is_http_url(url))
+                .filter(|url| aoe_core::util::is_http_url(url))
             {
                 seen.insert(url.to_owned());
                 links.push(SessionSourceLink {
@@ -248,7 +249,7 @@ impl HomeView {
         if known != fallback {
             return known;
         }
-        crate::plugin::suggestions::provider_name(plugin_id)
+        aoe_core::plugin::suggestions::provider_name(plugin_id)
             .map(|name| crate::tui::suggestions::plain_line(&name))
             .filter(|name| !name.is_empty())
             .unwrap_or(fallback)

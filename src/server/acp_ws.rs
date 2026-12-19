@@ -20,10 +20,10 @@ const CLOSE_CODE_GOING_AWAY: u16 = 1001;
 use super::pane::CLOSE_CODE_TRY_AGAIN_LATER;
 use super::session_service::SessionService;
 use super::{AcpBroadcastFrame, AppState};
-use crate::acp::event_store::last_replay_gap_end;
-use crate::acp::state::{projects_control_state, AcpSessionId, AcpState, AgentName, Event};
-use crate::acp::transcript::TranscriptModel;
-use crate::daemon::RUNTIME_PROTOCOL_VERSION;
+use aoe_core::acp::event_store::last_replay_gap_end;
+use aoe_core::acp::state::{projects_control_state, AcpSessionId, AcpState, AgentName, Event};
+use aoe_core::acp::transcript::TranscriptModel;
+use aoe_core::daemon::RUNTIME_PROTOCOL_VERSION;
 
 /// Rows per replay read, so a long history never sits in memory at once.
 const REPLAY_PAGE_ROWS: usize = 512;
@@ -82,7 +82,7 @@ pub async fn acp_ws(
     }
     if q.protocol != Some(RUNTIME_PROTOCOL_VERSION) {
         return crate::server::api::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::ProtocolMismatch,
+            aoe_core::daemon::ApiErrorCode::ProtocolMismatch,
             format!(
                 "Daemon speaks runtime protocol {RUNTIME_PROTOCOL_VERSION}; match aoe versions"
             ),
@@ -410,8 +410,8 @@ const CATCHUP_BUDGET: u64 = 2_000;
 /// both folds. Later events arrive over the broadcast subscription. If retention
 /// prunes past the cursor between pages, the folds are seeded again.
 struct ReplayDrain {
-    store: Arc<crate::acp::event_store::EventStore>,
-    cache: Arc<crate::acp::control_cache::ControlStateCache>,
+    store: Arc<aoe_core::acp::event_store::EventStore>,
+    cache: Arc<aoe_core::acp::control_cache::ControlStateCache>,
     session_id: String,
     since: u64,
     forward_frames: bool,
@@ -455,8 +455,8 @@ struct ReplayDrain {
 
 impl ReplayDrain {
     fn new(
-        store: Arc<crate::acp::event_store::EventStore>,
-        cache: Arc<crate::acp::control_cache::ControlStateCache>,
+        store: Arc<aoe_core::acp::event_store::EventStore>,
+        cache: Arc<aoe_core::acp::control_cache::ControlStateCache>,
         session_id: &str,
         since: u64,
         forward_frames: bool,
@@ -601,7 +601,7 @@ impl ReplayDrain {
             // deleted every one it folded; seqs continue after a clear.
             let seed_seq = folds.last_applied_seq;
             let seed_passed = pass_start
-                && (crate::acp::event_store::cursor_evicted(seed_seq, floor)
+                && (aoe_core::acp::event_store::cursor_evicted(seed_seq, floor)
                     || (seed_seq > 0 && page.lowest_seq.is_none_or(|lo| lo > seed_seq)));
             if passed || seed_passed {
                 if self.restarts >= MAX_DRAIN_RESTARTS {
@@ -622,7 +622,9 @@ impl ReplayDrain {
             }
             if self.report_cursor
                 && pass_start
-                && crate::acp::event_store::cursor_outside_retained(self.since, started_at, highest)
+                && aoe_core::acp::event_store::cursor_outside_retained(
+                    self.since, started_at, highest,
+                )
             {
                 self.report_cursor = false;
                 self.cursor_lost = Some((started_at, highest));
@@ -664,7 +666,7 @@ impl ReplayDrain {
 
 /// Seeds for one drain pass.
 struct PassStart {
-    control: crate::acp::control_cache::ControlFold,
+    control: aoe_core::acp::control_cache::ControlFold,
     /// The newest rung at or below the cursor, or at or below the head on a reset.
     rung: Option<(u64, TranscriptModel)>,
     /// The pass is bounded and the cursor is fresh or more than [`CATCHUP_BUDGET`] behind,
@@ -675,17 +677,17 @@ struct PassStart {
 /// Read both seeds. A missing or stale rung is built first, one build per session at a
 /// time, so the pass scans at most about two intervals. Blocking.
 fn pass_start(
-    store: &crate::acp::event_store::EventStore,
-    cache: &crate::acp::control_cache::ControlStateCache,
+    store: &aoe_core::acp::event_store::EventStore,
+    cache: &aoe_core::acp::control_cache::ControlStateCache,
     session_id: &str,
     since: u64,
     fresh: bool,
     bounded: bool,
     (agent, model): (AgentName, Option<String>),
 ) -> anyhow::Result<PassStart> {
-    use crate::acp::control_cache::CHECKPOINT_INTERVAL;
-    use crate::acp::event_store::TRANSCRIPT_RUNGS_KEPT;
-    use crate::acp::transcript_rung;
+    use aoe_core::acp::control_cache::CHECKPOINT_INTERVAL;
+    use aoe_core::acp::event_store::TRANSCRIPT_RUNGS_KEPT;
+    use aoe_core::acp::transcript_rung;
     let control = cache.seed(store, session_id, agent, model)?;
     if !store.keeps_full_history() {
         return Ok(PassStart {
@@ -774,11 +776,11 @@ pub(crate) async fn warm_connect_seeds(state: Arc<AppState>) {
 /// The sessions among `ids` a connect would fold a checkpoint interval or more
 /// of, with whether the control checkpoint and the transcript rung need building.
 fn cold_connect_seeds(
-    store: &crate::acp::event_store::EventStore,
+    store: &aoe_core::acp::event_store::EventStore,
     ids: Vec<String>,
 ) -> rusqlite::Result<Vec<(String, bool, bool)>> {
-    use crate::acp::control_cache::CHECKPOINT_INTERVAL;
-    use crate::acp::state::FOLD_VERSION;
+    use aoe_core::acp::control_cache::CHECKPOINT_INTERVAL;
+    use aoe_core::acp::state::FOLD_VERSION;
     let heads: std::collections::HashMap<_, _> = store.all_session_seqs().into_iter().collect();
     let checkpoints = store.checkpoint_heads();
     let rungs = store.transcript_rung_heads()?;
@@ -922,7 +924,7 @@ async fn seed_identity(state: &AppState, session_id: &str) -> (AgentName, Option
 /// the client still needs as raw frames.
 fn fold_connect_history(
     entries: Vec<(u64, Event)>,
-    recorded: &std::collections::HashMap<u64, crate::time::Timestamp>,
+    recorded: &std::collections::HashMap<u64, aoe_core::time::Timestamp>,
     since: u64,
     forward_after: u64,
     folds: &mut ConnectionFolds<'_>,
@@ -1054,7 +1056,7 @@ struct TranscriptSnapshotFrame<'a> {
     /// `before=base_seq+1`. Set when the cursor is 0 or more than [`CATCHUP_BUDGET`] events
     /// behind on a store that keeps every event, or a lost cursor restarts at a rung.
     has_more_history: bool,
-    rows: &'a [crate::acp::transcript::TranscriptRow],
+    rows: &'a [aoe_core::acp::transcript::TranscriptRow],
 }
 
 /// Serialize and send the transcript rows as a `transcript_snapshot` frame.
@@ -1089,7 +1091,7 @@ async fn send_transcript_delta(
     socket: &mut WebSocket,
     session_id: &str,
     seq: u64,
-    delta: &crate::acp::transcript::TranscriptDelta,
+    delta: &aoe_core::acp::transcript::TranscriptDelta,
 ) -> bool {
     let frame = serde_json::json!({
         "kind": "transcript_delta",
@@ -1459,14 +1461,14 @@ mod tests {
     /// `fold_control_state`, so the whole decision is only as good as this fold.
     #[tokio::test]
     async fn fold_control_state_tracks_the_turn_flags_dispatch_reads() {
-        let mut inst = crate::session::Instance::new("t", "/tmp/aoe-fold-control");
+        let mut inst = aoe_core::session::Instance::new("t", "/tmp/aoe-fold-control");
         inst.id = "s-fold".to_string();
         inst.agent_name = Some("claude".to_string());
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
 
         // Publish through the real choke point rather than writing straight to the store.
-        use crate::acp::supervisor::BroadcastSink;
-        let sink = crate::acp::supervisor::ChannelSink::new(
+        use aoe_core::acp::supervisor::BroadcastSink;
+        let sink = aoe_core::acp::supervisor::ChannelSink::new(
             state.acp_events_tx.clone(),
             Arc::clone(&state.acp_event_store),
             Arc::clone(&state.acp_control_cache),
@@ -1498,7 +1500,7 @@ mod tests {
                 synthesized: false,
                 origin_plugin: None,
                 origin_session: None,
-                origin: crate::daemon::PromptOrigin::Unknown,
+                origin: aoe_core::daemon::PromptOrigin::Unknown,
             },
         );
         let folded = state.session_service.fold_control_state("s-fold").await;
@@ -1506,15 +1508,15 @@ mod tests {
         assert!(folded.steering, "capabilities survive the fold");
         assert!(!folded.cancelling);
         assert_eq!(
-            crate::acp::dispatch::decide(
+            aoe_core::acp::dispatch::decide(
                 &folded,
-                crate::acp::dispatch::WorkerLiveness {
+                aoe_core::acp::dispatch::WorkerLiveness {
                     running: true,
                     idle_dormant: false,
                     rate_limit_parked: false,
                 },
             ),
-            crate::acp::dispatch::PromptDispatch::Steered
+            aoe_core::acp::dispatch::PromptDispatch::Steered
         );
 
         // A pending cancel flips the same live turn to "park", which is the
@@ -1522,22 +1524,22 @@ mod tests {
         record(
             3,
             Event::CancelRequested {
-                escalates_at: crate::time::Timestamp::now(),
+                escalates_at: aoe_core::time::Timestamp::now(),
             },
         );
         let folded = state.session_service.fold_control_state("s-fold").await;
         assert!(folded.cancelling);
         assert_eq!(
-            crate::acp::dispatch::decide(
+            aoe_core::acp::dispatch::decide(
                 &folded,
-                crate::acp::dispatch::WorkerLiveness {
+                aoe_core::acp::dispatch::WorkerLiveness {
                     running: true,
                     idle_dormant: false,
                     rate_limit_parked: false,
                 },
             ),
-            crate::acp::dispatch::PromptDispatch::Queued {
-                reason: crate::acp::dispatch::QueueReason::Cancelling,
+            aoe_core::acp::dispatch::PromptDispatch::Queued {
+                reason: aoe_core::acp::dispatch::QueueReason::Cancelling,
             }
         );
 
@@ -1553,15 +1555,15 @@ mod tests {
         assert!(!folded.turn_active, "Stopped closed the turn");
         assert!(!folded.cancelling, "and cleared the pending cancel");
         assert_eq!(
-            crate::acp::dispatch::decide(
+            aoe_core::acp::dispatch::decide(
                 &folded,
-                crate::acp::dispatch::WorkerLiveness {
+                aoe_core::acp::dispatch::WorkerLiveness {
                     running: true,
                     idle_dormant: false,
                     rate_limit_parked: false,
                 },
             ),
-            crate::acp::dispatch::PromptDispatch::Sent
+            aoe_core::acp::dispatch::PromptDispatch::Sent
         );
 
         // An unknown session folds to a default (idle) state rather than
@@ -1628,8 +1630,8 @@ mod tests {
 
     #[tokio::test]
     async fn cold_control_replay_after_retention_restores_only_a_live_turn_token() {
-        use crate::acp::event_store::EventStore;
-        use crate::acp::state::{test_support::stopped, TurnIdentity};
+        use aoe_core::acp::event_store::EventStore;
+        use aoe_core::acp::state::{test_support::stopped, TurnIdentity};
 
         #[derive(Debug)]
         enum History {
@@ -1639,7 +1641,7 @@ mod tests {
             LateStop,
         }
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let id = "s-1";
         for (history, live) in [
             (History::Running, true),
@@ -1720,7 +1722,7 @@ mod tests {
                 .into_iter()
                 .map(|(seq, _)| seq)
                 .collect();
-            let _diag = crate::test_diag::on_panic("ACP cold replay after retention", || {
+            let _diag = aoe_core::test_diag::on_panic("ACP cold replay after retention", || {
                 format!("{history:?}, retained={retained:?}")
             });
             assert_eq!(
@@ -1781,9 +1783,9 @@ mod tests {
 
     #[tokio::test]
     async fn transcript_gap_before_a_checkpointed_turn_does_not_bypass_confirmation() {
-        use crate::acp::event_store::EventStore;
+        use aoe_core::acp::event_store::EventStore;
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = state_with_store(EventStore::temporary_for_test(1).unwrap());
         let store = &state.acp_event_store;
         let id = "s-1";
@@ -1834,7 +1836,7 @@ mod tests {
 
     #[tokio::test]
     async fn every_socket_opens_with_the_protocol_hello() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for projection in ["", "&projection=web"] {
             let state = crate::server::test_support::build_test_app_state(Vec::new());
             let (mut socket, server) =
@@ -1848,16 +1850,16 @@ mod tests {
 
     #[tokio::test]
     async fn control_fold_skips_events_the_drain_already_applied() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let approval = |nonce: &str| crate::acp::approvals::Approval {
-            nonce: crate::acp::approvals::Nonce(nonce.into()),
-            tool_call: crate::acp::state::ToolCall {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let approval = |nonce: &str| aoe_core::acp::approvals::Approval {
+            nonce: aoe_core::acp::approvals::Nonce(nonce.into()),
+            tool_call: aoe_core::acp::state::ToolCall {
                 prompt: None,
                 id: "t-1".into(),
                 name: "Edit".into(),
                 kind: "edit".into(),
                 args_preview: "{}".into(),
-                started_at: crate::time::Timestamp::now(),
+                started_at: aoe_core::time::Timestamp::now(),
                 parent_tool_call_id: None,
                 memory_recall: None,
                 diffs: Vec::new(),
@@ -1866,7 +1868,7 @@ mod tests {
             options: Vec::new(),
             choice: false,
             plan: None,
-            requested_at: crate::time::Timestamp::now(),
+            requested_at: aoe_core::time::Timestamp::now(),
             resolved: None,
         };
         let state = crate::server::test_support::build_test_app_state(Vec::new());
@@ -1912,8 +1914,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_cold_socket_restores_the_failed_prompt_fence_without_error_metadata() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let store = crate::acp::event_store::EventStore::temporary_for_test(0).unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let store = aoe_core::acp::event_store::EventStore::temporary_for_test(0).unwrap();
         store
             .record(
                 "s-1",
@@ -1943,12 +1945,12 @@ mod tests {
     #[tokio::test]
     /// A live row carries the time the log stored, as a replay reads it back.
     async fn a_live_row_carries_the_time_the_log_stored() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let (mut socket, server) = connect_test_socket(state.clone()).await;
         receive_kind(&mut socket, "reduced_state").await;
         receive_kind(&mut socket, "transcript_snapshot").await;
-        let stored = crate::time::Timestamp::from_millis(1_000).unwrap();
+        let stored = aoe_core::time::Timestamp::from_millis(1_000).unwrap();
         publish(
             &state,
             AcpBroadcastFrame {
@@ -1973,9 +1975,9 @@ mod tests {
 
     #[tokio::test]
     async fn lagged_broadcast_reports_gap_and_rebuilds_control_state() {
-        use crate::acp::event_store::EventStore;
+        use aoe_core::acp::event_store::EventStore;
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for cap in [0, 1] {
             let store = EventStore::temporary_for_test(cap).unwrap();
             let start = Event::TurnStarted {
@@ -2043,12 +2045,12 @@ mod tests {
     #[tokio::test]
     async fn lagged_broadcast_repairs_prefix_tool_lifecycle_without_replaying_starts_or_terminals()
     {
-        use crate::acp::state::ToolCall;
+        use aoe_core::acp::state::ToolCall;
         use futures_util::StreamExt;
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
-        let at = crate::time::Timestamp::now();
+        let at = aoe_core::time::Timestamp::now();
         for (seq, id) in [(1, "missed"), (2, "queued")] {
             let event = Event::ToolCallStarted {
                 tool_call: ToolCall {
@@ -2162,7 +2164,7 @@ mod tests {
 
     /// Drain a 4-row history two rows at a time; `between` runs after each page snapshot.
     async fn drain_history(
-        store: Arc<crate::acp::event_store::EventStore>,
+        store: Arc<aoe_core::acp::event_store::EventStore>,
         between: impl Fn(u64) + Send + Sync + 'static,
     ) -> (Vec<u64>, u64, u8, bool) {
         let seed = (AgentName(String::new()), None);
@@ -2192,7 +2194,8 @@ mod tests {
 
     #[tokio::test]
     async fn paged_drain_is_incomplete_when_a_page_scan_fails() {
-        let store = Arc::new(crate::acp::event_store::EventStore::temporary_for_test(10).unwrap());
+        let store =
+            Arc::new(aoe_core::acp::event_store::EventStore::temporary_for_test(10).unwrap());
         for seq in 1..=4 {
             store.record("s-1", seq, &Event::ThinkingStarted).unwrap();
         }
@@ -2210,7 +2213,8 @@ mod tests {
 
     #[tokio::test]
     async fn paged_drain_restarts_when_retention_passes_the_cursor() {
-        let store = Arc::new(crate::acp::event_store::EventStore::temporary_for_test(4).unwrap());
+        let store =
+            Arc::new(aoe_core::acp::event_store::EventStore::temporary_for_test(4).unwrap());
         for seq in 1..=4 {
             store.record("s-1", seq, &Event::ThinkingStarted).unwrap();
         }
@@ -2241,9 +2245,10 @@ mod tests {
     /// A restart seeds control from the checkpoint, so state from pruned events survives.
     #[tokio::test]
     async fn paged_drain_restart_keeps_the_control_seed() {
-        let store = Arc::new(crate::acp::event_store::EventStore::temporary_for_test(4).unwrap());
+        let store =
+            Arc::new(aoe_core::acp::event_store::EventStore::temporary_for_test(4).unwrap());
         let commands = Event::AvailableCommandsUpdated {
-            commands: vec![crate::acp::state::AvailableCommand {
+            commands: vec![aoe_core::acp::state::AvailableCommand {
                 name: "review".into(),
                 description: "Review".into(),
                 accepts_input: false,
@@ -2293,9 +2298,9 @@ mod tests {
     async fn paged_drain_restarts_when_a_clear_passes_the_control_seed() {
         for (refill, head) in [(0, 0), (2, 6)] {
             let store =
-                Arc::new(crate::acp::event_store::EventStore::temporary_for_test(0).unwrap());
+                Arc::new(aoe_core::acp::event_store::EventStore::temporary_for_test(0).unwrap());
             let commands = Event::AvailableCommandsUpdated {
-                commands: vec![crate::acp::state::AvailableCommand {
+                commands: vec![aoe_core::acp::state::AvailableCommand {
                     name: "review".into(),
                     description: "Review".into(),
                     accepts_input: false,
@@ -2306,7 +2311,7 @@ mod tests {
             for seq in 2..=4 {
                 store.record("s-1", seq, &Event::ThinkingStarted).unwrap();
             }
-            let cache = Arc::new(crate::acp::control_cache::ControlStateCache::new());
+            let cache = Arc::new(aoe_core::acp::control_cache::ControlStateCache::new());
             let seed = (AgentName(String::new()), None);
             let mut drain = ReplayDrain::new(
                 Arc::clone(&store),
@@ -2367,7 +2372,7 @@ mod tests {
 
     #[tokio::test]
     async fn cursor_outside_retained_history_is_reported_once_before_the_snapshot() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         for seq in 5..=8 {
             state
@@ -2403,10 +2408,10 @@ mod tests {
 
     #[tokio::test]
     async fn snapshots_after_a_cursor_ahead_of_the_head_carry_the_replayed_head_seq() {
-        use crate::acp::state::ToolCall;
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::acp::state::ToolCall;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
-        let at = crate::time::Timestamp::now();
+        let at = aoe_core::time::Timestamp::now();
         for (seq, id) in [(5, "a"), (6, "b"), (7, "c"), (8, "d")] {
             let tool_call = ToolCall {
                 prompt: None,
@@ -2443,8 +2448,9 @@ mod tests {
     #[tokio::test]
     async fn incomplete_replay_after_forwarded_frames_resets_the_cursor_once_before_close() {
         use futures_util::StreamExt;
-        let _home = crate::session::test_support::isolate_app_dir();
-        let store = Arc::new(crate::acp::event_store::EventStore::temporary_for_test(10).unwrap());
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let store =
+            Arc::new(aoe_core::acp::event_store::EventStore::temporary_for_test(10).unwrap());
         for seq in 1..=4 {
             store.record("s-1", seq, &Event::ThinkingStarted).unwrap();
         }
@@ -2543,9 +2549,10 @@ mod tests {
     /// A reconnect near the head of a long log reads about its tail, not the whole log.
     #[tokio::test]
     async fn a_reconnect_near_the_head_reads_only_the_tail_of_a_long_log() {
-        use crate::acp::state::test_support::{chunk, prompt, stopped};
-        let _home = crate::session::test_support::isolate_app_dir();
-        let store = Arc::new(crate::acp::event_store::EventStore::temporary_for_test(0).unwrap());
+        use aoe_core::acp::state::test_support::{chunk, prompt, stopped};
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let store =
+            Arc::new(aoe_core::acp::event_store::EventStore::temporary_for_test(0).unwrap());
         let state = crate::server::test_support::build_test_app_state_impl_with_event_store(
             Vec::new(),
             Vec::new(),
@@ -2561,13 +2568,13 @@ mod tests {
             let id = format!("t-{turn}");
             record(prompt("go"));
             record(Event::ToolCallStarted {
-                tool_call: crate::acp::state::ToolCall {
+                tool_call: aoe_core::acp::state::ToolCall {
                     prompt: None,
                     id: id.clone(),
                     name: "Read".into(),
                     kind: "read".into(),
                     args_preview: "{}".into(),
-                    started_at: crate::time::Timestamp::from_unix_secs(0).unwrap(),
+                    started_at: aoe_core::time::Timestamp::from_unix_secs(0).unwrap(),
                     parent_tool_call_id: None,
                     memory_recall: None,
                     diffs: Vec::new(),
@@ -2578,7 +2585,7 @@ mod tests {
                 is_error: false,
                 content: "ok".into(),
                 output: Vec::new(),
-                completed_at: crate::time::Timestamp::from_unix_secs(1).unwrap(),
+                completed_at: aoe_core::time::Timestamp::from_unix_secs(1).unwrap(),
                 async_subagent: false,
             });
             record(chunk("a"));
@@ -2603,12 +2610,12 @@ mod tests {
             let _ = server.await;
         }
         assert!(
-            rows[1] <= 2 * crate::acp::control_cache::CHECKPOINT_INTERVAL,
+            rows[1] <= 2 * aoe_core::acp::control_cache::CHECKPOINT_INTERVAL,
             "rows read per connect: {rows:?}"
         );
     }
 
-    fn state_with_store(store: crate::acp::event_store::EventStore) -> Arc<AppState> {
+    fn state_with_store(store: aoe_core::acp::event_store::EventStore) -> Arc<AppState> {
         crate::server::test_support::build_test_app_state_impl_with_event_store(
             Vec::new(),
             Vec::new(),
@@ -2623,18 +2630,18 @@ mod tests {
     /// A 13-event turn cycle with reused tool ids, tools that span turns,
     /// form elicitations, agent switches and stops.
     fn varied_event(seq: u64) -> Event {
-        use crate::acp::state::test_support::{chunk, prompt, stopped};
+        use aoe_core::acp::state::test_support::{chunk, prompt, stopped};
         let turn = seq / 13;
         let tool = format!("t-{}", turn % 5);
         let asked = format!("e-{turn}");
         let started = |id: &str| Event::ToolCallStarted {
-            tool_call: crate::acp::state::ToolCall {
+            tool_call: aoe_core::acp::state::ToolCall {
                 prompt: None,
                 id: id.into(),
                 name: "Read".into(),
                 kind: "read".into(),
                 args_preview: "{}".into(),
-                started_at: crate::time::Timestamp::from_unix_secs(0).unwrap(),
+                started_at: aoe_core::time::Timestamp::from_unix_secs(0).unwrap(),
                 parent_tool_call_id: None,
                 memory_recall: None,
                 diffs: Vec::new(),
@@ -2654,16 +2661,16 @@ mod tests {
             },
             5 => started(&asked),
             6 if turn.is_multiple_of(3) => Event::ElicitationRequested {
-                elicitation: crate::acp::elicitations::Elicitation {
-                    nonce: crate::acp::approvals::Nonce(asked),
+                elicitation: aoe_core::acp::elicitations::Elicitation {
+                    nonce: aoe_core::acp::approvals::Nonce(asked),
                     message: "Pick one".into(),
                     title: None,
                     description: None,
                     tool_call_id: Some(format!("e-{turn}")),
-                    kind: crate::acp::elicitations::ElicitationKind::Form {
+                    kind: aoe_core::acp::elicitations::ElicitationKind::Form {
                         questions: Vec::new(),
                     },
-                    requested_at: crate::time::Timestamp::from_unix_secs(0).unwrap(),
+                    requested_at: aoe_core::time::Timestamp::from_unix_secs(0).unwrap(),
                     resolved: None,
                 },
             },
@@ -2672,7 +2679,7 @@ mod tests {
                 is_error: false,
                 content: "ok".into(),
                 output: Vec::new(),
-                completed_at: crate::time::Timestamp::from_unix_secs(1).unwrap(),
+                completed_at: aoe_core::time::Timestamp::from_unix_secs(1).unwrap(),
                 async_subagent: false,
             },
             8 if turn.is_multiple_of(11) => Event::AgentSwitched {
@@ -2690,13 +2697,13 @@ mod tests {
     /// Instance-less session a full replay.
     fn steady_event(seq: u64) -> Event {
         match varied_event(seq) {
-            Event::AgentSwitched { .. } => crate::acp::state::test_support::chunk("x"),
+            Event::AgentSwitched { .. } => aoe_core::acp::state::test_support::chunk("x"),
             event => event,
         }
     }
 
     fn record_varied(
-        store: &crate::acp::event_store::EventStore,
+        store: &aoe_core::acp::event_store::EventStore,
         seqs: std::ops::RangeInclusive<u64>,
     ) {
         for seq in seqs {
@@ -2726,7 +2733,7 @@ mod tests {
     /// with `since` as the transcript cursor, for a client holding rows below it
     /// unless `more`.
     fn unseeded_connect(
-        store: &crate::acp::event_store::EventStore,
+        store: &aoe_core::acp::event_store::EventStore,
         since: u64,
         more: bool,
     ) -> (serde_json::Value, serde_json::Value) {
@@ -2788,10 +2795,10 @@ mod tests {
     /// Without switches the control seed resumes from its checkpoint.
     #[tokio::test]
     async fn a_seeded_connect_matches_a_whole_log_fold() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let head = 3_250;
         for event in [varied_event as fn(u64) -> Event, steady_event] {
-            let store = crate::acp::event_store::EventStore::temporary_for_test(0).unwrap();
+            let store = aoe_core::acp::event_store::EventStore::temporary_for_test(0).unwrap();
             for seq in 1..=head {
                 store.record("s-1", seq, &event(seq)).unwrap();
             }
@@ -2842,8 +2849,8 @@ mod tests {
     /// a new or far-behind cursor at the newest rung.
     #[tokio::test]
     async fn an_unbounded_connect_forwards_every_frame_from_seq_one() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let store = crate::acp::event_store::EventStore::temporary_for_test(0).unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let store = aoe_core::acp::event_store::EventStore::temporary_for_test(0).unwrap();
         let head = 2_500;
         record_varied(&store, 1..=head);
         let state = state_with_store(store);
@@ -2870,8 +2877,8 @@ mod tests {
     #[tokio::test]
     async fn a_failed_seed_read_closes_the_socket_without_a_snapshot() {
         use futures_util::StreamExt;
-        let _home = crate::session::test_support::isolate_app_dir();
-        let store = crate::acp::event_store::EventStore::temporary_for_test(0).unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let store = aoe_core::acp::event_store::EventStore::temporary_for_test(0).unwrap();
         record_varied(&store, 1..=10);
         store.test_set_unavailable(true);
         let state = state_with_store(store);
@@ -2964,11 +2971,11 @@ mod tests {
     #[test]
     #[ignore]
     fn bench_acp_stream() {
-        use crate::acp::state::{
+        use aoe_core::acp::state::{
             AvailableCommand, ConfigOptionCategory, ConfigOptionChoice, ConfigOptionDescriptor,
             DiffPreview, ModeInfo, ToolCall,
         };
-        use crate::time::Timestamp;
+        use aoe_core::time::Timestamp;
 
         let mut state = AcpState::new(AcpSessionId("s-1".into()), AgentName("claude".into()), None);
         let mut seq = 0;
@@ -3140,7 +3147,7 @@ mod tests {
                 );
                 assert_eq!(
                     resp.headers()
-                        .get(crate::daemon::ERROR_CODE_HEADER)
+                        .get(aoe_core::daemon::ERROR_CODE_HEADER)
                         .unwrap(),
                     "protocol_mismatch"
                 );

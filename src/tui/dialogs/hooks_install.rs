@@ -31,10 +31,10 @@ impl HooksInstallDialog {
     /// would install rather than a second derivation of it.
     pub fn new(
         tool_name: &str,
-        agent: &crate::agents::AgentDef<'_>,
-        config: &crate::session::config::Config,
+        agent: &aoe_core::agents::AgentDef<'_>,
+        config: &aoe_core::session::config::Config,
     ) -> Self {
-        let disclosure = crate::session::host_hook_disclosure(tool_name, agent, config);
+        let disclosure = aoe_core::session::host_hook_disclosure(tool_name, agent, config);
         Self {
             settings_paths: disclosure.settings_paths,
             hook_commands: disclosure.hook_commands,
@@ -42,7 +42,7 @@ impl HooksInstallDialog {
             disabled_by_agent: disclosure.disabled_by_agent,
             reports_status: disclosure.reports_status,
             extra_settings_paths: disclosure.extra_settings_paths,
-            post_install_notes: crate::session::host_hook_post_install_notes(),
+            post_install_notes: aoe_core::session::host_hook_post_install_notes(),
             selected: true,
             scroll_offset: 0,
             accept_button_area: Rect::default(),
@@ -172,7 +172,7 @@ impl HooksInstallDialog {
             // and a placeholder would mislead.
             lines.push(Line::from(format!(
                 "  printf {{status}} > {}/$AOE_INSTANCE_ID/status",
-                crate::hooks::hook_base_path().display()
+                aoe_core::hooks::hook_base_path().display()
             )));
         } else if self.hook_commands.is_empty() {
             lines.push(Line::from(
@@ -330,8 +330,8 @@ impl HooksInstallDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::test_support::EnvGuard;
     use crate::tui::dialogs::test_keys::key;
+    use aoe_core::session::test_support::EnvGuard;
     use tempfile::TempDir;
 
     fn content_text(dialog: &HooksInstallDialog) -> String {
@@ -348,14 +348,14 @@ mod tests {
     /// instead of a second resolution.
     fn hook_dialog(tool_name: &str, profile: Option<&str>) -> HooksInstallDialog {
         let config = profile
-            .map(crate::session::config::profile_config::resolve_config_or_warn)
+            .map(aoe_core::session::config::profile_config::resolve_config_or_warn)
             .unwrap_or_default();
-        let agent = crate::session::host_hook_agent(
+        let agent = aoe_core::session::host_hook_agent(
             tool_name,
             &config.session.launch_command_for(tool_name),
             &config.session,
         )
-        .or_else(|| crate::agents::get_agent(tool_name))
+        .or_else(|| aoe_core::agents::get_agent(tool_name))
         .unwrap_or_else(|| panic!("{tool_name} must name a known agent"));
         HooksInstallDialog::new(tool_name, agent, &config)
     }
@@ -403,8 +403,8 @@ mod tests {
         // the agent's own config beside it, so both the environment and HOME
         // must be this test's own or the assertions see the developer's.
         let temp = tempfile::TempDir::new().unwrap();
-        let _app = crate::session::test_support::isolate_app_dir_at(&temp.path().join("app"));
-        let _home = crate::session::test_support::isolate_home(temp.path());
+        let _app = aoe_core::session::test_support::isolate_app_dir_at(&temp.path().join("app"));
+        let _home = aoe_core::session::test_support::isolate_home(temp.path());
         let _overrides = EnvGuard::unset(&["CLAUDE_CONFIG_DIR", "CODEX_HOME"]);
 
         let claude = content_text(&hook_dialog("claude", None));
@@ -416,7 +416,7 @@ mod tests {
         // multi-tenant one or a bogus placeholder.
         assert!(claude.contains(&format!(
             "{}/$AOE_INSTANCE_ID/status",
-            crate::hooks::hook_base_path().display()
+            aoe_core::hooks::hook_base_path().display()
         )));
         for legacy in [
             "/tmp/aoe-hooks/$ID/",
@@ -439,7 +439,7 @@ mod tests {
 
     /// Write `contents` as the profile's `config.toml` and return its dir.
     fn write_profile(profile: &str, contents: String) {
-        let dir = crate::session::get_profile_dir(profile).unwrap();
+        let dir = aoe_core::session::get_profile_dir(profile).unwrap();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config.toml"), contents).unwrap();
     }
@@ -450,7 +450,7 @@ mod tests {
         // `isolate_home` restores HOME/XDG on Drop and holds the shared env
         // lock; the `EnvGuard`s are same-thread re-entrant acquisitions.
         let temp = TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(temp.path());
+        let _home = aoe_core::session::test_support::isolate_home(temp.path());
         let _overrides = EnvGuard::unset(&["CODEX_HOME", "CLAUDE_CONFIG_DIR"]);
 
         // A profile that redirects HOME moves both agents' files with it.

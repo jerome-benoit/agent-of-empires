@@ -1,10 +1,10 @@
 // Integration tests for git worktree functionality
 // These tests verify end-to-end worktree workflows
 
-use agent_of_empires::git::error::GitError;
-use agent_of_empires::git::GitWorktree;
-use agent_of_empires::session::{GroupTree, Instance, Storage, WorktreeInfo};
-use agent_of_empires::time::Timestamp;
+use aoe_core::git::error::GitError;
+use aoe_core::git::GitWorktree;
+use aoe_core::session::{GroupTree, Instance, Storage, WorktreeInfo};
+use aoe_core::time::Timestamp;
 use serial_test::serial;
 use tempfile::TempDir;
 
@@ -57,7 +57,7 @@ fn test_error_when_worktree_already_exists() {
 
 // --- Edit-workdir-name (#1723) ---
 
-use agent_of_empires::session::worktree_edit::{
+use aoe_core::session::worktree_edit::{
     edit_worktree_workdir, WorktreeEditError, WorktreeEditRequest,
 };
 
@@ -175,7 +175,7 @@ fn edit_workdir_rejects_invalid_cases_without_partial_changes() {
 
 // --- Reconciling a stale project_path (#2002) ---
 
-use agent_of_empires::session::worktree_reconcile::{
+use aoe_core::session::worktree_reconcile::{
     reconcile_and_persist, resolve_worktree_path, WorktreePathResolution,
 };
 

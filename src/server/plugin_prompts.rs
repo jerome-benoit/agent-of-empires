@@ -15,9 +15,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
-use crate::plugin::host_api::DispatchError;
-use crate::plugin::protocol::codes;
 use crate::server::state::AppState;
+use aoe_core::plugin::host_api::DispatchError;
+use aoe_core::plugin::protocol::codes;
 use aoe_plugin_api::MCP_CONFIRM_METHOD as METHOD;
 
 const MAX_TITLE: usize = 80;
@@ -293,8 +293,8 @@ impl PluginPrompts {
             details: draft.details,
             verbatim: draft.verbatim,
             sessions: draft.sessions,
-            created_at: crate::time::Timestamp::from(created).to_rfc3339(),
-            expires_at: crate::time::Timestamp::from(created + wait).to_rfc3339(),
+            created_at: aoe_core::time::Timestamp::from(created).to_rfc3339(),
+            expires_at: aoe_core::time::Timestamp::from(created + wait).to_rfc3339(),
         };
         let (answer, receiver) = oneshot::channel();
         inner.prompts.insert(
@@ -571,7 +571,7 @@ fn draft_of(params: &Value, live: impl Fn(&str) -> bool) -> Result<(String, Draf
 }
 
 fn plugin_name(plugin: &str) -> String {
-    let name = crate::plugin::registry()
+    let name = aoe_core::plugin::registry()
         .active()
         .find(|p| p.manifest.id.as_str() == plugin)
         .map(|p| clean_line(&p.manifest.name))
@@ -646,13 +646,13 @@ async fn mark_waiting(state: &AppState, session: &str, id: u64) {
     crate::server::mcp::requests::hold_waiting(state, &mut instances, session);
 }
 
-fn live_session(instances: &[crate::session::Instance], id: &str) -> bool {
+fn live_session(instances: &[aoe_core::session::Instance], id: &str) -> bool {
     instances
         .iter()
         .any(|i| i.id == id && !i.is_trashed() && !i.is_archived())
 }
 
-impl crate::plugin::ask_user::AskUser for crate::server::session_service::SessionService {
+impl aoe_core::plugin::ask_user::AskUser for crate::server::session_service::SessionService {
     fn confirm<'a>(
         &'a self,
         plugin: &'a str,
@@ -902,7 +902,7 @@ async fn settle_outcome(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::Status;
+    use aoe_core::session::Status;
 
     fn draft(title: &str) -> Draft {
         Draft {
@@ -1061,10 +1061,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn an_archive_withdraws_an_unanswered_prompt_but_keeps_a_given_answer() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        let mut inst = crate::session::Instance::new("asker", "/tmp/asker");
-        inst.view = crate::session::View::Structured;
-        inst.archived_at = Some(crate::time::Timestamp::now());
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        let mut inst = aoe_core::session::Instance::new("asker", "/tmp/asker");
+        inst.view = aoe_core::session::View::Structured;
+        inst.archived_at = Some(aoe_core::time::Timestamp::now());
         let session = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
         let now = Instant::now();
@@ -1172,10 +1172,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_confirm_waits_for_the_users_answer_in_the_calling_session() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        let mut inst = crate::session::Instance::new("asker", "/tmp/asker");
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        let mut inst = aoe_core::session::Instance::new("asker", "/tmp/asker");
         inst.status = Status::Running;
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         let session = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
         let status = || async { state.instances.read().await[0].status };
@@ -1295,20 +1295,20 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_prompt_opened_during_a_native_approval_keeps_the_session_waiting_after_it() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        let mut inst = crate::session::Instance::new("asker", "/tmp/asker");
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        let mut inst = aoe_core::session::Instance::new("asker", "/tmp/asker");
         inst.status = Status::Waiting;
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         let session = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst]);
-        let approval = crate::acp::permissions::build_approval(
-            crate::acp::state::ToolCall {
+        let approval = aoe_core::acp::permissions::build_approval(
+            aoe_core::acp::state::ToolCall {
                 prompt: None,
                 id: "tool-1".into(),
                 name: "shell".into(),
                 kind: "execute".into(),
                 args_preview: "{}".into(),
-                started_at: crate::time::Timestamp::now(),
+                started_at: aoe_core::time::Timestamp::now(),
                 parent_tool_call_id: None,
                 memory_recall: None,
                 diffs: Vec::new(),
@@ -1321,7 +1321,7 @@ mod tests {
             .record(
                 &session,
                 1,
-                &crate::acp::Event::ApprovalRequested { approval },
+                &aoe_core::acp::Event::ApprovalRequested { approval },
             )
             .unwrap();
         state.acp_supervisor.hydrate_seqs([(session.clone(), 1)]);
@@ -1356,9 +1356,9 @@ mod tests {
             .record(
                 &session,
                 2,
-                &crate::acp::Event::ApprovalResolved {
+                &aoe_core::acp::Event::ApprovalResolved {
                     nonce,
-                    decision: crate::acp::ApprovalDecision::Allow,
+                    decision: aoe_core::acp::ApprovalDecision::Allow,
                 },
             )
             .unwrap();
@@ -1381,11 +1381,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_terminal_session_is_refused_and_ending_the_call_cancels_the_prompt() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        let mut inst = crate::session::Instance::new("asker", "/tmp/asker");
-        inst.view = crate::session::View::Structured;
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        let mut inst = aoe_core::session::Instance::new("asker", "/tmp/asker");
+        inst.view = aoe_core::session::View::Structured;
         let session = inst.id.clone();
-        let terminal = crate::session::Instance::new("terminal", "/tmp/terminal");
+        let terminal = aoe_core::session::Instance::new("terminal", "/tmp/terminal");
         let terminal_id = terminal.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst, terminal]);
         let _terminal_call = PluginPrompts::open_call(

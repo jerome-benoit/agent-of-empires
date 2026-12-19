@@ -1,10 +1,10 @@
 //! Opt-in telemetry (#1762). Every test mutates process-global env to redirect
 //! the app dir, so all are `#[serial]` against a fresh `TempDir`.
 
-use agent_of_empires::session::{update_config, Instance};
-use agent_of_empires::telemetry::usage_signals;
-use agent_of_empires::telemetry::{self, Surface, UsageSnapshot};
-use agent_of_empires::update::{ReleasesBehind, UpdateStatus};
+use aoe_core::session::{update_config, Instance};
+use aoe_core::telemetry::usage_signals;
+use aoe_core::telemetry::{self, Surface, UsageSnapshot};
+use aoe_core::update::{ReleasesBehind, UpdateStatus};
 use serial_test::serial;
 use std::time::Duration;
 
@@ -57,7 +57,7 @@ fn build_snapshot(surface: Surface, instances: &[Instance]) -> UsageSnapshot {
 /// Synthetic update-check cache so the version-health classifiers have
 /// deterministic input. `releases` is newest-first, as the updater stores it.
 fn write_update_cache(latest: &str, releases: &[&str]) {
-    let dir = agent_of_empires::session::get_app_dir().expect("app dir");
+    let dir = aoe_core::session::get_app_dir().expect("app dir");
     let releases_json: Vec<_> = releases
         .iter()
         .map(|v| serde_json::json!({ "version": v, "body": "", "published_at": null }))
@@ -130,7 +130,7 @@ fn opt_in_lifecycle_and_do_not_track() {
 #[serial]
 fn telemetry_toggle_migrates_before_rewriting_config() {
     let _tmp = isolate();
-    let app = agent_of_empires::session::get_app_dir().expect("app dir");
+    let app = aoe_core::session::get_app_dir().expect("app dir");
     std::fs::write(app.join(".schema_version"), "33").expect("write version");
     std::fs::write(
         app.join("config.toml"),
@@ -218,7 +218,7 @@ fn cli_usage_records_allowlisted_subcommands_only_when_opted_in() {
     let rt = tokio::runtime::Runtime::new().expect("runtime");
     rt.block_on(telemetry::track_cli_command("add"));
     assert!(
-        !agent_of_empires::session::app_dir_exists(),
+        !aoe_core::session::app_dir_exists(),
         "tracking must not create the app dir when not opted in"
     );
     assert!(!telemetry::is_opted_in());
@@ -286,7 +286,7 @@ fn version_health_reports_coarse_buckets_only() {
     let event = telemetry::build_process_start(Surface::Cli).expect("event built when opted in");
     assert_eq!(
         event.data_schema_version,
-        agent_of_empires::migrations::current_schema_version()
+        aoe_core::migrations::current_schema_version()
     );
     assert_eq!(event.update_status, UpdateStatus::Unknown);
     assert_eq!(event.update_releases_behind, ReleasesBehind::Unknown);

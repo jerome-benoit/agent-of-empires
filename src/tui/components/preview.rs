@@ -6,8 +6,8 @@ use ansi_to_tui::IntoText;
 use ratatui::prelude::*;
 use ratatui::widgets::*;
 
-use crate::session::Instance;
 use crate::tui::styles::Theme;
+use aoe_core::session::Instance;
 
 /// Light value type the renderers consume in place of a raw `&str`.
 /// The caller is expected to hand over the cached parse from
@@ -158,7 +158,7 @@ impl Preview {
         frame: &mut Frame,
         area: Rect,
         instance: &Instance,
-        terminal_presence: crate::session::PanePresence,
+        terminal_presence: aoe_core::session::PanePresence,
         cached_output: CachedPreview<'_>,
         scroll_offset: u16,
         theme: &Theme,
@@ -166,7 +166,7 @@ impl Preview {
         show_info: bool,
         activate_key: &str,
     ) {
-        use crate::session::PanePresence;
+        use aoe_core::session::PanePresence;
         // One source of truth for the header / banner / output split. Compact
         // viewports and the hidden-header toggle both collapse to "output owns
         // the whole area" inside `PreviewLayout::compute`.
@@ -355,17 +355,17 @@ impl Preview {
                         (
                             format!("{:?}", instance.status),
                             match instance.status {
-                                crate::session::Status::Running => theme.running,
-                                crate::session::Status::Waiting => theme.waiting,
-                                crate::session::Status::Idle => {
+                                aoe_core::session::Status::Running => theme.running,
+                                aoe_core::session::Status::Waiting => theme.waiting,
+                                aoe_core::session::Status::Idle => {
                                     theme.idle_color_at_age(instance.idle_age(), idle_decay_window)
                                 }
-                                crate::session::Status::Unknown => theme.waiting,
-                                crate::session::Status::Stopped => theme.dimmed,
-                                crate::session::Status::Error => theme.error,
-                                crate::session::Status::Starting => theme.dimmed,
-                                crate::session::Status::Deleting => theme.waiting,
-                                crate::session::Status::Creating => theme.accent,
+                                aoe_core::session::Status::Unknown => theme.waiting,
+                                aoe_core::session::Status::Stopped => theme.dimmed,
+                                aoe_core::session::Status::Error => theme.error,
+                                aoe_core::session::Status::Starting => theme.dimmed,
+                                aoe_core::session::Status::Deleting => theme.waiting,
+                                aoe_core::session::Status::Creating => theme.accent,
                             },
                         )
                     };
@@ -586,7 +586,7 @@ pub fn format_scroll_indicator(
 /// hold a hyperlink target anyway. The targets are kept beside the text in
 /// `PreviewCache::links` and re-anchored by `crate::tui::links`.
 pub fn parse_output_text(content: &str) -> Text<'static> {
-    let cleaned = crate::tmux::utils::strip_osc_st(content);
+    let cleaned = aoe_core::tmux::utils::strip_osc_st(content);
     cleaned.into_text().unwrap_or_else(|_| Text::from(cleaned))
 }
 
@@ -597,12 +597,12 @@ fn shorten_path(path: &str) -> String {
         if let (Ok(canonical_path), Ok(canonical_home)) =
             (path_buf.canonicalize(), home.canonicalize())
         {
-            return crate::util::collapse_home(
+            return aoe_core::util::collapse_home(
                 &canonical_path.to_string_lossy(),
                 &canonical_home.to_string_lossy(),
             );
         }
-        return crate::util::collapse_home(path, &home.to_string_lossy());
+        return aoe_core::util::collapse_home(path, &home.to_string_lossy());
     }
     path.to_string()
 }

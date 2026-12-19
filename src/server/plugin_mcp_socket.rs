@@ -27,10 +27,10 @@ mod linux {
     use tokio::net::UnixListener;
 
     use super::SOCKET_HOST;
-    use crate::containers::InspectedContainer;
     use crate::server::daemon_endpoint::SandboxSocket;
     use crate::server::state::AppState;
-    use crate::session::mcp::plugin_socket::{
+    use aoe_core::containers::InspectedContainer;
+    use aoe_core::session::mcp::plugin_socket::{
         anchored, host_dir, open_dir, real_path, CONTAINER_DIR, FORWARDER_FILE, SOCKET_FILE,
     };
 
@@ -54,7 +54,7 @@ mod linux {
 
     /// How the session's container reaches the socket. Blocking: asks the container runtime.
     pub(crate) fn sandbox_socket(session_id: &str) -> SandboxSocket {
-        let container = crate::containers::DockerContainer::from_session_id(session_id);
+        let container = aoe_core::containers::DockerContainer::from_session_id(session_id);
         let dir = match host_dir().and_then(|dir| Ok(real_path(&dir)?)) {
             Ok(dir) => dir,
             Err(error) => {
@@ -140,7 +140,7 @@ mod linux {
     /// Runs `script` in the container as its default user: `Some(true)` on exit 0,
     /// `Some(false)` on exit 1, `None` when that cannot be checked (no `sh`, a stopped
     /// container, a timeout).
-    fn probe(container: &crate::containers::DockerContainer, script: &str) -> Option<bool> {
+    fn probe(container: &aoe_core::containers::DockerContainer, script: &str) -> Option<bool> {
         let cmd = ["sh".to_string(), "-c".to_string(), script.to_string()];
         let argv = container.build_exec_argv("", &cmd);
         let (program, args) = argv.split_first()?;
@@ -150,9 +150,10 @@ mod linux {
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        let out = crate::process::run_with_timeout(&mut command, std::time::Duration::from_secs(5))
-            .ok()
-            .flatten()?;
+        let out =
+            aoe_core::process::run_with_timeout(&mut command, std::time::Duration::from_secs(5))
+                .ok()
+                .flatten()?;
         match out.status.code() {
             Some(0) => Some(true),
             Some(1) => Some(false),
@@ -163,8 +164,8 @@ mod linux {
     /// Docker and Podman report no VM in inspect, but a container on another kernel sees
     /// another boot id. `None` when either boot id cannot be read (no `cat`, a stopped
     /// container, a timeout).
-    fn shares_kernel(container: &crate::containers::DockerContainer) -> Option<bool> {
-        let host = crate::process::boot_id()?;
+    fn shares_kernel(container: &aoe_core::containers::DockerContainer) -> Option<bool> {
+        let host = aoe_core::process::boot_id()?;
         let cmd = [
             "cat".to_string(),
             "/proc/sys/kernel/random/boot_id".to_string(),
@@ -176,10 +177,11 @@ mod linux {
             .args(args)
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());
-        let out = crate::process::run_with_timeout(&mut command, std::time::Duration::from_secs(5))
-            .ok()
-            .flatten()
-            .filter(|out| out.status.success())?;
+        let out =
+            aoe_core::process::run_with_timeout(&mut command, std::time::Duration::from_secs(5))
+                .ok()
+                .flatten()
+                .filter(|out| out.status.success())?;
         let seen = String::from_utf8_lossy(&out.stdout).trim().to_string();
         (!seen.is_empty()).then(|| seen == host.trim())
     }
@@ -300,14 +302,14 @@ mod linux {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::containers::VolumeMount;
         use crate::server::session_credential::McpSessionSecret;
         use crate::server::test_helpers::vecs;
         use crate::server::test_support;
-        use crate::session::mcp::plugin_socket::{
+        use aoe_core::containers::VolumeMount;
+        use aoe_core::session::mcp::plugin_socket::{
             sandbox_volume, HEADERS_ENV, OAUTH_ROUTE_ARG, SESSION_ENV, TOKEN_ENV,
         };
-        use crate::session::Instance;
+        use aoe_core::session::Instance;
         use serde_json::Value;
         use std::os::unix::fs::DirBuilderExt;
         use tower::ServiceExt;
@@ -743,7 +745,7 @@ mod linux {
             "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"done\"}\n\n";
 
         struct Upstream {
-            id: crate::session::mcp::mcp_auth::McpAuthKeyId,
+            id: aoe_core::session::mcp::mcp_auth::McpAuthKeyId,
             release: Arc<tokio::sync::Semaphore>,
             authorizations: Arc<std::sync::Mutex<Vec<Option<String>>>>,
         }
@@ -788,16 +790,16 @@ mod linux {
             };
             let app = axum::Router::new().route("/mcp", axum::routing::any(answer));
             tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-            let key = crate::session::mcp::mcp_auth::McpAuthKey::new(
-                &crate::session::mcp::mcp_model::McpProvenance::Global,
+            let key = aoe_core::session::mcp::mcp_auth::McpAuthKey::new(
+                &aoe_core::session::mcp::mcp_model::McpProvenance::Global,
                 None,
                 "docs",
                 &url,
             )
             .unwrap();
             let id = key.id();
-            crate::acp::mcp_oauth_inject::test_support::log_in(
-                &crate::session::get_app_dir().unwrap(),
+            aoe_core::acp::mcp_oauth_inject::test_support::log_in(
+                &aoe_core::session::get_app_dir().unwrap(),
                 key,
             );
             Upstream {
@@ -807,12 +809,12 @@ mod linux {
             }
         }
 
-        fn oauth_path(id: &crate::session::mcp::mcp_auth::McpAuthKeyId) -> String {
+        fn oauth_path(id: &aoe_core::session::mcp::mcp_auth::McpAuthKeyId) -> String {
             format!("/mcp/oauth/{}", id.as_str())
         }
 
-        fn isolated_env(temp: &tempfile::TempDir) -> crate::session::test_support::EnvGuard {
-            crate::session::test_support::EnvGuard::set(&[
+        fn isolated_env(temp: &tempfile::TempDir) -> aoe_core::session::test_support::EnvGuard {
+            aoe_core::session::test_support::EnvGuard::set(&[
                 ("XDG_CONFIG_HOME", temp.path().to_path_buf()),
                 ("HOME", temp.path().to_path_buf()),
                 ("USERPROFILE", temp.path().to_path_buf()),
@@ -853,21 +855,21 @@ mod linux {
         #[serial_test::serial]
         async fn socket_router_serves_only_live_derived_credentials_on_plugin_paths() {
             let temp = tempfile::tempdir().unwrap();
-            let _reload = crate::plugin::ReloadRegistryOnDrop;
-            let _env = crate::session::test_support::EnvGuard::set(&[
+            let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+            let _env = aoe_core::session::test_support::EnvGuard::set(&[
                 ("XDG_CONFIG_HOME", temp.path().to_path_buf()),
                 ("HOME", temp.path().to_path_buf()),
                 ("USERPROFILE", temp.path().to_path_buf()),
             ]);
             let worker = r#"["sleep", "600"]"#;
-            crate::plugin::install_test_plugin(
+            aoe_core::plugin::install_test_plugin(
                 "acme.serve",
                 26,
                 &["runtime.worker", "mcp.serve"],
                 worker,
             );
-            crate::plugin::install_test_plugin("acme.plain", 20, &["runtime.worker"], worker);
-            crate::plugin::reload_registry();
+            aoe_core::plugin::install_test_plugin("acme.plain", 20, &["runtime.worker"], worker);
+            aoe_core::plugin::reload_registry();
 
             let live = Instance::new("live", "/repo");
             let id = live.id.clone();
@@ -1036,8 +1038,8 @@ mod linux {
             let _env = isolated_env(&temp);
             let upstream = logged_in_upstream().await;
             upstream.release.add_permits(64);
-            let other_key = crate::session::mcp::mcp_auth::McpAuthKey::new(
-                &crate::session::mcp::mcp_model::McpProvenance::Global,
+            let other_key = aoe_core::session::mcp::mcp_auth::McpAuthKey::new(
+                &aoe_core::session::mcp::mcp_model::McpProvenance::Global,
                 None,
                 "wiki",
                 "https://wiki.example.com/mcp",
@@ -1156,7 +1158,7 @@ mod linux {
                 *upstream.authorizations.lock().unwrap(),
                 [Some(format!(
                     "Bearer {}",
-                    crate::acp::mcp_oauth_inject::test_support::ACCESS_TOKEN
+                    aoe_core::acp::mcp_oauth_inject::test_support::ACCESS_TOKEN
                 ))],
                 "only the derived credential reaches the upstream, with the stored token"
             );
@@ -1173,14 +1175,14 @@ mod linux {
         async fn plugin_credential_cannot_open_the_oauth_route_on_the_socket() {
             let temp = tempfile::tempdir().unwrap();
             let _env = isolated_env(&temp);
-            let _reload = crate::plugin::ReloadRegistryOnDrop;
-            crate::plugin::install_test_plugin(
+            let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+            aoe_core::plugin::install_test_plugin(
                 "acme.serve",
                 26,
                 &["runtime.worker", "mcp.serve"],
                 r#"["sleep", "600"]"#,
             );
-            crate::plugin::reload_registry();
+            aoe_core::plugin::reload_registry();
             let upstream = logged_in_upstream().await;
             upstream.release.add_permits(64);
             let live = Instance::new("live", "/repo");
@@ -1530,7 +1532,7 @@ mod linux {
         #[serial_test::serial]
         fn sandbox_volume_never_writes_the_forwarder() {
             let temp = tempfile::tempdir().unwrap();
-            let _env = crate::session::test_support::EnvGuard::set(&[
+            let _env = aoe_core::session::test_support::EnvGuard::set(&[
                 ("XDG_CONFIG_HOME", temp.path().to_path_buf()),
                 ("HOME", temp.path().to_path_buf()),
             ]);

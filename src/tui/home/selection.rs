@@ -172,7 +172,7 @@ impl HomeView {
                         })
                 });
                 if let Some(path) = path {
-                    let location = crate::daemon::GroupLocation {
+                    let location = aoe_core::daemon::GroupLocation {
                         profile: profile.clone(),
                         path,
                     };

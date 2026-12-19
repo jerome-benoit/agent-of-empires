@@ -24,10 +24,10 @@ async fn rewire_after_rename_drops_old_subscribes_new() {
     // canonical dir's handle leaks and the renamed dir is unwatched.
     let temp = tempfile::tempdir().unwrap();
     let _home = set_temp_home(temp.path());
-    let _ = agent_of_empires::session::get_profile_dir("rename-old").expect("profile dir");
-    let _ = agent_of_empires::session::get_profile_dir("rename-new").expect("profile dir");
+    let _ = aoe_core::session::get_profile_dir("rename-old").expect("profile dir");
+    let _ = aoe_core::session::get_profile_dir("rename-new").expect("profile dir");
 
-    let live = agent_of_empires::file_watch::test_support::new_filewatch().expect("live svc");
+    let live = aoe_core::file_watch::test_support::new_filewatch().expect("live svc");
     let state = build_test_app_state_configured(Vec::new(), |state| {
         agent_of_empires::server::test_support::replace_file_watch(state, live);
     });
@@ -73,7 +73,7 @@ async fn assert_scratch_delete_cancels_initialize(daemon: ServeDaemon) {
     use std::os::unix::fs::PermissionsExt;
     let scoped = daemon.scope_slice.is_some();
     let _home = set_temp_home(daemon.home.path());
-    agent_of_empires::session::config::update_app_state(|state| {
+    aoe_core::session::config::update_app_state(|state| {
         state.has_acknowledged_agent_hooks = true;
     })
     .unwrap();
@@ -120,7 +120,7 @@ async fn assert_scratch_delete_cancels_initialize(daemon: ServeDaemon) {
     .expect("the actual adapter must receive initialize");
     let request = std::fs::read_to_string(&marker).unwrap();
     assert!(request.contains("initialize"), "{request}");
-    let record = agent_of_empires::process::worker_registry::load(id)
+    let record = aoe_core::process::worker_registry::load(id)
         .unwrap()
         .unwrap();
     struct RetireOnDrop {
@@ -131,7 +131,7 @@ async fn assert_scratch_delete_cancels_initialize(daemon: ServeDaemon) {
     }
     impl Drop for RetireOnDrop {
         fn drop(&mut self) {
-            agent_of_empires::process::worker::kill_process_group(self.pid);
+            aoe_core::process::worker::kill_process_group(self.pid);
             if let Some(unit) = &self.unit {
                 let mut stop = manager_command("systemctl", &self.runtime, true);
                 stop.args(["--user", "stop", unit]);
@@ -143,9 +143,7 @@ async fn assert_scratch_delete_cancels_initialize(daemon: ServeDaemon) {
         }
     }
     let unit = match &record.scope {
-        agent_of_empires::process::worker_registry::ScopeOwnership::Owned { unit } => {
-            Some(unit.clone())
-        }
+        aoe_core::process::worker_registry::ScopeOwnership::Owned { unit } => Some(unit.clone()),
         _ => None,
     };
     let _runner = RetireOnDrop {
@@ -185,7 +183,7 @@ async fn assert_scratch_delete_cancels_initialize(daemon: ServeDaemon) {
         None
     };
     assert!(scratch.is_dir());
-    assert!(agent_of_empires::process::worker::is_process_group_alive(
+    assert!(aoe_core::process::worker::is_process_group_alive(
         record.pid
     ));
     let response = client
@@ -206,19 +204,17 @@ async fn assert_scratch_delete_cancels_initialize(daemon: ServeDaemon) {
         !scratch.exists(),
         "actual permanent DELETE retained scratch: {outcome}"
     );
-    assert!(!agent_of_empires::process::worker::is_process_group_alive(
+    assert!(!aoe_core::process::worker::is_process_group_alive(
         record.pid
     ));
-    assert!(agent_of_empires::process::worker_registry::load(id)
+    assert!(aoe_core::process::worker_registry::load(id)
         .unwrap()
         .is_none());
     assert!(!record.socket_path.exists());
-    assert!(
-        !agent_of_empires::process::worker::control_socket_sibling(&record.socket_path).exists()
-    );
+    assert!(!aoe_core::process::worker::control_socket_sibling(&record.socket_path).exists());
     if let Some(escaped) = escaped {
         assert!(
-            !agent_of_empires::process::worker::is_process_group_alive(escaped),
+            !aoe_core::process::worker::is_process_group_alive(escaped),
             "scope escapee remained after permanent DELETE"
         );
         let output = manager_command("systemctl", daemon._runtime.path(), true)
@@ -248,7 +244,7 @@ async fn assert_scratch_delete_cancels_initialize(daemon: ServeDaemon) {
         .unwrap();
     assert!(rows["sessions"].as_array().unwrap().is_empty());
     assert!(
-        agent_of_empires::session::Storage::open_unwatched("scratch-cancellation")
+        aoe_core::session::Storage::open_unwatched("scratch-cancellation")
             .unwrap()
             .load()
             .unwrap()
@@ -292,10 +288,9 @@ impl ServeDaemon {
         let app = if cfg!(any(target_os = "linux", target_os = "macos")) {
             home.path()
                 .join(".config")
-                .join(agent_of_empires::session::APP_DIR_NAME_XDG)
+                .join(aoe_core::session::APP_DIR_NAME_XDG)
         } else {
-            home.path()
-                .join(agent_of_empires::session::APP_DIR_NAME_OTHER)
+            home.path().join(aoe_core::session::APP_DIR_NAME_OTHER)
         };
         std::fs::create_dir_all(&app).unwrap();
         let scope_slice = scoped.then(|| {
@@ -363,9 +358,9 @@ impl ServeDaemon {
         // entirely and falls back to the legacy home-dotfile path.
         if cfg!(any(target_os = "linux", target_os = "macos")) {
             home.join(".config")
-                .join(agent_of_empires::session::APP_DIR_NAME_XDG)
+                .join(aoe_core::session::APP_DIR_NAME_XDG)
         } else {
-            home.join(agent_of_empires::session::APP_DIR_NAME_OTHER)
+            home.join(aoe_core::session::APP_DIR_NAME_OTHER)
         }
     }
 }
@@ -416,7 +411,7 @@ fn scope_available(runtime: &std::path::Path, slice: &str) -> bool {
             "--",
             "true",
         ]);
-    match agent_of_empires::process::run_with_timeout(&mut probe, Duration::from_secs(5)) {
+    match aoe_core::process::run_with_timeout(&mut probe, Duration::from_secs(5)) {
         Ok(Some(output)) if output.status.success() => true,
         result => {
             eprintln!("Scoped escapee coverage unavailable; unscoped cancellation was exercised: {result:?}");

@@ -1,7 +1,7 @@
 //! Unknown outcomes remain recoverable without replaying the lost mutation.
 
 use super::*;
-use crate::daemon::{RuntimeCursor, SessionMutation};
+use aoe_core::daemon::{RuntimeCursor, SessionMutation};
 
 #[test]
 #[serial]

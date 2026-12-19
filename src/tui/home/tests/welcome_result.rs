@@ -1,7 +1,7 @@
 //! What answering the first-run welcome writes and does.
 use super::*;
-use crate::session::config::Config;
 use crate::tui::dialogs::{DialogResult, Surface};
+use aoe_core::session::config::Config;
 
 /// The browser pick hands the folder to the dashboard and quits; every answer, Skip included,
 /// marks the welcome seen.

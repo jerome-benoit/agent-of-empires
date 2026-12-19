@@ -98,7 +98,7 @@ pub enum ActionId {
     /// registers the repo so the project persists in the view without any
     /// sessions; unpinning removes the registry entry.
     ToggleProjectPin,
-    /// Open the tips overlay (the browsable list from `crate::tips`). Has no
+    /// Open the tips overlay (the browsable list from `aoe_core::tips`). Has no
     /// global hotkey on purpose; reached from the command palette, the tips
     /// badge, and the `?` help screen, so it doesn't consume a scarce key.
     Tips,
@@ -138,8 +138,8 @@ impl ActionId {
     /// The accessory feature this action counts as a use of. Sort and group-by
     /// count at apply time, since their actions only open a picker; tips and the
     /// command palette count in their openers, which mouse and leader paths also reach.
-    pub fn feature_use(self) -> Option<crate::telemetry::feature_use::FeatureUse> {
-        use crate::telemetry::feature_use::FeatureUse as F;
+    pub fn feature_use(self) -> Option<aoe_core::telemetry::feature_use::FeatureUse> {
+        use aoe_core::telemetry::feature_use::FeatureUse as F;
         Some(match self {
             ActionId::NewFromSelection => F::NewFromSelection,
             ActionId::SearchStart => F::Search,
@@ -353,7 +353,7 @@ fn context_holds(context: Context, ctx: &Ctx) -> bool {
         Context::SessionSelected => ctx.session_selected,
         Context::SearchActive => ctx.has_search,
         Context::ProjectGroupSelected => ctx.project_group_selected,
-        Context::UnreadEnabled => crate::session::unread_enabled(),
+        Context::UnreadEnabled => aoe_core::session::unread_enabled(),
         Context::PreviewScroll => ctx.preview_scroll,
         Context::SessionFilterActive => ctx.session_filter_active,
         Context::AppOnly => false,
@@ -462,7 +462,7 @@ pub fn keybind_matches(key_str: &str, key: &KeyEvent) -> bool {
 // not a hot path. Cache behind the registry generation if that ever changes.
 fn plugin_bindings() -> Vec<(Chord, PluginAction)> {
     let mut out = Vec::new();
-    for p in crate::plugin::registry().active() {
+    for p in aoe_core::plugin::registry().active() {
         for kb in &p.manifest.keybinds {
             if let Some(chord) = parse_chord(&kb.key) {
                 out.push((

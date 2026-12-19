@@ -48,7 +48,7 @@ pub async fn run(args: UninstallArgs) -> Result<()> {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let data_dirs = {
         let mut dirs = vec![home_dir.join(".agent-of-empires")];
-        if let Ok(base) = crate::session::xdg_config_base() {
+        if let Ok(base) = aoe_core::session::xdg_config_base() {
             dirs.push(base.join("agent-of-empires"));
         }
         dirs
@@ -61,7 +61,7 @@ pub async fn run(args: UninstallArgs) -> Result<()> {
     let running = std::env::current_exe()
         .and_then(|exe| exe.canonicalize())
         .ok();
-    let homebrew_prefixes = crate::update::install::homebrew_aoe_prefixes(running.as_deref());
+    let homebrew_prefixes = aoe_core::update::install::homebrew_aoe_prefixes(running.as_deref());
     for prefix in &homebrew_prefixes {
         found_items.push(FoundItem {
             item_type: "homebrew".to_string(),
@@ -201,15 +201,15 @@ pub async fn run(args: UninstallArgs) -> Result<()> {
     println!("Uninstalling...");
     println!();
 
-    crate::hooks::uninstall_all_hooks();
+    aoe_core::hooks::uninstall_all_hooks();
 
     let mut failures: Vec<String> = Vec::new();
     for item in &found_items {
         match item.item_type.as_str() {
             "homebrew" => {
                 println!("Removing Homebrew package from {}...", item.path.display());
-                let brew = crate::update::install::homebrew_brew(&item.path);
-                match crate::update::install::uninstall_via_brew(&brew) {
+                let brew = aoe_core::update::install::homebrew_brew(&item.path);
+                match aoe_core::update::install::uninstall_via_brew(&brew) {
                     Ok(()) => println!("✓ Homebrew package removed from {}", item.path.display()),
                     Err(error) => {
                         eprintln!("✗ Homebrew package not removed: {error:#}");

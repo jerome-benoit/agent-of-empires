@@ -142,7 +142,7 @@ pub use telemetry::{
 pub(crate) async fn find_instance(
     state: &std::sync::Arc<AppState>,
     id: &str,
-) -> Option<crate::session::Instance> {
+) -> Option<aoe_core::session::Instance> {
     state
         .instances
         .read()
@@ -167,13 +167,13 @@ pub(crate) async fn load_persisted_instance(
     state: &AppState,
     profile: &str,
     id: &str,
-) -> Result<Option<crate::session::Instance>, axum::response::Response> {
+) -> Result<Option<aoe_core::session::Instance>, axum::response::Response> {
     let id_for_load = id.to_string();
     let profile_for_load = profile.to_string();
     let file_watch = state.file_watch.clone();
     let persisted = tokio::task::spawn_blocking(
-        move || -> anyhow::Result<Option<crate::session::Instance>> {
-            let storage = crate::session::Storage::new(&profile_for_load, file_watch)?;
+        move || -> anyhow::Result<Option<aoe_core::session::Instance>> {
+            let storage = aoe_core::session::Storage::new(&profile_for_load, file_watch)?;
             Ok(storage
                 .load()?
                 .into_iter()
@@ -207,12 +207,12 @@ pub(super) fn bare_not_found() -> axum::response::Response {
 
 /// 409 for a start or resume refused because the session is archived or trashed.
 pub(crate) fn start_blocked_response(
-    blocked: crate::session::StartBlocked,
+    blocked: aoe_core::session::StartBlocked,
 ) -> axum::response::Response {
-    use crate::daemon::ApiErrorCode;
+    use aoe_core::daemon::ApiErrorCode;
     let code = match blocked {
-        crate::session::StartBlocked::Archived => ApiErrorCode::SessionArchived,
-        crate::session::StartBlocked::Trashed => ApiErrorCode::SessionTrashed,
+        aoe_core::session::StartBlocked::Archived => ApiErrorCode::SessionArchived,
+        aoe_core::session::StartBlocked::Trashed => ApiErrorCode::SessionTrashed,
     };
     api_error_with_code_header(code, blocked.to_string())
 }
@@ -220,10 +220,10 @@ pub(crate) fn start_blocked_response(
 /// The 409 body for a sandbox launch that needs the sandbox login first: the code, the
 /// instruction, the tool the login is for, and the `profile` and `command` its recovery needs.
 pub(crate) fn sandbox_login_required_body(
-    err: &crate::session::SandboxLoginRequired,
+    err: &aoe_core::session::SandboxLoginRequired,
 ) -> serde_json::Value {
     let mut body = serde_json::json!({
-        "error": crate::session::SandboxLoginRequired::CODE,
+        "error": aoe_core::session::SandboxLoginRequired::CODE,
         "message": err.to_string(),
         "tool": err.tool,
     });
@@ -238,7 +238,7 @@ pub(crate) fn sandbox_login_required_body(
 
 /// 409 for a sandbox launch that needs the sandbox login first.
 pub(crate) fn sandbox_login_required_response(
-    err: &crate::session::SandboxLoginRequired,
+    err: &aoe_core::session::SandboxLoginRequired,
 ) -> Response {
     use axum::response::IntoResponse as _;
     (
@@ -251,11 +251,11 @@ pub(crate) fn sandbox_login_required_response(
 /// 409 for a sandbox launch refused because it needs a sandbox login the active container
 /// runtime cannot perform; nothing is held, the setting or the runtime has to change.
 pub(crate) fn sandbox_login_unsupported_response(
-    err: &crate::session::SandboxLoginUnsupported,
+    err: &aoe_core::session::SandboxLoginUnsupported,
 ) -> Response {
     api_error(
         StatusCode::CONFLICT,
-        crate::session::SandboxLoginUnsupported::CODE,
+        aoe_core::session::SandboxLoginUnsupported::CODE,
         err.to_string(),
     )
 }
@@ -263,7 +263,7 @@ pub(crate) fn sandbox_login_unsupported_response(
 /// 502 for a launch whose `host_hooks.before_start` hook produced no environment. The
 /// message is the error's fixed words, never the command or its output.
 pub(crate) fn before_start_hook_failed_response(
-    err: &crate::session::BeforeStartHookError,
+    err: &aoe_core::session::BeforeStartHookError,
 ) -> Response {
     api_error(
         StatusCode::BAD_GATEWAY,
@@ -274,10 +274,10 @@ pub(crate) fn before_start_hook_failed_response(
 
 /// The origin a client claims with the prompt-origin header. Only the dashboard, TUI and
 /// CLI values are accepted; anything else, and any body field, is `Unknown`.
-pub(crate) fn prompt_origin(headers: &axum::http::HeaderMap) -> crate::daemon::PromptOrigin {
-    crate::daemon::PromptOrigin::from_header_value(
+pub(crate) fn prompt_origin(headers: &axum::http::HeaderMap) -> aoe_core::daemon::PromptOrigin {
+    aoe_core::daemon::PromptOrigin::from_header_value(
         headers
-            .get(crate::daemon::PromptOrigin::HEADER)
+            .get(aoe_core::daemon::PromptOrigin::HEADER)
             .and_then(|v| v.to_str().ok()),
     )
 }
@@ -299,7 +299,7 @@ pub(crate) fn api_error(
 /// stays, and the body carries the same code and an actionable message, so a
 /// client that only reads the body still learns the cause.
 pub(crate) fn api_error_with_code_header(
-    code: crate::daemon::ApiErrorCode,
+    code: aoe_core::daemon::ApiErrorCode,
     message: impl Into<String>,
 ) -> axum::response::Response {
     let mut response = api_error(code.status(), code.as_str(), message);
@@ -310,7 +310,7 @@ pub(crate) fn api_error_with_code_header(
 /// The code header with a plain-text body, for an endpoint whose existing
 /// clients show the body as it is.
 pub(crate) fn text_error_with_code_header(
-    code: crate::daemon::ApiErrorCode,
+    code: aoe_core::daemon::ApiErrorCode,
     message: impl Into<String>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse as _;
@@ -319,7 +319,10 @@ pub(crate) fn text_error_with_code_header(
     response
 }
 
-fn insert_code_header(response: &mut axum::response::Response, code: crate::daemon::ApiErrorCode) {
+fn insert_code_header(
+    response: &mut axum::response::Response,
+    code: aoe_core::daemon::ApiErrorCode,
+) {
     let (name, value) = code.header()[0];
     if let Ok(value) = axum::http::HeaderValue::from_str(value) {
         response.headers_mut().insert(name, value);
@@ -363,7 +366,7 @@ pub(super) fn read_only_response() -> axum::response::Response {
     use axum::response::IntoResponse as _;
     (
         axum::http::StatusCode::FORBIDDEN,
-        crate::daemon::ApiErrorCode::ReadOnly.header(),
+        aoe_core::daemon::ApiErrorCode::ReadOnly.header(),
         axum::Json(serde_json::json!({
             "error": "read_only",
             "message": READ_ONLY_MESSAGE
@@ -378,7 +381,7 @@ pub(crate) fn cityhall_response() -> axum::response::Response {
     use axum::response::IntoResponse as _;
     (
         axum::http::StatusCode::FORBIDDEN,
-        crate::daemon::ApiErrorCode::CityhallMode.header(),
+        aoe_core::daemon::ApiErrorCode::CityhallMode.header(),
         axum::Json(serde_json::json!({
             "error": "cityhall_mode",
             "message": "This action is disabled in CityHall client mode"
@@ -402,20 +405,20 @@ pub(crate) fn cityhall_block(state: &AppState) -> Option<axum::response::Respons
 /// consistent, and the supervisor re-checks at spawn regardless, so a handler
 /// preflight is never the thing standing between a disallowed agent and a
 /// process.
-pub(crate) async fn agent_policy() -> crate::acp::agent_policy::AgentPolicy {
-    tokio::task::spawn_blocking(crate::acp::agent_policy::AgentPolicy::load)
+pub(crate) async fn agent_policy() -> aoe_core::acp::agent_policy::AgentPolicy {
+    tokio::task::spawn_blocking(aoe_core::acp::agent_policy::AgentPolicy::load)
         .await
         .unwrap_or_else(|e| {
             // A panicked load task must not read as "everything is permitted".
             tracing::error!("agent policy load task failed: {e}");
-            crate::acp::agent_policy::AgentPolicy::deny_all()
+            aoe_core::acp::agent_policy::AgentPolicy::deny_all()
         })
 }
 
 /// The error response when `name` is not an existing profile. Every profile is a real directory
 /// under profiles/; an enumeration failure is a 500, not a client 400.
 pub(crate) fn unknown_profile_response(name: &str) -> Option<Response> {
-    let known = match crate::session::list_profiles() {
+    let known = match aoe_core::session::list_profiles() {
         Ok(list) => list,
         Err(e) => {
             tracing::error!(
@@ -465,7 +468,7 @@ pub(super) fn validate_no_shell_injection(value: &str, field_name: &str) -> Resu
     Ok(())
 }
 
-use crate::session::BIDI_CONTROL_CHARS;
+use aoe_core::session::BIDI_CONTROL_CHARS;
 
 /// Validate a pure display label (session title, group path): these are
 /// never passed to a shell or interpreted as a path (#2624), so unlike
@@ -490,7 +493,7 @@ pub(super) fn validate_display_label(value: &str, field_name: &str) -> Result<()
 // The settings PATCH write surface (which sections/fields the web may write,
 // which need elevation, which are host-only) is no longer a hand-kept list
 // here: it is derived from the settings schema in
-// `crate::session::config::settings_schema::policy`, the single source of truth shared
+// `aoe_core::session::config::settings_schema::policy`, the single source of truth shared
 // with the TUI and web (#1692). See `update_settings` / `update_profile_settings`
 // in `system.rs`, which validate each PATCH leaf via `validate_patch`.
 
@@ -1946,7 +1949,7 @@ mod tests {
             let status = response.status();
             let code = response
                 .headers()
-                .get(crate::daemon::ERROR_CODE_HEADER)
+                .get(aoe_core::daemon::ERROR_CODE_HEADER)
                 .map(|code| code.to_str().unwrap().to_string());
             let body = axum::body::to_bytes(response.into_body(), usize::MAX)
                 .await
@@ -1957,7 +1960,7 @@ mod tests {
             || Body::from_stream(futures_util::stream::pending::<Result<Bytes, std::io::Error>>());
 
         let home = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let build = |read_only: bool| {
             let state = crate::server::test_support::build_test_app_state_with_policy_configured(
                 Vec::new(),
@@ -2081,7 +2084,7 @@ mod tests {
         use tower::ServiceExt;
 
         let home = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let state = crate::server::test_support::build_test_app_state_with_policy_configured(
             Vec::new(),
             vec!["localhost".into()],
@@ -2160,7 +2163,7 @@ mod tests {
             let response = app.clone().oneshot(request).await.unwrap();
             assert_eq!(response.status(), StatusCode::FORBIDDEN, "{method} {path}");
             assert_eq!(
-                response.headers()[crate::daemon::ERROR_CODE_HEADER],
+                response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
                 "read_only",
                 "{method} {path}"
             );
@@ -2319,7 +2322,7 @@ mod tests {
     #[serial_test::serial]
     async fn served_profile_work_holds_the_namespace_until_it_ends() -> anyhow::Result<()> {
         use crate::server::state::{PauseStop, ServedProfilePause, SERVED_PROFILE_PAUSE};
-        use crate::session::config::settings_schema::OptionSource;
+        use aoe_core::session::config::settings_schema::OptionSource;
         use axum::extract::{Path, Query, State};
         use axum::response::IntoResponse;
         use axum::Json;
@@ -2525,9 +2528,9 @@ mod tests {
             for cancelled in [false, true] {
                 let row = format!("{handler}{}", if cancelled { ", cancelled" } else { "" });
                 // A fresh app dir per row: the rename moves the served profile.
-                let home = crate::session::test_support::isolate_app_dir();
-                crate::session::purge_owners::initialize(&crate::session::get_app_dir()?)?;
-                crate::session::create_profile("held")?;
+                let home = aoe_core::session::test_support::isolate_app_dir();
+                aoe_core::session::purge_owners::initialize(&aoe_core::session::get_app_dir()?)?;
+                aoe_core::session::create_profile("held")?;
                 let state = crate::server::test_support::build_test_app_state_configured(
                     Vec::new(),
                     |state| state.profile = std::sync::RwLock::new("held".into()),

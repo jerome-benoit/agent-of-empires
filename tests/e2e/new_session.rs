@@ -90,7 +90,7 @@ enabled = false
 #[tokio::test]
 #[parallel]
 async fn test_quit_creation_waits_for_cancellation_admission_before_exit() {
-    use agent_of_empires::daemon::{RuntimeConnection, RuntimeEvent};
+    use aoe_core::daemon::{RuntimeConnection, RuntimeEvent};
     require_tmux!();
     let mut h = TuiTestHarness::new_in_tmp("quit_creation_ack");
     h.stop_daemon_on_drop();
@@ -119,7 +119,7 @@ async fn test_quit_creation_waits_for_cancellation_admission_before_exit() {
     let project = h.project_path();
     h.spawn_tui();
     h.wait_for_runtime_ready();
-    let endpoint = agent_of_empires::daemon::local_unix_endpoint(
+    let endpoint = aoe_core::daemon::local_unix_endpoint(
         app_dir_in(h.home_path()).join("daemon/api.sock"),
         None,
     );

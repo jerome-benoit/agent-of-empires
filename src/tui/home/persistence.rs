@@ -15,7 +15,7 @@ impl HomeView {
 
     pub(super) fn submit_namespace_intent(
         &mut self,
-        mutation: crate::daemon::NamespaceMutation,
+        mutation: aoe_core::daemon::NamespaceMutation,
         intent: NamespaceIntent,
     ) -> anyhow::Result<()> {
         self.ensure_namespace_idle()?;
@@ -25,7 +25,7 @@ impl HomeView {
     }
     pub(super) fn set_group_collapsed(
         &mut self,
-        group: crate::daemon::GroupLocation,
+        group: aoe_core::daemon::GroupLocation,
         collapsed: bool,
         intent: NamespaceIntent,
     ) -> anyhow::Result<()> {
@@ -38,8 +38,8 @@ impl HomeView {
         }
         let result =
             self.session_feed
-                .submit_namespace(crate::daemon::NamespaceMutation::CollapseGroup(
-                    crate::daemon::CollapseGroupBody { group, collapsed },
+                .submit_namespace(aoe_core::daemon::NamespaceMutation::CollapseGroup(
+                    aoe_core::daemon::CollapseGroupBody { group, collapsed },
                 ));
         match result {
             Ok(()) => {
@@ -59,10 +59,10 @@ impl HomeView {
     pub(super) fn canonical_group_location(
         &self,
         path: &str,
-    ) -> anyhow::Result<crate::daemon::GroupLocation> {
+    ) -> anyhow::Result<aoe_core::daemon::GroupLocation> {
         anyhow::ensure!(
-            self.group_by == crate::session::config::GroupByMode::Group
-                && !crate::session::is_synthetic_project_header(path),
+            self.group_by == aoe_core::session::config::GroupByMode::Group
+                && !aoe_core::session::is_synthetic_project_header(path),
             "This is not a manual namespace group"
         );
         let profile = self
@@ -82,7 +82,7 @@ impl HomeView {
                 .is_some_and(|tree| tree.group_exists(path)),
             "The group changed elsewhere; no change submitted"
         );
-        Ok(crate::daemon::GroupLocation {
+        Ok(aoe_core::daemon::GroupLocation {
             profile,
             path: path.to_owned(),
         })
@@ -110,12 +110,12 @@ impl HomeView {
         }
         if let Some(item) = self.flat_items.get(cursor) {
             match item {
-                crate::session::Item::Session { id, .. } => {
+                aoe_core::session::Item::Session { id, .. } => {
                     return self
                         .get_instance(id.as_str())
                         .map(|i| i.source_profile.clone());
                 }
-                crate::session::Item::Group { profile, path, .. } => {
+                aoe_core::session::Item::Group { profile, path, .. } => {
                     if let Some(p) = profile {
                         return Some(p.clone());
                     }
@@ -127,7 +127,7 @@ impl HomeView {
                     let (owner, _) = owners.next()?;
                     return owners.next().is_none().then(|| owner.clone());
                 }
-                crate::session::Item::Suggested { .. } => {}
+                aoe_core::session::Item::Suggested { .. } => {}
             }
         }
         None

@@ -7,10 +7,12 @@ use aoe_plugin_api::PluginManifest;
 use serial_test::serial;
 
 use super::{start_server, ServerConfig};
-use crate::plugin::install::publication_crash::{publish_until_killed, MARKER, PUBLICATION_ID};
-use crate::plugin::install::{begin_operation, check_recovery_evidence, recover_stale_publication};
-use crate::plugin::lockfile::{LockedPlugin, Lockfile};
-use crate::session::{Config, PluginConfig};
+use aoe_core::plugin::install::publication_crash::{publish_until_killed, MARKER, PUBLICATION_ID};
+use aoe_core::plugin::install::{
+    begin_operation, check_recovery_evidence, recover_stale_publication,
+};
+use aoe_core::plugin::lockfile::{LockedPlugin, Lockfile};
+use aoe_core::session::{Config, PluginConfig};
 
 fn metadata() -> (Option<PluginConfig>, Option<LockedPlugin>) {
     let config = Config::load().unwrap().plugins.remove(PUBLICATION_ID);
@@ -30,8 +32,8 @@ async fn publication_restart_child() {
     let Some(home) = std::env::var_os("AOE_PUBLICATION_CRASH_HOME") else {
         return;
     };
-    let _home = crate::session::test_support::isolate_app_dir_at(Path::new(&home));
-    let transaction = crate::daemon::lifecycle::Transaction::try_acquire().unwrap();
+    let _home = aoe_core::session::test_support::isolate_app_dir_at(Path::new(&home));
+    let transaction = aoe_core::daemon::lifecycle::Transaction::try_acquire().unwrap();
     let _lifetime = transaction.lifetime().unwrap();
     start_server(
         ServerConfig {
@@ -40,7 +42,7 @@ async fn publication_restart_child() {
             port: 0,
             core_only: true,
             read_acquisition: false,
-            auth_mode: crate::daemon::serve_launch::AuthMode::None,
+            auth_mode: aoe_core::daemon::serve_launch::AuthMode::None,
             read_only: false,
             remote: false,
             tunnel_name: None,
@@ -65,7 +67,7 @@ async fn publication_restart_child() {
 #[test]
 #[serial]
 fn default_remote_publication_reconciles_after_crash() {
-    use crate::git::test_support::run_git;
+    use aoe_core::git::test_support::run_git;
     use std::io::Read as _;
     use std::os::unix::net::{UnixDatagram, UnixListener};
     use std::time::{Duration, Instant};
@@ -101,8 +103,8 @@ fn default_remote_publication_reconciles_after_crash() {
         ("changed-birth", "install-ready"),
     ] {
         let home = fixture.path().join(case);
-        let _home = crate::session::test_support::isolate_app_dir_at(&home);
-        let app = crate::session::get_app_dir().unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(&home);
+        let app = aoe_core::session::get_app_dir().unwrap();
         let plugins = app.join("plugins");
         let installed = plugins.join(PUBLICATION_ID);
         let backup = plugins.join(format!("{PUBLICATION_ID}.bak"));

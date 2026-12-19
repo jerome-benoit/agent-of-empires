@@ -66,7 +66,7 @@ pub enum PaletteAction {
     JumpToGroup {
         path: String,
         profile: Option<String>,
-        group_by: crate::session::config::GroupByMode,
+        group_by: aoe_core::session::config::GroupByMode,
     },
     ToolSession(String),
     /// Open this http(s) link in the browser.
@@ -102,7 +102,7 @@ pub fn builtin_commands(strict_hotkeys: bool) -> Vec<PaletteCommand> {
         .iter()
         .filter_map(|b| {
             let meta = b.palette.as_ref()?;
-            if b.id == bindings::ActionId::ToggleUnread && !crate::session::unread_enabled() {
+            if b.id == bindings::ActionId::ToggleUnread && !aoe_core::session::unread_enabled() {
                 return None;
             }
             Some(PaletteCommand {

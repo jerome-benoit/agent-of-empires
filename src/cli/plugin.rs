@@ -2,12 +2,12 @@
 
 use std::io::{self, IsTerminal, Write};
 
-use crate::acp::client::{HttpClient, HttpError};
-use crate::daemon::{
+use anyhow::{bail, Context, Result};
+use aoe_core::acp::client::{HttpClient, HttpError};
+use aoe_core::daemon::{
     ApplyUpdateBody, InstallPreviewBody, PluginJobAccepted, PluginJobStatus, StartInstallBody,
 };
-use crate::plugin::install::{UiView, UpdatePreview};
-use anyhow::{bail, Context, Result};
+use aoe_core::plugin::install::{UiView, UpdatePreview};
 use clap::Subcommand;
 
 #[derive(Debug, thiserror::Error)]
@@ -155,21 +155,21 @@ pub async fn run(command: PluginCommands) -> Result<()> {
 }
 
 fn run_hash(path: &str) -> Result<()> {
-    let hash = crate::plugin::integrity::tree_hash(std::path::Path::new(path))?;
+    let hash = aoe_core::plugin::integrity::tree_hash(std::path::Path::new(path))?;
     println!("{hash}");
     Ok(())
 }
 
 fn run_logs(id: &str) -> Result<()> {
-    let dir = crate::session::get_app_dir()?.join("plugin-workers");
-    let Some(path) = crate::plugin::worker_logs::latest(&dir, id) else {
+    let dir = aoe_core::session::get_app_dir()?.join("plugin-workers");
+    let Some(path) = aoe_core::plugin::worker_logs::latest(&dir, id) else {
         anyhow::bail!("no worker log for plugin {id:?}; workers only run under `aoe serve`");
     };
     println!("{}", path.display());
     Ok(())
 }
 
-fn state_label(plugin: &crate::plugin::LoadedPlugin) -> &'static str {
+fn state_label(plugin: &aoe_core::plugin::LoadedPlugin) -> &'static str {
     if !plugin.enabled {
         "disabled"
     } else if plugin.needs_reapproval() {
@@ -180,7 +180,7 @@ fn state_label(plugin: &crate::plugin::LoadedPlugin) -> &'static str {
 }
 
 fn run_list() -> Result<()> {
-    let registry = crate::plugin::registry();
+    let registry = aoe_core::plugin::registry();
     if registry.all().is_empty() {
         println!("No plugins installed.");
     } else {
@@ -202,7 +202,7 @@ fn run_list() -> Result<()> {
 }
 
 fn run_info(id: &str) -> Result<()> {
-    let registry = crate::plugin::registry();
+    let registry = aoe_core::plugin::registry();
     let Some(plugin) = registry.get(id) else {
         anyhow::bail!("unknown plugin {id:?}; see `aoe plugin list`");
     };
@@ -254,15 +254,17 @@ fn run_info(id: &str) -> Result<()> {
 async fn run_set_enabled(id: &str, enabled: bool) -> Result<()> {
     let result = async {
         let endpoint = crate::cli::daemon_start::require_daemon().await?;
-        crate::acp::client::HttpClient::new(endpoint)?
+        aoe_core::acp::client::HttpClient::new(endpoint)?
             .set_plugin_enabled(id, enabled)
             .await?;
         Ok::<(), anyhow::Error>(())
     }
     .await;
-    if id == "aoe.web" && result.is_err() && crate::acp::client::discovery::discover_env().is_none()
+    if id == "aoe.web"
+        && result.is_err()
+        && aoe_core::acp::client::discovery::discover_env().is_none()
     {
-        result.map_err(crate::plugin::install::web_toggle_error)?;
+        result.map_err(aoe_core::plugin::install::web_toggle_error)?;
     } else {
         result?;
     }
@@ -311,7 +313,7 @@ fn disclose(
         if let Some(line) = integration
             .launch
             .as_ref()
-            .and_then(crate::plugin::agent_integration::launch_env_line)
+            .and_then(aoe_core::plugin::agent_integration::launch_env_line)
         {
             println!("{line}");
         }
@@ -320,7 +322,7 @@ fn disclose(
 }
 
 async fn run_install(source: &str, yes: bool, dev: bool) -> Result<()> {
-    use crate::plugin::source::PluginSource;
+    use aoe_core::plugin::source::PluginSource;
 
     let endpoint = crate::cli::daemon_start::require_daemon().await?;
     let source = match PluginSource::parse(source)? {
@@ -380,7 +382,9 @@ async fn run_update(id: &str, yes: bool) -> Result<()> {
     let client = HttpClient::new(endpoint)?;
     let preview = match client.preview_plugin_update(id).await {
         Ok(preview) => preview,
-        Err(error @ HttpError::Daemon(crate::daemon::DaemonClientError::AuthenticatedDecode)) => {
+        Err(
+            error @ HttpError::Daemon(aoe_core::daemon::DaemonClientError::AuthenticatedDecode),
+        ) => {
             return Err(error).context(
                 "Plugin preview response is incompatible or malformed; no update was submitted. Check the Client and Daemon versions, then upgrade and restart the Daemon on its host with `aoe serve --restart`, or restart its foreground process or service manager",
             );
@@ -456,7 +460,7 @@ fn submission(
             HttpError::Unauthorized | HttpError::ReadOnly | HttpError::LocalPluginSourceRequired
                 | HttpError::PluginJobActive
                 | HttpError::PluginAlreadyInstalled
-                | HttpError::Daemon(crate::daemon::DaemonClientError::InvalidPathSegment)
+                | HttpError::Daemon(aoe_core::daemon::DaemonClientError::InvalidPathSegment)
         ) || matches!(&error, HttpError::Server { status, .. }
             if status.is_client_error() && *status != reqwest::StatusCode::REQUEST_TIMEOUT) => Err(error.into()),
         Err(error) => Err(error).context(
@@ -507,7 +511,7 @@ async fn observe_job(client: &HttpClient, id: &str) -> Result<()> {
 }
 
 async fn run_discover(query: Option<&str>) -> Result<()> {
-    let results = crate::plugin::discover::discover(query).await?;
+    let results = aoe_core::plugin::discover::discover(query).await?;
     if results.is_empty() {
         println!("No plugins found on the `aoe-plugin` topic.");
         return Ok(());
@@ -528,7 +532,7 @@ async fn run_discover(query: Option<&str>) -> Result<()> {
 }
 
 async fn run_outdated() -> Result<()> {
-    let statuses = crate::plugin::update_check::outdated().await;
+    let statuses = aoe_core::plugin::update_check::outdated().await;
     if statuses.is_empty() {
         println!("No external plugins installed.");
         return Ok(());
@@ -568,12 +572,12 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn no_update_repairs_files_and_rejects_a_source_changed_after_preview() {
-        use crate::git::test_support::run_git;
-        use crate::session::test_support::EnvGuard;
+        use aoe_core::git::test_support::run_git;
+        use aoe_core::session::test_support::EnvGuard;
         use futures_util::FutureExt;
 
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let repositories = tempfile::tempdir().unwrap();
         let repository = repositories.path().join("acme/repair.git");
         std::fs::create_dir_all(&repository).unwrap();
@@ -631,30 +635,32 @@ mod tests {
         ]);
         let outcome = std::panic::AssertUnwindSafe(async {
             let source = "gh:acme/repair@main";
-            crate::plugin::install::install(source, true, false)
+            aoe_core::plugin::install::install(source, true, false)
                 .await
                 .unwrap();
-            crate::plugin::install::set_enabled("acme.repair", false).unwrap();
+            aoe_core::plugin::install::set_enabled("acme.repair", false).unwrap();
             assert!(matches!(
-                crate::plugin::install::preview_update("acme.repair", false)
+                aoe_core::plugin::install::preview_update("acme.repair", false)
                     .await
                     .unwrap(),
                 UpdatePreview::NoUpdate { .. }
             ));
-            let installed = crate::plugin::plugins_dir()
+            let installed = aoe_core::plugin::plugins_dir()
                 .unwrap()
                 .join("acme.repair/worker.js");
             std::fs::remove_file(&installed).unwrap();
             run_update("acme.repair", true).await.unwrap();
             assert_eq!(std::fs::read(&installed).unwrap(), b"approved worker bytes");
             assert_eq!(submissions.load(Ordering::SeqCst), 1);
-            let config = crate::session::Config::load().unwrap();
+            let config = aoe_core::session::Config::load().unwrap();
             let entry = &config.plugins["acme.repair"];
             assert!(!entry.enabled);
             assert!(!entry.dev);
             assert_eq!(entry.source.as_deref(), Some(source));
             let before_entry = serde_json::to_value(entry).unwrap();
-            let lock_path = crate::session::get_app_dir().unwrap().join("plugins.lock");
+            let lock_path = aoe_core::session::get_app_dir()
+                .unwrap()
+                .join("plugins.lock");
             let before_lock = std::fs::read(&lock_path).unwrap();
 
             std::fs::remove_file(&installed).unwrap();
@@ -676,7 +682,7 @@ mod tests {
             assert!(!installed.exists());
             assert_eq!(
                 serde_json::to_value(
-                    &crate::session::Config::load().unwrap().plugins["acme.repair"]
+                    &aoe_core::session::Config::load().unwrap().plugins["acme.repair"]
                 )
                 .unwrap(),
                 before_entry
@@ -696,7 +702,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn uncertain_plugin_operations_are_not_resubmitted() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for lost_reply in [true, false] {
             let calls = Arc::new(AtomicUsize::new(0));
             let mutations = calls.clone();
@@ -726,7 +732,7 @@ mod tests {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let serve = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-            let _env = crate::session::test_support::EnvGuard::set(&[
+            let _env = aoe_core::session::test_support::EnvGuard::set(&[
                 ("AOE_DAEMON_URL", format!("http://{address}")),
                 ("AOE_DAEMON_TOKEN", String::new()),
                 ("AOE_DAEMON_PASSPHRASE", String::new()),
@@ -751,17 +757,17 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn inspection_and_preview_keep_endpoint_and_approval_boundaries() {
-        use crate::session::test_support::EnvGuard;
+        use aoe_core::session::test_support::EnvGuard;
         use std::os::unix::ffi::OsStringExt;
 
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let _credentials = EnvGuard::unset(&[
             "AOE_DAEMON_URL",
             "AOE_DAEMON_TOKEN",
             "AOE_DAEMON_PASSPHRASE",
         ]);
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
         let source = tempfile::tempdir().unwrap();
         std::fs::write(source.path().join("file"), b"local source").unwrap();
         for value in [
@@ -854,7 +860,7 @@ mod tests {
                 matches!(
                     error.downcast_ref::<HttpError>(),
                     Some(HttpError::Daemon(
-                        crate::daemon::DaemonClientError::AuthenticatedDecode
+                        aoe_core::daemon::DaemonClientError::AuthenticatedDecode
                     ))
                 ),
                 "{error:?}"

@@ -1,7 +1,7 @@
 //! Integration tests for repo config loading, the trust system, and resolving
 //! the repo layer against saved profile config.
 
-use agent_of_empires::session::config::repo_config::{
+use aoe_core::session::config::repo_config::{
     check_repo_trust, resolve_config_with_repo, trust_repo, TrustSurface,
 };
 use serial_test::serial;
@@ -77,13 +77,12 @@ fn repo_layer_resolves_only_repo_settable_fields() {
     let temp_home = TempDir::new().unwrap();
     let _home = set_temp_home(temp_home.path());
 
-    let profile: agent_of_empires::session::ProfileConfig =
-        serde_json::from_value(serde_json::json!({
-            "sandbox": {"environment": ["GH_TOKEN=$AOE_GH_TOKEN"]},
-            "worktree": {"bare_repo_path_template": "../{branch}"}
-        }))
-        .unwrap();
-    agent_of_empires::session::save_profile_config("default", &profile).unwrap();
+    let profile: aoe_core::session::ProfileConfig = serde_json::from_value(serde_json::json!({
+        "sandbox": {"environment": ["GH_TOKEN=$AOE_GH_TOKEN"]},
+        "worktree": {"bare_repo_path_template": "../{branch}"}
+    }))
+    .unwrap();
+    aoe_core::session::save_profile_config("default", &profile).unwrap();
 
     let repo = setup_repo_config(
         r#"
@@ -103,7 +102,7 @@ auto_cleanup = false
     );
 
     let config = resolve_config_with_repo("default", repo.path()).unwrap();
-    let defaults = agent_of_empires::session::config::WorktreeConfig::default();
+    let defaults = aoe_core::session::config::WorktreeConfig::default();
 
     assert_eq!(config.sandbox.volume_ignores, vec![".venv", "node_modules"]);
     assert_eq!(config.sandbox.environment, vec!["GH_TOKEN=$AOE_GH_TOKEN"]);
@@ -137,14 +136,12 @@ auto_cleanup = false
 #[serial]
 #[cfg(unix)]
 fn test_project_path_that_resolves_to_global_config_is_not_a_repo_config() {
-    use agent_of_empires::session::config::repo_config::{
-        load_repo_config, save_repo_config, RepoConfig,
-    };
+    use aoe_core::session::config::repo_config::{load_repo_config, save_repo_config, RepoConfig};
 
     let temp_home = TempDir::new().unwrap();
     let _home = set_temp_home(temp_home.path());
 
-    let app_dir = agent_of_empires::session::get_app_dir().unwrap();
+    let app_dir = aoe_core::session::get_app_dir().unwrap();
     let global_config = app_dir.join("config.toml");
     let global_content =
         "[session]\ndefault_tool = \"claude\"\n\n[logging]\ndefault_level = \"debug\"\n";
@@ -182,8 +179,7 @@ fn test_project_path_that_resolves_to_global_config_is_not_a_repo_config() {
 fn test_empty_project_path_ignores_the_launch_directory() {
     let tmp = setup_repo_config("[session]\ndefault_tool = \"codex\"\n");
     let cwd = crate::common::CwdGuard::set(tmp.path());
-    let loaded =
-        agent_of_empires::session::config::repo_config::load_repo_config(std::path::Path::new(""));
+    let loaded = aoe_core::session::config::repo_config::load_repo_config(std::path::Path::new(""));
     drop(cwd);
 
     assert!(
@@ -205,10 +201,9 @@ fn test_empty_project_path_ignores_the_launch_directory() {
     .unwrap();
 
     let cwd = crate::common::CwdGuard::set(worktree.path());
-    let source = agent_of_empires::session::config::repo_config::repo_config_source_path(
-        std::path::Path::new(""),
-    );
-    let loaded = agent_of_empires::session::config::repo_config::load_repo_config(&source);
+    let source =
+        aoe_core::session::config::repo_config::repo_config_source_path(std::path::Path::new(""));
+    let loaded = aoe_core::session::config::repo_config::load_repo_config(&source);
     drop(cwd);
 
     assert_eq!(

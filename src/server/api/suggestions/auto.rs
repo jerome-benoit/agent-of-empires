@@ -87,7 +87,7 @@ pub(super) fn eligible(prefill: &serde_json::Value) -> Result<String, String> {
 /// What Start would need from the user, as the note saying so; `Ok` with the
 /// Project's path when nothing.
 fn needs_nothing(
-    host: &crate::plugin::host::PluginHost,
+    host: &aoe_core::plugin::host::PluginHost,
     provider: &Provider,
     id: &str,
     profile: &str,
@@ -100,7 +100,7 @@ fn needs_nothing(
         Ok(Some(Err(PrepareRefusal::PromptTooLong))) => {
             return Err(format!(
                 "its prompt exceeds {} bytes",
-                crate::session::MAX_INITIAL_PROMPT_BYTES
+                aoe_core::session::MAX_INITIAL_PROMPT_BYTES
             ))
         }
         Ok(Some(Err(PrepareRefusal::Registry(error)))) => {
@@ -120,7 +120,7 @@ fn needs_nothing(
 /// The admitted Project of an auto start, as the Session's own path: the same
 /// path a start in place uses. A worktree Session's own path is the worktree it
 /// was given, so a row adopted without one falls back to the repo it came from.
-fn project_of(instance: &crate::session::Instance) -> &str {
+fn project_of(instance: &aoe_core::session::Instance) -> &str {
     instance
         .worktree_info
         .as_ref()
@@ -143,8 +143,8 @@ fn project_of(instance: &crate::session::Instance) -> &str {
 /// crash's, and the Session's own state decides instead.
 fn holds_slot(
     start: &suggestions::AutoSession,
-    instances: &[crate::session::Instance],
-    deliverable: &impl Fn(&str, &crate::session::PendingInitialTurn) -> bool,
+    instances: &[aoe_core::session::Instance],
+    deliverable: &impl Fn(&str, &aoe_core::session::PendingInitialTurn) -> bool,
 ) -> bool {
     if start.pending && suggestions::is_starting(&start.session_id) {
         return true;
@@ -166,10 +166,10 @@ fn holds_slot(
 /// A first turn still queued for delivery, which its create or a retry will
 /// soon send. A stopped Session or a turn the drains suppress holds nothing.
 fn queued_first_turn(
-    instance: &crate::session::Instance,
-    deliverable: &impl Fn(&str, &crate::session::PendingInitialTurn) -> bool,
+    instance: &aoe_core::session::Instance,
+    deliverable: &impl Fn(&str, &aoe_core::session::PendingInitialTurn) -> bool,
 ) -> bool {
-    instance.status != crate::session::Status::Stopped
+    instance.status != aoe_core::session::Status::Stopped
         && instance
             .pending_initial_turn
             .as_ref()
@@ -177,17 +177,17 @@ fn queued_first_turn(
 }
 
 /// A delivered first turn whose completion has not been observed yet.
-fn handed_off_first_turn(instance: &crate::session::Instance) -> bool {
+fn handed_off_first_turn(instance: &aoe_core::session::Instance) -> bool {
     instance
         .first_turn_handoff
         .as_ref()
         .is_some_and(|handoff| handoff.delivered && !handoff.expired())
         && matches!(
             instance.status,
-            crate::session::Status::Idle
-                | crate::session::Status::Unknown
-                | crate::session::Status::Starting
-                | crate::session::Status::Creating
+            aoe_core::session::Status::Idle
+                | aoe_core::session::Status::Unknown
+                | aoe_core::session::Status::Starting
+                | aoe_core::session::Status::Creating
         )
 }
 
@@ -195,8 +195,8 @@ fn handed_off_first_turn(instance: &crate::session::Instance) -> bool {
 /// the daemon no longer runs, or one parked by the user, holds no slot.
 fn in_flight_per_project(
     started: &[suggestions::AutoSession],
-    instances: &[crate::session::Instance],
-    deliverable: &impl Fn(&str, &crate::session::PendingInitialTurn) -> bool,
+    instances: &[aoe_core::session::Instance],
+    deliverable: &impl Fn(&str, &aoe_core::session::PendingInitialTurn) -> bool,
 ) -> HashMap<String, usize> {
     let mut counts: HashMap<String, usize> = HashMap::new();
     for start in started
@@ -224,7 +224,7 @@ fn in_flight_per_project(
 /// its row, however long its create runs.
 fn stale_attributions(
     started: &[suggestions::AutoSession],
-    instances: &[crate::session::Instance],
+    instances: &[aoe_core::session::Instance],
 ) -> Vec<String> {
     started
         .iter()
@@ -249,7 +249,8 @@ async fn stale_in_a_complete_inventory(
     let _publication = state.publication.read().await;
     let instances = state.instances.read().await;
     let gone = stale_attributions(started, &instances);
-    (*state.canonical_health.read().await == crate::daemon::RuntimeHealth::Healthy).then_some(gone)
+    (*state.canonical_health.read().await == aoe_core::daemon::RuntimeHealth::Healthy)
+        .then_some(gone)
 }
 
 /// The error code and message of a refused or failed start.
@@ -265,7 +266,7 @@ async fn failure(response: axum::response::Response) -> (String, String) {
 }
 
 async fn run<T: Send + 'static>(
-    host: &Arc<crate::plugin::host::PluginHost>,
+    host: &Arc<aoe_core::plugin::host::PluginHost>,
     f: impl FnOnce(&rusqlite::Connection, &str) -> T + Send + 'static,
 ) -> Option<T> {
     let host = host.clone();
@@ -364,7 +365,7 @@ async fn sweep_pass(
 
 async fn sweep_criterion(
     state: &Arc<AppState>,
-    host: &Arc<crate::plugin::host::PluginHost>,
+    host: &Arc<aoe_core::plugin::host::PluginHost>,
     provider: &Provider,
     profile: &str,
     (criterion, start): (&str, suggestions::AutoStart),
@@ -452,9 +453,10 @@ async fn sweep_criterion(
                     // while this pass awaited a create holds a slot too.
                     let held = {
                         let instances = state.instances.read().await;
-                        let deliverable = |id: &str, turn: &crate::session::PendingInitialTurn| {
-                            state.session_service.turn_is_deliverable(id, turn)
-                        };
+                        let deliverable =
+                            |id: &str, turn: &aoe_core::session::PendingInitialTurn| {
+                                state.session_service.turn_is_deliverable(id, turn)
+                            };
                         in_flight_per_project(&started, &instances, &deliverable)
                             .get(&path)
                             .copied()
@@ -613,15 +615,15 @@ mod tests {
         }
     }
 
-    fn running_instance(id: &str, main_repo: Option<&str>) -> crate::session::Instance {
-        let mut instance = crate::session::Instance::new("live", "/tmp/aoe-worktree/live");
+    fn running_instance(id: &str, main_repo: Option<&str>) -> aoe_core::session::Instance {
+        let mut instance = aoe_core::session::Instance::new("live", "/tmp/aoe-worktree/live");
         instance.id = id.into();
-        instance.status = crate::session::Status::Running;
-        instance.worktree_info = main_repo.map(|main_repo_path| crate::session::WorktreeInfo {
+        instance.status = aoe_core::session::Status::Running;
+        instance.worktree_info = main_repo.map(|main_repo_path| aoe_core::session::WorktreeInfo {
             branch: "b".into(),
             main_repo_path: main_repo_path.into(),
             managed_by_aoe: false,
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             base_branch: None,
         });
         instance
@@ -652,7 +654,7 @@ mod tests {
     /// does a Session whose first turn was queued or delivered and not finished.
     #[test]
     fn an_admitted_session_holds_its_project_until_its_first_turn_ends() {
-        let held = |start: &suggestions::AutoSession, instances: &[crate::session::Instance]| {
+        let held = |start: &suggestions::AutoSession, instances: &[aoe_core::session::Instance]| {
             in_flight_per_project(std::slice::from_ref(start), instances, &|_, _| true)
         };
         let one = HashMap::from([(String::from("/repos/main"), 1)]);
@@ -670,8 +672,8 @@ mod tests {
 
         // Persisted, but Idle until its task reaches the worker.
         let mut idle = running_instance("s", None);
-        idle.status = crate::session::Status::Idle;
-        idle.pending_initial_turn = Some(crate::session::PendingInitialTurn::for_test("fix it"));
+        idle.status = aoe_core::session::Status::Idle;
+        idle.pending_initial_turn = Some(aoe_core::session::PendingInitialTurn::for_test("fix it"));
         let settled = suggestions::AutoSession {
             pending: false,
             ..pending("s")
@@ -685,7 +687,7 @@ mod tests {
         // A stopped Session's queued turn has nobody to deliver it, even without
         // the structured stop's dormant marker.
         let mut stopped = idle.clone();
-        stopped.status = crate::session::Status::Stopped;
+        stopped.status = aoe_core::session::Status::Stopped;
         assert_eq!(
             held(&settled, std::slice::from_ref(&stopped)),
             HashMap::new(),
@@ -704,8 +706,8 @@ mod tests {
 
         // An early idle-looking poll before the turn starts keeps the slot until
         // the delivery bound expires.
-        idle.status = crate::session::Status::Idle;
-        idle.note_terminal_first_turn_status(crate::session::Status::Starting);
+        idle.status = aoe_core::session::Status::Idle;
+        idle.note_terminal_first_turn_status(aoe_core::session::Status::Starting);
         assert_eq!(
             held(&settled, std::slice::from_ref(&idle)),
             one,
@@ -713,10 +715,10 @@ mod tests {
         );
 
         // The turn began and ended.
-        idle.status = crate::session::Status::Running;
-        idle.note_terminal_first_turn_status(crate::session::Status::Idle);
-        idle.status = crate::session::Status::Idle;
-        idle.note_terminal_first_turn_status(crate::session::Status::Running);
+        idle.status = aoe_core::session::Status::Running;
+        idle.note_terminal_first_turn_status(aoe_core::session::Status::Idle);
+        idle.status = aoe_core::session::Status::Idle;
+        idle.note_terminal_first_turn_status(aoe_core::session::Status::Running);
         assert_eq!(
             held(&settled, std::slice::from_ref(&idle)),
             HashMap::new(),
@@ -726,12 +728,12 @@ mod tests {
         // A turn that starts and ends between terminal polls still frees it once
         // the delivery bound expires.
         let mut missed = running_instance("s", None);
-        missed.status = crate::session::Status::Idle;
+        missed.status = aoe_core::session::Status::Idle;
         missed.arm_first_turn_handoff("turn");
         missed.mark_first_turn_delivered();
         missed.first_turn_handoff.as_mut().unwrap().delivered_at = Some(
             std::time::Instant::now()
-                .checked_sub(crate::session::FirstTurnHandoff::MAX_AGE)
+                .checked_sub(aoe_core::session::FirstTurnHandoff::MAX_AGE)
                 .unwrap(),
         );
         assert_eq!(
@@ -739,12 +741,12 @@ mod tests {
             HashMap::new(),
             "the expired claim frees a turn the poll never saw active"
         );
-        missed.note_terminal_first_turn_status(crate::session::Status::Idle);
+        missed.note_terminal_first_turn_status(aoe_core::session::Status::Idle);
         assert!(missed.first_turn_handoff.is_none());
 
         // An unclassifiable status releases the claim at the same bound.
         let mut unknown = running_instance("s", None);
-        unknown.status = crate::session::Status::Unknown;
+        unknown.status = aoe_core::session::Status::Unknown;
         unknown.arm_first_turn_handoff("turn");
         unknown.mark_first_turn_delivered();
         assert_eq!(
@@ -754,7 +756,7 @@ mod tests {
         );
         unknown.first_turn_handoff.as_mut().unwrap().delivered_at = Some(
             std::time::Instant::now()
-                .checked_sub(crate::session::FirstTurnHandoff::MAX_AGE)
+                .checked_sub(aoe_core::session::FirstTurnHandoff::MAX_AGE)
                 .unwrap(),
         );
         assert_eq!(
@@ -762,12 +764,12 @@ mod tests {
             HashMap::new(),
             "an expired Unknown claim releases the slot"
         );
-        unknown.note_terminal_first_turn_status(crate::session::Status::Unknown);
+        unknown.note_terminal_first_turn_status(aoe_core::session::Status::Unknown);
         assert!(unknown.first_turn_handoff.is_none());
 
         // A completed structured turn releases its marker on the Idle event.
         let mut structured = running_instance("s", None);
-        structured.status = crate::session::Status::Idle;
+        structured.status = aoe_core::session::Status::Idle;
         structured.arm_first_turn_handoff("turn");
         structured.mark_first_turn_delivered();
         structured.note_structured_first_turn_status();
@@ -779,10 +781,10 @@ mod tests {
 
         // A stopped Session frees the slot its handoff held.
         let mut handed = running_instance("s", None);
-        handed.status = crate::session::Status::Idle;
+        handed.status = aoe_core::session::Status::Idle;
         handed.arm_first_turn_handoff("turn");
         handed.mark_first_turn_delivered();
-        handed.status = crate::session::Status::Stopped;
+        handed.status = aoe_core::session::Status::Stopped;
         assert_eq!(
             held(&settled, std::slice::from_ref(&handed)),
             HashMap::new(),
@@ -791,8 +793,9 @@ mod tests {
 
         // A turn that failed delivery is not queued work, so it holds nothing.
         let mut failed = running_instance("s", None);
-        failed.status = crate::session::Status::Idle;
-        failed.pending_initial_turn = Some(crate::session::PendingInitialTurn::for_test("fix it"));
+        failed.status = aoe_core::session::Status::Idle;
+        failed.pending_initial_turn =
+            Some(aoe_core::session::PendingInitialTurn::for_test("fix it"));
         failed.pending_initial_turn.as_mut().unwrap().error =
             Some("the agent never reached its prompt".into());
         assert_eq!(
@@ -803,7 +806,7 @@ mod tests {
 
         // A failed launch retries its queued turn once a worker is live, so it
         // keeps the slot its retry will need.
-        failed.status = crate::session::Status::Error;
+        failed.status = aoe_core::session::Status::Error;
         failed.pending_initial_turn.as_mut().unwrap().error = None;
         assert_eq!(
             held(&settled, std::slice::from_ref(&failed)),
@@ -823,7 +826,7 @@ mod tests {
         );
 
         // A stop leaves the turn queued but dormant, and nothing delivers it.
-        failed.status = crate::session::Status::Stopped;
+        failed.status = aoe_core::session::Status::Stopped;
         failed.mark_idle_dormant();
         assert_eq!(
             held(&settled, std::slice::from_ref(&failed)),
@@ -833,7 +836,8 @@ mod tests {
 
         // A Session the user parked keeps no slot, even with a task queued.
         let mut parked = idle;
-        parked.pending_initial_turn = Some(crate::session::PendingInitialTurn::for_test("fix it"));
+        parked.pending_initial_turn =
+            Some(aoe_core::session::PendingInitialTurn::for_test("fix it"));
         parked.trash();
         assert_eq!(
             held(&settled, std::slice::from_ref(&parked)),

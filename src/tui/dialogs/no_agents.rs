@@ -110,7 +110,7 @@ impl NoAgentsDialog {
         content.extend(
             ["claude", "codex", "gemini"]
                 .into_iter()
-                .filter_map(crate::agents::labels_for)
+                .filter_map(aoe_core::agents::labels_for)
                 .map(|(name, hint)| {
                     Line::from(vec![
                         Span::styled(

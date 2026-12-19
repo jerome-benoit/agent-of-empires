@@ -1,7 +1,7 @@
 //! Rebuilding structured session rows from the live worker registry when
 //! the stored rows disagree with it.
 
-use crate::session::Instance;
+use aoe_core::session::Instance;
 use std::sync::Arc;
 
 use super::state::AppState;
@@ -15,10 +15,10 @@ pub(super) struct StructuredRowRepair {
 }
 
 pub(super) type LiveStructuredWorkerRecord =
-    (crate::process::worker_registry::WorkerRecord, String);
+    (aoe_core::process::worker_registry::WorkerRecord, String);
 
 pub(super) fn live_structured_worker_records() -> Vec<LiveStructuredWorkerRecord> {
-    use crate::process::worker_registry::{self, is_record_live};
+    use aoe_core::process::worker_registry::{self, is_record_live};
 
     let records = match worker_registry::list() {
         Ok(records) => records,
@@ -75,7 +75,7 @@ pub(super) fn repair_structured_rows_from_live_workers(
                 "repairing structured session row with mismatched ACP session id"
             );
         }
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
         if inst.agent_name.is_none() && !record.agent_key.is_empty() {
             inst.agent_name = Some(record.agent_key.clone());
         }
@@ -106,7 +106,7 @@ pub(super) async fn persist_structured_row_repairs(
     repairs: Vec<StructuredRowRepair>,
     fresh: &mut Vec<Instance>,
     metadata: &mut super::reload::CanonicalMetadata,
-    transition: &Arc<crate::session::StorageTransition>,
+    transition: &Arc<aoe_core::session::StorageTransition>,
     _publication: &tokio::sync::RwLockWriteGuard<'_, ()>,
 ) -> Result<(), super::reload::ReloadFailure> {
     let mut by_profile: std::collections::HashMap<String, Vec<StructuredRowRepair>> =
@@ -122,14 +122,14 @@ pub(super) async fn persist_structured_row_repairs(
         let storage_profile = profile.clone();
         let transition = transition.clone();
         let saved = tokio::task::spawn_blocking(move || {
-            let storage = crate::session::Storage::open(&storage_profile, file_watch)?;
+            let storage = aoe_core::session::Storage::open(&storage_profile, file_watch)?;
             transition.update_with_snapshot(&storage, |all, _groups| {
                 for repair in repairs {
                     let inst = all
                         .iter_mut()
                         .find(|i| i.id == repair.session_id)
                         .ok_or_else(|| anyhow::anyhow!("structured repair target disappeared"))?;
-                    inst.view = crate::session::View::Structured;
+                    inst.view = aoe_core::session::View::Structured;
                     if inst.agent_name.is_none() {
                         inst.agent_name = repair.agent_name;
                     }
@@ -156,8 +156,8 @@ pub(super) async fn persist_structured_row_repairs(
             Err(error) => error.into(),
         };
         return Err(super::reload::ReloadFailure {
-            health: crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::ProfileData,
+            health: aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                 profiles: vec![profile],
             },
             source: error,
@@ -174,16 +174,16 @@ mod tests {
     #[serial_test::serial]
     fn repair_structured_rows_from_live_workers_restores_structured_session_rows() {
         let temp = tempfile::TempDir::with_prefix_in("aoe-repair-", "/tmp").expect("tempdir");
-        let _app_dir = crate::session::test_support::isolate_app_dir_at(temp.path());
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
 
         // A live worker registry record per session id, with the model and ACP session
         // id the repair reads back.
         let save_worker = |id: &str, model: Option<&str>, acp_session_id: Option<&str>| {
-            let socket_path = crate::process::worker_registry::workers_dir()
+            let socket_path = aoe_core::process::worker_registry::workers_dir()
                 .expect("workers dir")
                 .join(format!("{id}.sock"));
-            crate::process::worker_registry::touch_live_socket(&socket_path);
-            let record = crate::process::worker_registry::WorkerRecord::new(
+            aoe_core::process::worker_registry::touch_live_socket(&socket_path);
+            let record = aoe_core::process::worker_registry::WorkerRecord::new(
                 id.to_string(),
                 std::process::id(),
                 socket_path,
@@ -196,7 +196,7 @@ mod tests {
                 acp_session_id.map(str::to_string),
                 Some("default".to_string()),
             );
-            crate::process::worker_registry::save(&record).expect("save worker record");
+            aoe_core::process::worker_registry::save(&record).expect("save worker record");
         };
         save_worker("repair-live", Some("gpt-5"), Some("acp-session-1"));
         save_worker("repair-existing", Some("gpt-5"), Some("acp-session-2"));
@@ -223,18 +223,18 @@ mod tests {
         assert_eq!(repairs.len(), 2);
         assert_eq!(repairs[0].session_id, "repair-live");
         assert_eq!(repairs[0].acp_session_id, "acp-session-1");
-        assert_eq!(rows[0].view, crate::session::View::Structured);
+        assert_eq!(rows[0].view, aoe_core::session::View::Structured);
         assert_eq!(rows[0].agent_name.as_deref(), Some("codex"));
         assert_eq!(rows[0].agent_model.as_deref(), Some("gpt-5"));
         assert_eq!(rows[0].acp_session_id.as_deref(), Some("acp-session-1"));
         assert_eq!(rows[0].acp_load_session_capable, None);
-        assert_eq!(rows[1].view, crate::session::View::Structured);
+        assert_eq!(rows[1].view, aoe_core::session::View::Structured);
         assert_eq!(rows[1].agent_name.as_deref(), Some("custom-agent"));
         assert_eq!(rows[1].agent_model.as_deref(), Some("custom-model"));
         assert_eq!(rows[1].acp_session_id.as_deref(), Some("acp-session-2"));
-        assert_eq!(rows[2].view, crate::session::View::Terminal);
+        assert_eq!(rows[2].view, aoe_core::session::View::Terminal);
         assert_eq!(rows[2].acp_session_id, None);
-        assert_eq!(rows[3].view, crate::session::View::Terminal);
+        assert_eq!(rows[3].view, aoe_core::session::View::Terminal);
         assert_eq!(rows[3].acp_session_id, None);
     }
 }

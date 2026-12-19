@@ -4,13 +4,13 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::acp::client::http::{SandboxImageAvailability, SandboxImageStatus};
-use crate::acp::client::{HttpClient, HttpError, ManagerError};
-use crate::containers::image_pull::PullState;
-use crate::containers::image_update::ImageUpdate;
-use crate::containers::pull_progress::ProgressSnapshot;
-use crate::daemon::DaemonEndpoint;
 use crate::tui::home::update_bar::{DrawnPull, PullLine};
+use aoe_core::acp::client::http::{SandboxImageAvailability, SandboxImageStatus};
+use aoe_core::acp::client::{HttpClient, HttpError, ManagerError};
+use aoe_core::containers::image_pull::PullState;
+use aoe_core::containers::image_update::ImageUpdate;
+use aoe_core::containers::pull_progress::ProgressSnapshot;
+use aoe_core::daemon::DaemonEndpoint;
 
 const START_UNANSWERED: &str =
     "Couldn't start the sandbox image download: the Daemon didn't answer.";
@@ -108,7 +108,7 @@ pub(crate) enum PullSource {
 
 impl PullSource {
     pub(crate) async fn locate() -> Self {
-        Self::from_lookup(crate::acp::client::locate_daemon().await)
+        Self::from_lookup(aoe_core::acp::client::locate_daemon().await)
     }
 
     fn from_lookup(lookup: Result<DaemonEndpoint, ManagerError>) -> Self {
@@ -255,7 +255,7 @@ async fn daemon(
             }
         }
         Err(error) if is_unknown_image(&error) => PullReport::UnknownImage.into(),
-        Err(error) if is_code(&error, crate::daemon::ApiErrorCode::PullReplaced) => {
+        Err(error) if is_code(&error, aoe_core::daemon::ApiErrorCode::PullReplaced) => {
             PullReport::Replaced.into()
         }
         Err(error) if is_refusal(&error) => PullReport::Gated { command: None }.into(),
@@ -267,18 +267,18 @@ async fn daemon(
 /// pulls turned off; its code says which. A 403 without one of those codes came from
 /// something else in the way, so it reads as no answer.
 fn is_refusal(error: &HttpError) -> bool {
-    use crate::daemon::ApiErrorCode;
+    use aoe_core::daemon::ApiErrorCode;
     matches!(error, HttpError::ReadOnly)
         || is_code(error, ApiErrorCode::CityhallMode)
         || is_code(error, ApiErrorCode::PullDisabled)
 }
 
 fn is_unknown_image(error: &HttpError) -> bool {
-    is_code(error, crate::daemon::ApiErrorCode::UnknownImage)
+    is_code(error, aoe_core::daemon::ApiErrorCode::UnknownImage)
 }
 
 /// The client classifies by the `AoE-Error-Code` header and keeps only that code as `body`.
-fn is_code(error: &HttpError, code: crate::daemon::ApiErrorCode) -> bool {
+fn is_code(error: &HttpError, code: aoe_core::daemon::ApiErrorCode) -> bool {
     matches!(error, HttpError::Server { status, body }
         if *status == code.status() && body == code.as_str())
 }
@@ -715,7 +715,7 @@ fn is_other(outcome_flight: Option<u64>, watched: Option<u64>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::containers::image_pull;
+    use aoe_core::containers::image_pull;
     use std::time::Instant;
 
     fn running(done: u32) -> PullReport {
@@ -1019,7 +1019,7 @@ mod tests {
         let located = AtomicUsize::new(0);
         let locate = || async {
             located.fetch_add(1, Ordering::SeqCst);
-            let endpoint = crate::daemon::local_unix_endpoint(socket.clone(), None);
+            let endpoint = aoe_core::daemon::local_unix_endpoint(socket.clone(), None);
             PullSource::Daemon(HttpClient::new(endpoint).unwrap())
         };
         let source = SharedSource::default();

@@ -18,7 +18,7 @@ fn json_out(h: &TuiTestHarness, args: &[&str]) -> Value {
 
 /// The tmux session name aoe derives for a session.
 fn tmux_name(session_id: &str, title: &str) -> String {
-    agent_of_empires::tmux::Session::generate_name(session_id, title)
+    aoe_core::tmux::Session::generate_name(session_id, title)
 }
 
 fn add_restartable_session(h: &TuiTestHarness, project: &Path, title: &str) -> String {
@@ -1365,7 +1365,7 @@ fn cli_set_worktree_name_edits_the_selected_profiles_moved_checkout() {
 
 /// A healthy stub Daemon's `/api/runtime` reply, advertising only `capability`.
 fn stub_runtime_info(capability: &str) -> axum::response::Response {
-    use agent_of_empires::daemon::{
+    use aoe_core::daemon::{
         RUNTIME_EPOCH_HEADER, RUNTIME_PROTOCOL_VERSION, RUNTIME_REVISION_HEADER,
     };
     use axum::response::IntoResponse;
@@ -1634,13 +1634,13 @@ fn cli_send_waits_for_slow_boot_before_typing() {
 #[test]
 #[parallel]
 fn cli_migration_34_37_43_persists_policy_and_second_run_bytes() {
-    let completed_checkpoint = agent_of_empires::migrations::current_schema_version();
+    let completed_checkpoint = aoe_core::migrations::current_schema_version();
     for version in [34, 37, 43] {
         let h = TuiTestHarness::new("cli_policy_upgrade");
         let app = app_dir_in(h.home_path());
         std::fs::write(app.join(".schema_version"), version.to_string()).unwrap();
-        let retained = agent_of_empires::session::config::AppStateConfig {
-            sort_order: Some(agent_of_empires::session::config::SortOrder::Custom),
+        let retained = aoe_core::session::config::AppStateConfig {
+            sort_order: Some(aoe_core::session::config::SortOrder::Custom),
             sessions_created: 19,
             sessions_created_seeded: true,
             tips_seen: vec!["retained-tip".into()],
@@ -2256,8 +2256,8 @@ async fn cli_add_no_sandbox_refuses_a_daemon_without_support_before_creating() {
 #[tokio::test]
 #[parallel]
 async fn cli_group_move_keeps_empty_groups_in_the_selected_profile() {
-    use agent_of_empires::daemon::{local_unix_client, RUNTIME_EPOCH_HEADER};
-    use agent_of_empires::session::Instance;
+    use aoe_core::daemon::{local_unix_client, RUNTIME_EPOCH_HEADER};
+    use aoe_core::session::Instance;
 
     require_tmux!();
     let mut h = TuiTestHarness::new_in_tmp("cli_group_move_online");
@@ -2336,9 +2336,9 @@ async fn cli_group_move_keeps_empty_groups_in_the_selected_profile() {
     let move_body =
         json!({"destination": {"profile": "work", "path": "refused"}, "identifier": &id});
     for path in [
-        agent_of_empires::session::TRASH_SECTION_PATH,
-        agent_of_empires::session::ARCHIVED_SECTION_PATH,
-        agent_of_empires::session::SCRATCH_GROUP_PATH,
+        aoe_core::session::TRASH_SECTION_PATH,
+        aoe_core::session::ARCHIVED_SECTION_PATH,
+        aoe_core::session::SCRATCH_GROUP_PATH,
     ] {
         let response = http
             .patch(&url)

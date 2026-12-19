@@ -5,9 +5,9 @@ use clap::Subcommand;
 use reqwest::Method;
 use std::io::{self, Write};
 
-use crate::daemon::transport::path_segment;
+use aoe_core::daemon::transport::path_segment;
 
-use crate::session;
+use aoe_core::session;
 
 #[derive(Subcommand)]
 pub enum ProfileCommands {
@@ -138,7 +138,7 @@ async fn show_profile_value(profile: &str, status_map: Option<&str>, json: bool)
     };
     let effective_profile = session::resolve_existing_profile(profile)?;
     let config = session::config::profile_config::resolve_config(&effective_profile)?;
-    let map = crate::agents::effective_status_map(&config, agent)?;
+    let map = aoe_core::agents::effective_status_map(&config, agent)?;
 
     if json {
         println!("{}", serde_json::to_string_pretty(&map)?);

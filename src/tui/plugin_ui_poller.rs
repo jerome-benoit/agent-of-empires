@@ -3,9 +3,9 @@
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
-use crate::acp::client::{DiscoveryError, HttpClient, HttpError, ManagerError};
-use crate::plugin::ui_state::UiSnapshot;
 use crate::tui::worker::Worker;
+use aoe_core::acp::client::{DiscoveryError, HttpClient, HttpError, ManagerError};
+use aoe_core::plugin::ui_state::UiSnapshot;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -53,7 +53,7 @@ impl PluginUiUpdate {
 }
 
 async fn fetch_plugin_ui() -> PluginUiUpdate {
-    let endpoint = match crate::acp::client::locate_daemon().await {
+    let endpoint = match aoe_core::acp::client::locate_daemon().await {
         Ok(endpoint) => endpoint,
         Err(ManagerError::EnvOverrideUnauthorized) => {
             tracing::debug!(
@@ -217,8 +217,8 @@ mod tests {
     use std::time::Instant;
 
     use super::{PluginUiPoller, PluginUiState, PluginUiUpdate};
-    use crate::plugin::ui_state::{UiEntry, UiSnapshot};
     use crate::tui::worker::Worker;
+    use aoe_core::plugin::ui_state::{UiEntry, UiSnapshot};
     use aoe_plugin_api::UiSlot;
 
     fn entry(text: &str) -> UiEntry {

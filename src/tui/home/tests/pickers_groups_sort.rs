@@ -3,13 +3,13 @@
 use super::*;
 pub(in crate::tui::home) fn receipt_cursor(
     headers: &axum::http::HeaderMap,
-) -> crate::daemon::RuntimeCursor {
-    crate::daemon::RuntimeCursor {
-        epoch: headers[crate::daemon::RUNTIME_EPOCH_HEADER]
+) -> aoe_core::daemon::RuntimeCursor {
+    aoe_core::daemon::RuntimeCursor {
+        epoch: headers[aoe_core::daemon::RUNTIME_EPOCH_HEADER]
             .to_str()
             .unwrap()
             .into(),
-        revision: headers[crate::daemon::RUNTIME_REVISION_HEADER]
+        revision: headers[aoe_core::daemon::RUNTIME_REVISION_HEADER]
             .to_str()
             .unwrap()
             .parse()
@@ -20,10 +20,10 @@ pub(in crate::tui::home) fn receipt_cursor(
 pub(super) async fn settle_namespace(
     state: &std::sync::Arc<crate::server::AppState>,
     view: &mut HomeView,
-    expected: crate::daemon::NamespaceMutation,
+    expected: aoe_core::daemon::NamespaceMutation,
     action: impl FnOnce(&mut HomeView) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    use crate::daemon::{MutationReceipt, NamespaceMutation, NamespaceOutcome};
+    use aoe_core::daemon::{MutationReceipt, NamespaceMutation, NamespaceOutcome};
     fn group_snapshot(view: &HomeView) -> serde_json::Value {
         let groups: std::collections::BTreeMap<_, _> = view
             .group_trees
@@ -156,8 +156,8 @@ pub(super) async fn settle_row_command(
     expected: crate::tui::session_feed::SessionRequest,
     action: impl FnOnce(&mut HomeView) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
-    use crate::daemon::MutationReceipt;
     use crate::tui::session_feed::{SessionCommandOutcome, SessionRequest};
+    use aoe_core::daemon::MutationReceipt;
     fn wire(id: &str, request: &SessionRequest) -> (&'static str, String, serde_json::Value) {
         let base = format!("/api/sessions/{id}");
         match request {
@@ -274,7 +274,7 @@ pub(super) async fn settle_rename(
 ) -> anyhow::Result<()> {
     let id = view.selected_session.clone().expect("selected rename row");
     let expected =
-        crate::tui::session_feed::SessionRequest::Rename(crate::daemon::RenameSessionBody {
+        crate::tui::session_feed::SessionRequest::Rename(aoe_core::daemon::RenameSessionBody {
             title: (!title.is_empty()).then(|| title.to_owned()),
             group: group.map(str::to_owned),
             profile: profile.map(str::to_owned),
@@ -311,19 +311,20 @@ async fn settle_delete_group_with_options(
         row.source_profile == profile
             && (row.group_path == path || row.group_path.starts_with(&format!("{path}/")))
     });
-    let expected = crate::daemon::NamespaceMutation::DeleteGroup(crate::daemon::DeleteGroupBody {
-        group: crate::daemon::GroupLocation { profile, path },
-        mode: if has_members {
-            if options.action == crate::tui::dialogs::GroupDeleteAction::MoveToParent {
-                crate::daemon::DeleteGroupMode::MoveToParent
+    let expected =
+        aoe_core::daemon::NamespaceMutation::DeleteGroup(aoe_core::daemon::DeleteGroupBody {
+            group: aoe_core::daemon::GroupLocation { profile, path },
+            mode: if has_members {
+                if options.action == crate::tui::dialogs::GroupDeleteAction::MoveToParent {
+                    aoe_core::daemon::DeleteGroupMode::MoveToParent
+                } else {
+                    aoe_core::daemon::DeleteGroupMode::KeepSessions
+                }
             } else {
-                crate::daemon::DeleteGroupMode::KeepSessions
-            }
-        } else {
-            crate::daemon::DeleteGroupMode::EmptyOnly
-        },
-        cleanup: Default::default(),
-    });
+                aoe_core::daemon::DeleteGroupMode::EmptyOnly
+            },
+            cleanup: Default::default(),
+        });
     settle_namespace(state, view, expected, |view| {
         view.delete_selected_group(options)
     })
@@ -345,16 +346,17 @@ pub(super) async fn settle_rename_group(
     if new_path == context.old_path && new_profile == context.old_profile {
         return view.rename_selected_group(name, profile);
     }
-    let mutation = crate::daemon::NamespaceMutation::MoveGroup(crate::daemon::MoveGroupBody {
-        source: crate::daemon::GroupLocation {
-            profile: context.old_profile.clone(),
-            path: context.old_path.clone(),
-        },
-        target: crate::daemon::GroupLocation {
-            profile: new_profile,
-            path: new_path,
-        },
-    });
+    let mutation =
+        aoe_core::daemon::NamespaceMutation::MoveGroup(aoe_core::daemon::MoveGroupBody {
+            source: aoe_core::daemon::GroupLocation {
+                profile: context.old_profile.clone(),
+                path: context.old_path.clone(),
+            },
+            target: aoe_core::daemon::GroupLocation {
+                profile: new_profile,
+                path: new_path,
+            },
+        });
     settle_namespace(state, view, mutation, |view| {
         view.rename_selected_group(name, profile)
     })
@@ -368,7 +370,7 @@ pub(in crate::tui::home) async fn settle_reorder(
     view: &mut HomeView,
     delta: isize,
 ) -> anyhow::Result<()> {
-    use crate::daemon::{GroupLocation, MoveDirection, NamespaceMutation, ReorderBody};
+    use aoe_core::daemon::{GroupLocation, MoveDirection, NamespaceMutation, ReorderBody};
     let direction = if delta < 0 {
         MoveDirection::Up
     } else {
@@ -378,23 +380,24 @@ pub(in crate::tui::home) async fn settle_reorder(
         let profile = view.canonical_group_location(&path)?.profile;
         // Under Name the move starts from the headers on screen.
         let parent = |p: &str| p.rsplit_once('/').map(|(head, _)| head.to_owned());
-        let siblings = (view.sort_order != crate::session::config::SortOrder::Custom).then(|| {
-            view.flat_items
-                .iter()
-                .filter_map(|item| match item {
-                    Item::Group {
-                        path: p,
-                        profile: row_profile,
-                        ..
-                    } if parent(p) == parent(&path)
-                        && row_profile.as_deref().is_none_or(|r| r == profile) =>
-                    {
-                        Some(p.clone())
-                    }
-                    _ => None,
-                })
-                .collect()
-        });
+        let siblings =
+            (view.sort_order != aoe_core::session::config::SortOrder::Custom).then(|| {
+                view.flat_items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Item::Group {
+                            path: p,
+                            profile: row_profile,
+                            ..
+                        } if parent(p) == parent(&path)
+                            && row_profile.as_deref().is_none_or(|r| r == profile) =>
+                        {
+                            Some(p.clone())
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            });
         ReorderBody::Group {
             group: GroupLocation { profile, path },
             direction,
@@ -425,8 +428,8 @@ pub(in crate::tui::home) async fn settle_reorder(
                 _ => None,
             };
             if let Some(path) = path {
-                if !crate::session::is_within_archived_section(&path)
-                    && !crate::session::is_within_trash_section(&path)
+                if !aoe_core::session::is_within_archived_section(&path)
+                    && !aoe_core::session::is_within_trash_section(&path)
                     && !paths.contains(&path)
                 {
                     paths.push(path);
@@ -442,7 +445,7 @@ pub(in crate::tui::home) async fn settle_reorder(
             .and_then(|at| paths.get(at))
             .cloned()
             .expect("a neighbouring group to carry the session into");
-        let headers = (view.sort_order != crate::session::config::SortOrder::Custom)
+        let headers = (view.sort_order != aoe_core::session::config::SortOrder::Custom)
             .then(|| paths.iter().filter(|p| !p.is_empty()).cloned().collect());
         ReorderBody::Session {
             id,
@@ -475,7 +478,7 @@ pub(super) async fn refresh_native_fixture(
     view: &mut HomeView,
 ) {
     let mut rows = Vec::new();
-    for profile in crate::session::list_profiles().unwrap() {
+    for profile in aoe_core::session::list_profiles().unwrap() {
         let mut profile_rows = Storage::open_unwatched(&profile)
             .unwrap()
             .load_complete_with_groups()
@@ -504,7 +507,7 @@ pub(super) async fn settle_trash(
         view,
         id,
         crate::tui::session_feed::SessionRequest::Trash {
-            body: crate::daemon::TrashSessionBody {
+            body: aoe_core::daemon::TrashSessionBody {
                 kill_pane: true,
                 expected_generation: Some(generation),
                 expected_profile: Some(expected_profile),
@@ -547,19 +550,19 @@ fn test_uppercase_p_picker_switch_profile() {
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
 
-    crate::session::create_profile("first").unwrap();
-    crate::session::create_profile("second").unwrap();
-    crate::session::create_profile("third").unwrap();
+    aoe_core::session::create_profile("first").unwrap();
+    aoe_core::session::create_profile("second").unwrap();
+    aoe_core::session::create_profile("third").unwrap();
 
     let _storage = Storage::new_unwatched("first").unwrap();
     let tools = AvailableTools::with_tools(&["claude"]);
     let mut view = HomeView::new_for_test(
         Some("first".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
-    view.group_by = crate::session::config::GroupByMode::Group;
+    view.group_by = aoe_core::session::config::GroupByMode::Group;
     view.flat_items = view.build_flat_items();
     view.update_selected();
 
@@ -607,16 +610,16 @@ fn project_form_agents(view: &mut HomeView) -> Vec<String> {
 fn switching_profile_changes_the_agents_new_session_and_the_project_form_offer() {
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
-    let _unset = crate::session::test_support::EnvGuard::unset(&["AOE_ACP_ADAPTERS_DIR"]);
+    let _unset = aoe_core::session::test_support::EnvGuard::unset(&["AOE_ACP_ADAPTERS_DIR"]);
     for (profile, agent) in [("alpha", "alpha-agent"), ("beta", "beta-agent")] {
-        crate::session::create_profile(profile).unwrap();
-        crate::session::test_support::declare_profile_agents(profile, &[agent], None);
+        aoe_core::session::create_profile(profile).unwrap();
+        aoe_core::session::test_support::declare_profile_agents(profile, &[agent], None);
     }
     let _storage = Storage::new_unwatched("alpha").unwrap();
     let mut view = HomeView::new_for_test(
         Some("alpha".to_string()),
         AvailableTools::with_tools(&["claude"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
 
@@ -632,7 +635,7 @@ fn switching_profile_changes_the_agents_new_session_and_the_project_form_offer()
         (true, "beta", &["claude", "aoe-agent", "beta-agent"]),
         (false, "beta", &["claude", "beta-agent"]),
     ] {
-        crate::session::config::update_config(|config| {
+        aoe_core::session::config::update_config(|config| {
             config.acp.auto_install_adapters = auto_install
         })
         .unwrap();
@@ -730,16 +733,16 @@ fn switching_view_retargets_capture_worker_pane() {
 fn test_group_has_managed_worktrees_and_containers() {
     let mut worktree = Instance::new("work-session", "/tmp/work");
     worktree.group_path = "work".to_string();
-    worktree.worktree_info = Some(crate::session::WorktreeInfo {
+    worktree.worktree_info = Some(aoe_core::session::WorktreeInfo {
         branch: "feature-branch".to_string(),
         main_repo_path: "/tmp/main".to_string(),
         managed_by_aoe: true,
-        created_at: crate::time::Timestamp::now(),
+        created_at: aoe_core::time::Timestamp::now(),
         base_branch: None,
     });
     let mut sandboxed = Instance::new("box-session", "/tmp/box");
     sandboxed.group_path = "box".to_string();
-    sandboxed.sandbox_info = Some(crate::session::SandboxInfo {
+    sandboxed.sandbox_info = Some(aoe_core::session::SandboxInfo {
         provider: None,
         enabled: true,
         container_id: None,
@@ -769,10 +772,10 @@ fn test_group_has_managed_worktrees_and_containers() {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
-    view.group_by = crate::session::config::GroupByMode::Group;
+    view.group_by = aoe_core::session::config::GroupByMode::Group;
     view.flat_items = view.build_flat_items();
     view.update_selected();
 
@@ -798,7 +801,7 @@ async fn moving_a_group_to_its_parent_uses_native_authority_and_preserves_other_
         })
         .unwrap();
     let other_before = payload_bytes("other");
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
     let moved: Vec<_> = env
@@ -884,7 +887,7 @@ async fn deleting_subgroups_moves_members_to_the_selected_destination() {
         let state = native_state(&["alpha", "beta"]).await;
         let mut view = test_view(None);
         refresh_native_fixture(&state, &mut view).await;
-        view.group_by = crate::session::config::GroupByMode::Group;
+        view.group_by = aoe_core::session::config::GroupByMode::Group;
         view.flat_items = view.build_flat_items();
         view.cursor = view
             .flat_items
@@ -902,15 +905,15 @@ async fn deleting_subgroups_moves_members_to_the_selected_destination() {
             view.handle_key(key(KeyCode::Char(' ')), None);
         }
         let expected =
-            crate::daemon::NamespaceMutation::DeleteGroup(crate::daemon::DeleteGroupBody {
-                group: crate::daemon::GroupLocation {
+            aoe_core::daemon::NamespaceMutation::DeleteGroup(aoe_core::daemon::DeleteGroupBody {
+                group: aoe_core::daemon::GroupLocation {
                     profile: "alpha".into(),
                     path: group_path.into(),
                 },
                 mode: if choose_default {
-                    crate::daemon::DeleteGroupMode::KeepSessions
+                    aoe_core::daemon::DeleteGroupMode::KeepSessions
                 } else {
-                    crate::daemon::DeleteGroupMode::MoveToParent
+                    aoe_core::daemon::DeleteGroupMode::MoveToParent
                 },
                 cleanup: Default::default(),
             });
@@ -967,7 +970,7 @@ async fn deleting_subgroups_moves_members_to_the_selected_destination() {
 #[test]
 #[serial]
 fn group_archive_submits_its_members_without_local_mutation() {
-    use crate::daemon::{RuntimeCursor, SessionMutation};
+    use aoe_core::daemon::{RuntimeCursor, SessionMutation};
     let mut env = create_test_env_with_group_sessions();
     for (index, item) in env.view.flat_items.iter().enumerate() {
         if matches!(item, Item::Group { path, .. } if path == "work") {
@@ -1013,8 +1016,8 @@ fn group_archive_submits_its_members_without_local_mutation() {
 fn repository_mode_header_refusals_name_what_was_selected() {
     let (_temp, _guard) = test_home();
     let mut view = test_view(Some("test"));
-    view.group_by = crate::session::config::GroupByMode::Project;
-    let archived = crate::session::archived_project_sub_path("alpha");
+    view.group_by = aoe_core::session::config::GroupByMode::Project;
+    let archived = aoe_core::session::archived_project_sub_path("alpha");
     for (path, title) in [
         ("alpha", "Cannot Modify Repository Headers"),
         (archived.as_str(), "Cannot Modify Repository Headers"),
@@ -1090,7 +1093,7 @@ async fn test_delete_group_with_sessions_updates_groups_field() {
     hidden.lifecycle_reservation = Some(LifecycleReservation {
         op: LifecycleOperation::Launch,
         generation: 1,
-        at: crate::time::Timestamp::now(),
+        at: aoe_core::time::Timestamp::now(),
         owner: None,
     });
     storage
@@ -1118,12 +1121,12 @@ async fn test_delete_group_with_sessions_updates_groups_field() {
     let mut view = HomeView::new_for_test(
         Some("test".to_string()),
         tools,
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
     let state = native_state(&["test", "other"]).await;
     apply_published(&mut view, &state).await;
-    view.group_by = crate::session::config::GroupByMode::Group;
+    view.group_by = aoe_core::session::config::GroupByMode::Group;
     view.flat_items = view.build_flat_items();
     view.update_selected();
 
@@ -1153,13 +1156,13 @@ async fn test_delete_group_with_sessions_updates_groups_field() {
         force_delete_worktrees: false,
     };
     let mutation = || {
-        crate::daemon::NamespaceMutation::DeleteGroup(crate::daemon::DeleteGroupBody {
-            group: crate::daemon::GroupLocation {
+        aoe_core::daemon::NamespaceMutation::DeleteGroup(aoe_core::daemon::DeleteGroupBody {
+            group: aoe_core::daemon::GroupLocation {
                 profile: "test".into(),
                 path: "work".into(),
             },
-            mode: crate::daemon::DeleteGroupMode::DeleteSessions,
-            cleanup: crate::daemon::DeleteSessionBody {
+            mode: aoe_core::daemon::DeleteGroupMode::DeleteSessions,
+            cleanup: aoe_core::daemon::DeleteSessionBody {
                 keep_scratch: false,
                 ..Default::default()
             },
@@ -1251,7 +1254,7 @@ async fn test_delete_group_with_sessions_updates_groups_field() {
 #[serial]
 async fn test_group_collapsed_state_persists_across_reload() {
     let mut env = create_test_env_with_groups();
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
 
@@ -1276,8 +1279,8 @@ async fn test_group_collapsed_state_persists_across_reload() {
     settle_namespace(
         &state,
         &mut env.view,
-        crate::daemon::NamespaceMutation::CollapseGroup(crate::daemon::CollapseGroupBody {
-            group: crate::daemon::GroupLocation {
+        aoe_core::daemon::NamespaceMutation::CollapseGroup(aoe_core::daemon::CollapseGroupBody {
+            group: aoe_core::daemon::GroupLocation {
                 profile: "test".into(),
                 path: group_path.clone(),
             },
@@ -1344,11 +1347,11 @@ fn add_project_picker_refuses_shelved_and_mid_turn_sessions() {
     // `Status::blocks_worktree_edit()`: SIGTERMing a `Waiting` worker throws away a pending
     // approval.
     for status in [
-        crate::session::Status::Creating,
-        crate::session::Status::Deleting,
-        crate::session::Status::Running,
-        crate::session::Status::Waiting,
-        crate::session::Status::Starting,
+        aoe_core::session::Status::Creating,
+        aoe_core::session::Status::Deleting,
+        aoe_core::session::Status::Running,
+        aoe_core::session::Status::Waiting,
+        aoe_core::session::Status::Starting,
     ] {
         env.view.mutate_instance(&id, |inst| inst.status = status);
         env.view.info_dialog = None;
@@ -1365,7 +1368,7 @@ fn add_project_picker_refuses_shelved_and_mid_turn_sessions() {
 
     // Archived: agent is deliberately stopped, so a worktree here reads nothing.
     env.view
-        .mutate_instance(&id, |inst| inst.status = crate::session::Status::Idle);
+        .mutate_instance(&id, |inst| inst.status = aoe_core::session::Status::Idle);
     env.view.mutate_instance(&id, |inst| inst.archive());
     env.view.info_dialog = None;
     env.view.open_add_project_for_selected();
@@ -1399,9 +1402,9 @@ fn add_project_picker_refuses_shelved_and_mid_turn_sessions() {
 #[serial]
 async fn add_project_admission_refuses_second_attach_until_canonical_completion() {
     for succeeds in [false, true] {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let (main, _main_repo) = crate::git::test_support::init_repo();
-        let (incoming, _incoming_repo) = crate::git::test_support::init_repo();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let (main, _main_repo) = aoe_core::git::test_support::init_repo();
+        let (incoming, _incoming_repo) = aoe_core::git::test_support::init_repo();
         let row = Instance::new("feature", main.path().to_str().unwrap());
         let id = row.id.clone();
         crate::server::test_support::seed_instances_on_disk_for_test("attach", vec![row]);
@@ -1409,7 +1412,7 @@ async fn add_project_admission_refuses_second_attach_until_canonical_completion(
         let mut view = HomeView::new_for_test(
             Some("attach".into()),
             AvailableTools::with_tools(&["claude"]),
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         apply_published(&mut view, &state).await;
@@ -1420,7 +1423,7 @@ async fn add_project_admission_refuses_second_attach_until_canonical_completion(
             main.path()
         };
         let expected = crate::tui::session_feed::SessionRequest::AttachProject(
-            crate::daemon::AttachProjectBody {
+            aoe_core::daemon::AttachProjectBody {
                 project: project.to_string_lossy().into_owned(),
                 attach_existing_branch: false,
                 expected_profile: None,
@@ -1589,19 +1592,19 @@ fn work_group_titles(view: &HomeView) -> Vec<&str> {
 #[tokio::test]
 #[serial]
 async fn test_ctrl_arrows_move_a_session_under_custom_sort() {
-    use crate::session::config::SortOrder;
     use crate::tui::session_feed::ViewWrite;
+    use aoe_core::session::config::SortOrder;
 
     let mut env = create_test_env_with_mixed_sessions();
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     // The Daemon's view, which the snapshot carries, so the list stays grouped by Groups.
     let (status, _, _) = request_with_headers(
         &state,
         "PATCH",
         "/api/sidebar-view",
-        serde_json::to_value(crate::daemon::SidebarViewPatch {
-            group_by: Some(crate::session::config::GroupByMode::Group),
+        serde_json::to_value(aoe_core::daemon::SidebarViewPatch {
+            group_by: Some(aoe_core::session::config::GroupByMode::Group),
             sort: Some(SortOrder::Custom),
             ..Default::default()
         })
@@ -1613,7 +1616,7 @@ async fn test_ctrl_arrows_move_a_session_under_custom_sort() {
     assert_eq!(
         (env.view.group_by, env.view.sort_order),
         (
-            crate::session::config::GroupByMode::Group,
+            aoe_core::session::config::GroupByMode::Group,
             SortOrder::Custom
         )
     );
@@ -1680,7 +1683,7 @@ async fn test_ctrl_arrows_move_a_session_under_custom_sort() {
         [&original[1], &original[0], &original[2]]
     );
     assert_eq!(
-        crate::session::load_workspace_ordering().unwrap().order,
+        aoe_core::session::load_workspace_ordering().unwrap().order,
         expected,
         "the swap reached the shared store"
     );
@@ -1698,18 +1701,18 @@ async fn test_ctrl_arrows_move_a_session_under_custom_sort() {
 #[tokio::test]
 #[serial]
 async fn test_ctrl_arrows_under_name_start_custom_from_the_screen_order() {
-    use crate::session::config::SortOrder;
     use crate::tui::session_feed::ViewWrite;
+    use aoe_core::session::config::SortOrder;
 
     let mut env = create_test_env_with_mixed_sessions();
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     let (status, _, _) = request_with_headers(
         &state,
         "PATCH",
         "/api/sidebar-view",
-        serde_json::to_value(crate::daemon::SidebarViewPatch {
-            group_by: Some(crate::session::config::GroupByMode::Group),
+        serde_json::to_value(aoe_core::daemon::SidebarViewPatch {
+            group_by: Some(aoe_core::session::config::GroupByMode::Group),
             sort: Some(SortOrder::Name),
             ..Default::default()
         })
@@ -1760,8 +1763,8 @@ async fn test_ctrl_arrows_under_name_start_custom_from_the_screen_order() {
             Item::Group {
                 path, profile: p, ..
             } if p.as_deref().is_none_or(|p| p == profile)
-                && !crate::session::is_within_archived_section(path)
-                && !crate::session::is_within_trash_section(path) =>
+                && !aoe_core::session::is_within_archived_section(path)
+                && !aoe_core::session::is_within_trash_section(path) =>
             {
                 Some(path.clone())
             }
@@ -1781,7 +1784,7 @@ async fn test_ctrl_arrows_under_name_start_custom_from_the_screen_order() {
     env.view
         .handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::CONTROL), None);
     let sent = respond(Err("refused".into())).expect("the move");
-    let crate::daemon::NamespaceMutation::Reorder(sent) = sent else {
+    let aoe_core::daemon::NamespaceMutation::Reorder(sent) = sent else {
         panic!("expected the move");
     };
     assert_eq!(serde_json::to_value(sent).unwrap(), body);
@@ -1800,12 +1803,14 @@ async fn test_ctrl_arrows_under_name_start_custom_from_the_screen_order() {
     let (status, reply_headers, value) =
         request_with_headers(&state, "POST", "/api/reorder", body.clone()).await;
     assert!(status.is_success(), "{status}: {value}");
-    let receipt = crate::daemon::MutationReceipt {
+    let receipt = aoe_core::daemon::MutationReceipt {
         cursor: receipt_cursor(&reply_headers),
-        outcome: crate::daemon::NamespaceOutcome::Reordered(serde_json::from_value(value).unwrap()),
+        outcome: aoe_core::daemon::NamespaceOutcome::Reordered(
+            serde_json::from_value(value).unwrap(),
+        ),
     };
     let sent = respond(Ok(receipt)).expect("the move");
-    let crate::daemon::NamespaceMutation::Reorder(sent) = sent else {
+    let aoe_core::daemon::NamespaceMutation::Reorder(sent) = sent else {
         panic!("expected the move");
     };
     assert_eq!(serde_json::to_value(sent).unwrap(), body);
@@ -1835,7 +1840,7 @@ async fn test_ctrl_arrows_under_name_start_custom_from_the_screen_order() {
     apply_published(&mut env.view, &state).await;
     env.view.apply_session_feed();
     assert_eq!(
-        crate::session::load_workspace_ordering().unwrap().order,
+        aoe_core::session::load_workspace_ordering().unwrap().order,
         expected
     );
     assert_eq!(env.view.sort_order, SortOrder::Custom);
@@ -1850,11 +1855,11 @@ async fn test_ctrl_arrows_under_name_start_custom_from_the_screen_order() {
     let mut respond = env.view.session_feed.namespace_driver_for_test();
     env.view.undo_order_change().unwrap();
     let undo = match respond(Err("refused".into())) {
-        Some(crate::daemon::NamespaceMutation::Reorder(undo)) => undo,
+        Some(aoe_core::daemon::NamespaceMutation::Reorder(undo)) => undo,
         _ => panic!("expected the restoring move"),
     };
     match &undo {
-        crate::daemon::ReorderBody::Session {
+        aoe_core::daemon::ReorderBody::Session {
             destination: None,
             headers: Some(groups),
             freeze: Some(freeze),
@@ -1879,14 +1884,16 @@ async fn test_ctrl_arrows_under_name_start_custom_from_the_screen_order() {
     let (status, reply_headers, value) =
         request_with_headers(&state, "POST", "/api/reorder", undo.clone()).await;
     assert!(status.is_success(), "{status}: {value}");
-    let receipt = crate::daemon::MutationReceipt {
+    let receipt = aoe_core::daemon::MutationReceipt {
         cursor: receipt_cursor(&reply_headers),
-        outcome: crate::daemon::NamespaceOutcome::Reordered(serde_json::from_value(value).unwrap()),
+        outcome: aoe_core::daemon::NamespaceOutcome::Reordered(
+            serde_json::from_value(value).unwrap(),
+        ),
     };
     let mut respond = env.view.session_feed.namespace_driver_for_test();
     env.view.undo_order_change().unwrap();
     let sent = respond(Ok(receipt)).expect("the restoring move");
-    let crate::daemon::NamespaceMutation::Reorder(sent) = sent else {
+    let aoe_core::daemon::NamespaceMutation::Reorder(sent) = sent else {
         panic!("expected the restoring move");
     };
     assert_eq!(serde_json::to_value(sent).unwrap(), undo);
@@ -1907,7 +1914,7 @@ async fn test_ctrl_arrows_under_name_start_custom_from_the_screen_order() {
     apply_published(&mut env.view, &state).await;
     env.view.apply_session_feed();
     assert_eq!(
-        crate::session::load_workspace_ordering().unwrap().order,
+        aoe_core::session::load_workspace_ordering().unwrap().order,
         before.contents.placed_workspaces
     );
     assert_eq!(env.view.sort_order, SortOrder::Name);
@@ -1922,10 +1929,10 @@ fn flash_text(view: &HomeView) -> Option<&str> {
 #[tokio::test]
 #[serial]
 async fn test_ctrl_arrows_carry_a_session_into_the_next_group() {
-    use crate::session::config::{GroupByMode, SortOrder};
+    use aoe_core::session::config::{GroupByMode, SortOrder};
 
     let mut env = create_test_env_with_mixed_sessions();
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
     // The snapshot carries the Daemon's grouping; the carry is a Groups move.
@@ -2001,7 +2008,7 @@ async fn test_ctrl_arrows_carry_a_session_into_the_next_group() {
 #[test]
 #[serial]
 fn test_a_peer_sidebar_view_keeps_palette_and_live_send_on_their_session() {
-    use crate::session::config::{GroupByMode, SortOrder};
+    use aoe_core::session::config::{GroupByMode, SortOrder};
 
     let mut env = create_test_env_with_mixed_sessions();
     let id_of = |view: &HomeView, title: &str| {
@@ -2012,7 +2019,7 @@ fn test_a_peer_sidebar_view_keeps_palette_and_live_send_on_their_session() {
     };
     let zebra = id_of(&env.view, "Zebra");
     env.view.mutate_instance(&zebra, |inst| {
-        inst.created_at = crate::time::Timestamp::now() + crate::time::Duration::hours(1);
+        inst.created_at = aoe_core::time::Timestamp::now() + aoe_core::time::Duration::hours(1);
     });
     env.view
         .show_sidebar_view(GroupByMode::Group, SortOrder::Name);
@@ -2044,7 +2051,7 @@ fn test_a_peer_sidebar_view_keeps_palette_and_live_send_on_their_session() {
 #[test]
 #[serial]
 fn test_row_moves_never_regroup_under_repository_grouping() {
-    use crate::session::config::{GroupByMode, SortOrder};
+    use aoe_core::session::config::{GroupByMode, SortOrder};
 
     let instances = [
         instance_in("a1", "/tmp/alpha", "work"),
@@ -2101,8 +2108,8 @@ fn test_row_moves_never_regroup_under_repository_grouping() {
 #[test]
 #[serial]
 fn repository_mode_orders_and_moves_nested_groups_by_the_group_order() {
-    use crate::daemon::{MoveDirection, NamespaceMutation, ReorderBody};
-    use crate::session::config::{GroupByMode, SortOrder};
+    use aoe_core::daemon::{MoveDirection, NamespaceMutation, ReorderBody};
+    use aoe_core::session::config::{GroupByMode, SortOrder};
 
     let mut env = seeded_env(
         test_home(),
@@ -2196,14 +2203,14 @@ fn repository_mode_orders_and_moves_nested_groups_by_the_group_order() {
 #[tokio::test]
 #[serial]
 async fn test_moving_a_group_does_not_resurrect_a_peer_deleted_one() {
-    use crate::session::config::SortOrder;
+    use aoe_core::session::config::SortOrder;
 
     let instances = [
         instance_in("a1", "/tmp/a1", "alpha"),
         instance_in("b1", "/tmp/b1", "beta"),
     ];
     let mut env = seeded_env(test_home(), &instances, true);
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
     env.view.apply_sort_order(SortOrder::Custom);
@@ -2212,7 +2219,7 @@ async fn test_moving_a_group_does_not_resurrect_a_peer_deleted_one() {
     Storage::open_unwatched("test")
         .unwrap()
         .update(|_, groups| {
-            groups.push(crate::session::Group {
+            groups.push(aoe_core::session::Group {
                 name: "gamma".to_string(),
                 path: "gamma".to_string(),
                 collapsed: false,
@@ -2263,18 +2270,18 @@ fn test_cursor_restore_keeps_the_group_profile() {
     let temp = TempDir::new().unwrap();
     let _guard = setup_test_home(&temp);
 
-    crate::session::create_profile("first").unwrap();
-    crate::session::create_profile("second").unwrap();
+    aoe_core::session::create_profile("first").unwrap();
+    aoe_core::session::create_profile("second").unwrap();
     seed_profile("first", &[instance_in("a1", "/tmp/a1", "work")]);
     seed_profile("second", &[instance_in("b1", "/tmp/b1", "work")]);
 
     let mut view = HomeView::new_for_test(
         None,
         AvailableTools::with_tools(&["claude"]),
-        crate::file_watch::FileWatchService::noop(),
+        aoe_core::file_watch::FileWatchService::noop(),
     )
     .unwrap();
-    view.group_by = crate::session::config::GroupByMode::Group;
+    view.group_by = aoe_core::session::config::GroupByMode::Group;
     view.flat_items = view.build_flat_items();
     // Deliberately the header that is not first: a path-only restore would land on the
     // other profile's row, which is what this pins.
@@ -2320,7 +2327,7 @@ fn custom_order_id_of(view: &HomeView, title: &str) -> String {
 #[tokio::test]
 #[serial]
 async fn test_a_move_does_not_resurrect_a_group_a_peer_deleted() {
-    use crate::session::config::SortOrder;
+    use aoe_core::session::config::SortOrder;
 
     let instances = [
         instance_in("a1", "/tmp/a1", "aaa"),
@@ -2334,7 +2341,7 @@ async fn test_a_move_does_not_resurrect_a_group_a_peer_deleted() {
             Ok(())
         })
         .unwrap();
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
     env.view.apply_sort_order(SortOrder::Custom);
@@ -2409,11 +2416,11 @@ async fn test_failed_native_reorder_keeps_source_rows_and_explains_uncertainty()
         instance_in("b1", "/tmp/b1", "bbb"),
     ];
     let mut env = seeded_env(test_home(), &instances, true);
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
     env.view
-        .apply_sort_order(crate::session::config::SortOrder::Custom);
+        .apply_sort_order(aoe_core::session::config::SortOrder::Custom);
     let a = custom_order_id_of(&env.view, "a1");
     env.view.cursor = env
         .view
@@ -2424,7 +2431,7 @@ async fn test_failed_native_reorder_keeps_source_rows_and_explains_uncertainty()
     env.view.update_selected();
     let mut capture = env.view.session_feed.namespace_capture_for_test();
     env.view.move_row_at_cursor(1).unwrap();
-    let Some((crate::daemon::NamespaceMutation::Reorder(sent), reply)) = capture() else {
+    let Some((aoe_core::daemon::NamespaceMutation::Reorder(sent), reply)) = capture() else {
         panic!("expected the carry");
     };
     let sent = serde_json::to_value(sent).unwrap();
@@ -2452,14 +2459,14 @@ async fn test_failed_native_reorder_keeps_source_rows_and_explains_uncertainty()
 #[tokio::test]
 #[serial]
 async fn test_a_boundary_move_rechecks_the_anchor_against_the_store() {
-    use crate::session::config::SortOrder;
+    use aoe_core::session::config::SortOrder;
 
     let instances = [
         instance_in("a1", "/tmp/a1", "work"),
         instance_in("c1", "/tmp/c1", "zzz"),
     ];
     let mut env = seeded_env(test_home(), &instances, true);
-    let profiles = crate::session::list_profiles().unwrap();
+    let profiles = aoe_core::session::list_profiles().unwrap();
     let state = native_state(&profiles.iter().map(String::as_str).collect::<Vec<_>>()).await;
     apply_published(&mut env.view, &state).await;
     env.view.apply_sort_order(SortOrder::Custom);
@@ -2548,8 +2555,8 @@ async fn the_daemon_and_the_list_agree_on_hidden_sessions() {
 #[test]
 #[serial]
 fn moves_do_not_reach_into_the_hidden_section() {
-    use crate::daemon::{NamespaceMutation, ReorderBody};
-    use crate::session::config::SortOrder;
+    use aoe_core::daemon::{NamespaceMutation, ReorderBody};
+    use aoe_core::session::config::SortOrder;
     let mut loose = instance_in("loose", "/tmp/loose", "aaa");
     loose.hide();
     let last = instance_in("last", "/tmp/last", "bbb");
@@ -2593,14 +2600,14 @@ fn moves_do_not_reach_into_the_hidden_section() {
 #[test]
 #[serial]
 fn a_hidden_pin_does_not_hold_its_visible_sibling() {
-    use crate::session::config::SortOrder;
+    use aoe_core::session::config::SortOrder;
     let sibling = |title: &str, group: &str| {
         let mut row = instance_in(title, "/tmp/shared", group);
-        row.worktree_info = Some(crate::session::WorktreeInfo {
+        row.worktree_info = Some(aoe_core::session::WorktreeInfo {
             branch: "feat".into(),
             main_repo_path: "/tmp/repo".into(),
             managed_by_aoe: true,
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             base_branch: None,
         });
         row
@@ -2637,12 +2644,12 @@ fn a_hidden_pin_does_not_hold_its_visible_sibling() {
 #[serial]
 fn the_hidden_section_does_not_fold_under_needs_you() {
     let mut row = instance_in("waiting", "/tmp/waiting", "work");
-    row.status = crate::session::Status::Waiting;
+    row.status = aoe_core::session::Status::Waiting;
     row.hide();
     let mut env = seeded_env(test_home(), std::slice::from_ref(&row), true);
     let view = &mut env.view;
     let saved = || {
-        let config = crate::session::config::load_config().unwrap();
+        let config = aoe_core::session::config::load_config().unwrap();
         config.and_then(|config| config.app_state.hidden_section_collapsed)
     };
     view.hidden_section_collapsed = true;
@@ -2666,9 +2673,9 @@ fn the_hidden_section_does_not_fold_under_needs_you() {
 #[test]
 #[serial]
 fn hidden_group_headers_keep_their_order_under_needs_you() {
-    use crate::session::config::SortOrder;
-    use crate::session::Status::{Error, Running};
-    let now = crate::time::Timestamp::now();
+    use aoe_core::session::config::SortOrder;
+    use aoe_core::session::Status::{Error, Running};
+    let now = aoe_core::time::Timestamp::now();
     // Hours old; Needs you lists only the rows in Error.
     let rows = [
         ("alone", "match", Error, 3),
@@ -2679,7 +2686,7 @@ fn hidden_group_headers_keep_their_order_under_needs_you() {
     .map(|(group, title, status, hours)| {
         let mut row = instance_in(title, &format!("/tmp/{group}-{title}"), group);
         row.status = status;
-        row.created_at = now - crate::time::Duration::hours(hours);
+        row.created_at = now - aoe_core::time::Duration::hours(hours);
         row.last_accessed_at = Some(row.created_at);
         row
     });
@@ -2711,7 +2718,7 @@ fn hidden_group_headers_keep_their_order_under_needs_you() {
 #[test]
 #[serial]
 fn revealing_a_session_in_a_hidden_group_opens_the_hidden_section() {
-    use crate::session::config::GroupByMode;
+    use aoe_core::session::config::GroupByMode;
     for group_by in [GroupByMode::Group, GroupByMode::Project] {
         let target = instance_in("made", "/tmp/a", "old");
         let mut env = seeded_env(test_home(), std::slice::from_ref(&target), true);
@@ -2736,10 +2743,10 @@ fn revealing_a_session_in_a_hidden_group_opens_the_hidden_section() {
 #[tokio::test]
 #[serial]
 async fn reveal_expands_only_target_profile_and_keeps_creation_attach_until_all_receipts_apply() {
-    use crate::daemon::{MutationReceipt, NamespaceMutation, NamespaceOutcome};
+    use aoe_core::daemon::{MutationReceipt, NamespaceMutation, NamespaceOutcome};
     let mut env = create_test_env_empty();
     env.view.active_profile = None;
-    env.view.group_by = crate::session::config::GroupByMode::Group;
+    env.view.group_by = aoe_core::session::config::GroupByMode::Group;
     let mut target = Instance::new("created-exact", "/tmp/target");
     target.source_profile = "test".into();
     target.group_path = "parent/child".into();
@@ -2841,7 +2848,7 @@ async fn reveal_expands_only_target_profile_and_keeps_creation_attach_until_all_
 #[tokio::test]
 #[serial]
 async fn new_group_from_the_group_by_popup_holds_the_selected_session() {
-    use crate::daemon::{CreateGroupBody, GroupLocation, NamespaceMutation};
+    use aoe_core::daemon::{CreateGroupBody, GroupLocation, NamespaceMutation};
     let (_temp, _guard) = test_home();
     let rows: Vec<Instance> = ["Aztecs", "Britons"]
         .into_iter()

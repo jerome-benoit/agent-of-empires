@@ -26,17 +26,17 @@ use super::state::{
     FileIndex, PickerKind, PickerTarget, ScrollAnchor, StructuredViewState, TranscriptTextCache,
     ViewLayout,
 };
-use crate::acp::approvals::{tool_target, ToolTarget, CMD_KEYS, PATH_KEYS};
-use crate::acp::session_paths::{relative_display_path, SessionPathRoots};
-use crate::acp::state::{
-    AuthStatusKind, IntegrationLostReason, SessionUsage, SubagentRecord, SubagentState,
-    ToolOutputBlock,
-};
-use crate::acp::transcript::{TranscriptRow, TranscriptRowKind};
 use crate::tui::components::hover::paint_hover_bg;
 use crate::tui::message_time::MessageClock;
 use crate::tui::plugin_ui;
 use crate::tui::styles::Theme;
+use aoe_core::acp::approvals::{tool_target, ToolTarget, CMD_KEYS, PATH_KEYS};
+use aoe_core::acp::session_paths::{relative_display_path, SessionPathRoots};
+use aoe_core::acp::state::{
+    AuthStatusKind, IntegrationLostReason, SessionUsage, SubagentRecord, SubagentState,
+    ToolOutputBlock,
+};
+use aoe_core::acp::transcript::{TranscriptRow, TranscriptRowKind};
 
 /// Render the view into `area`. `active` is false for an embedded preview,
 /// which shows no caret. Returns the transcript geometry for drag-select.
@@ -929,7 +929,7 @@ fn approval_actions_line(
     active: bool,
     choice: bool,
 ) -> (Line<'static>, Vec<(u16, u16, Intent)>) {
-    use crate::acp::protocol::ApprovalDecisionWire as Decision;
+    use aoe_core::acp::protocol::ApprovalDecisionWire as Decision;
 
     if !active {
         let hint = Span::styled("Enter to respond", Style::default().fg(theme.hint));
@@ -1433,7 +1433,7 @@ pub struct TranscriptGeometry {
 #[derive(Clone, Copy)]
 pub(super) enum ToolOutputMode<'a> {
     Compact,
-    Retained(&'a [crate::acp::transcript::UnfinishedToolOutput]),
+    Retained(&'a [aoe_core::acp::transcript::UnfinishedToolOutput]),
 }
 
 /// The transcript pre-wrapped at `width`: the single source of transcript
@@ -1514,7 +1514,7 @@ fn project_transcript_rows(
     width: u16,
     tool_output: ToolOutputMode,
 ) -> (Text<'static>, Vec<Option<String>>) {
-    let now = crate::time::Timestamp::now();
+    let now = aoe_core::time::Timestamp::now();
     let zone = state.message_times.as_ref().map(MessageClock::zone);
     let text = transcript_lines(
         &state.transcript,
@@ -1572,7 +1572,7 @@ impl TranscriptText {
 }
 
 fn plan_summary_line(plan: &[super::reducer::PlanLine], theme: &Theme) -> Line<'static> {
-    use crate::acp::state::PlanStepStatus;
+    use aoe_core::acp::state::PlanStepStatus;
 
     let done = plan
         .iter()
@@ -1875,7 +1875,10 @@ fn badge_text(text: &str) -> String {
 
 /// Badges for open background tasks, workflow runs, a pending wakeup and an
 /// armed monitor.
-fn lifecycle_badges(t: &super::reducer::AcpTranscript, now: crate::time::Timestamp) -> Vec<String> {
+fn lifecycle_badges(
+    t: &super::reducer::AcpTranscript,
+    now: aoe_core::time::Timestamp,
+) -> Vec<String> {
     let mut badges = Vec::new();
     match t.background_task_count {
         0 => {}
@@ -1936,7 +1939,7 @@ fn render_status(
     if state.transcript.pending_elicitations.iter().any(|p| {
         matches!(
             p.kind,
-            crate::acp::elicitations::ElicitationKind::Url { .. }
+            aoe_core::acp::elicitations::ElicitationKind::Url { .. }
         )
     }) {
         spans.push(Span::styled(
@@ -2021,7 +2024,7 @@ fn render_status(
             Style::default().fg(theme.hint),
         ));
     }
-    for badge in lifecycle_badges(&state.transcript, crate::time::Timestamp::now()) {
+    for badge in lifecycle_badges(&state.transcript, aoe_core::time::Timestamp::now()) {
         spans.push(Span::styled(
             format!("· {badge} "),
             Style::default().fg(theme.hint),
@@ -2321,7 +2324,7 @@ pub(super) fn message_day(
     state: &StructuredViewState,
 ) -> Option<(jiff::tz::TimeZone, jiff::civil::Date)> {
     let zone = state.message_times.as_ref()?.zone();
-    let day = crate::tui::message_time::day(&zone, crate::time::Timestamp::now());
+    let day = crate::tui::message_time::day(&zone, aoe_core::time::Timestamp::now());
     Some((zone, day))
 }
 
@@ -2349,7 +2352,7 @@ fn is_agent_reply_row(row: &TranscriptRow, starts: &HashSet<&str>) -> bool {
 /// The time line above a message, when message times are on. Imported history has none:
 /// the log only knows when it was loaded.
 fn message_time_line(
-    times: Option<(&jiff::tz::TimeZone, crate::time::Timestamp)>,
+    times: Option<(&jiff::tz::TimeZone, aoe_core::time::Timestamp)>,
     row: &TranscriptRow,
     theme: &Theme,
 ) -> Option<Line<'static>> {
@@ -2368,7 +2371,7 @@ fn transcript_lines(
     path_roots: Option<&SessionPathRoots>,
     full_thinking: bool,
     tool_output: ToolOutputMode,
-    times: Option<(&jiff::tz::TimeZone, crate::time::Timestamp)>,
+    times: Option<(&jiff::tz::TimeZone, aoe_core::time::Timestamp)>,
     tool_diffs: &RefCell<DiffMemo>,
 ) -> TranscriptText {
     let rows = transcript.rows();
@@ -3055,7 +3058,7 @@ fn tool_diff_counts(
 }
 
 fn render_structured_diffs(
-    diffs: &[crate::acp::state::DiffPreview],
+    diffs: &[aoe_core::acp::state::DiffPreview],
     theme: &Theme,
     path_roots: Option<&SessionPathRoots>,
     tool_diffs: &RefCell<DiffMemo>,
@@ -3299,9 +3302,9 @@ fn help_hint(focus: Focus, approval_is_choice: bool, has_notices: bool) -> &'sta
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::client::HttpClient;
-    use crate::acp::state::Event;
-    use crate::daemon::{DaemonEndpoint, Source};
+    use aoe_core::acp::client::HttpClient;
+    use aoe_core::acp::state::Event;
+    use aoe_core::daemon::{DaemonEndpoint, Source};
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
 
@@ -3356,7 +3359,7 @@ mod tests {
 
     /// Server transcript rows folded from events, as the daemon ships them.
     fn server_rows(events: &[Event]) -> Vec<TranscriptRow> {
-        let mut m = crate::acp::transcript::TranscriptModel::new();
+        let mut m = aoe_core::acp::transcript::TranscriptModel::new();
         for (i, e) in events.iter().enumerate() {
             m.apply_event(i as u64 + 1, e);
         }
@@ -3378,7 +3381,7 @@ mod tests {
 
     #[test]
     fn approval_actions_and_hints() {
-        use crate::acp::protocol::ApprovalDecisionWire as Decision;
+        use aoe_core::acp::protocol::ApprovalDecisionWire as Decision;
 
         // Each clickable span must cover exactly its hint and fire its key's
         // intent; a (choice, want) row per shelf variant.
@@ -3468,7 +3471,7 @@ mod tests {
     /// the roster alone has to invalidate the cached transcript.
     #[test]
     fn transcript_cache_follows_the_subagent_roster() {
-        use crate::acp::state::{SubagentRecord, SubagentState};
+        use aoe_core::acp::state::{SubagentRecord, SubagentState};
         let record = |state| SubagentRecord {
             session_id: "child".into(),
             parent_session_id: "s-1".into(),
@@ -3723,9 +3726,9 @@ mod tests {
     /// dates show when it isn't today.
     #[test]
     fn message_times_label_each_prompt_and_turn_once() {
-        use crate::acp::approvals::Nonce;
-        use crate::acp::elicitations::{ElicitationAnswer, ElicitationOutcome};
-        use crate::acp::state::test_support::{chunk, prompt, stopped};
+        use aoe_core::acp::approvals::Nonce;
+        use aoe_core::acp::elicitations::{ElicitationAnswer, ElicitationOutcome};
+        use aoe_core::acp::state::test_support::{chunk, prompt, stopped};
         let answered = Event::ElicitationResolved {
             nonce: Nonce("e-1".into()),
             outcome: ElicitationOutcome::Accepted,
@@ -3734,7 +3737,7 @@ mod tests {
                 answer: "Yes".into(),
             }],
         };
-        let mut model = crate::acp::transcript::TranscriptModel::new();
+        let mut model = aoe_core::acp::transcript::TranscriptModel::new();
         for (seq, event) in [
             prompt("Hello."),
             chunk("Looking."),
@@ -3751,7 +3754,7 @@ mod tests {
         .enumerate()
         {
             let at = format!("2001-02-03T04:{:02}:00Z", seq + 5);
-            let at = crate::time::Timestamp::parse_rfc3339(&at).ok();
+            let at = aoe_core::time::Timestamp::parse_rfc3339(&at).ok();
             model.apply_recorded_event(seq as u64 + 1, event, at);
         }
         let mut state = test_state();
@@ -3950,8 +3953,8 @@ mod tests {
 
     #[test]
     fn transcript_projection() {
-        use crate::acp::approvals::Nonce;
-        use crate::acp::elicitations::{ElicitationAnswer, ElicitationOutcome};
+        use aoe_core::acp::approvals::Nonce;
+        use aoe_core::acp::elicitations::{ElicitationAnswer, ElicitationOutcome};
 
         let mut t = AcpTranscript::new("s-1");
         let answer = |question: &str, answer: &str| ElicitationAnswer {
@@ -4017,13 +4020,13 @@ mod tests {
 
     fn tool_event(id: &str, name: &str, parent: Option<&str>) -> Event {
         Event::ToolCallStarted {
-            tool_call: crate::acp::state::ToolCall {
+            tool_call: aoe_core::acp::state::ToolCall {
                 id: id.into(),
                 name: name.into(),
                 kind: "other".into(),
                 args_preview: String::new(),
                 prompt: None,
-                started_at: crate::time::Timestamp::now(),
+                started_at: aoe_core::time::Timestamp::now(),
                 parent_tool_call_id: parent.map(Into::into),
                 memory_recall: None,
                 diffs: Vec::new(),
@@ -4035,20 +4038,20 @@ mod tests {
         let call_id = format!("tc-{n}");
         let mut start = bench_row(n * 2, n * 2, TranscriptRowKind::ToolStart, "Edit".into());
         start.tool_call_id = Some(call_id.clone());
-        start.tool = Some(crate::acp::state::ToolCall {
+        start.tool = Some(aoe_core::acp::state::ToolCall {
             id: call_id.clone(),
             name: "Edit".into(),
             kind: "edit".into(),
             args_preview: String::new(),
             prompt: None,
-            started_at: crate::time::Timestamp::now(),
+            started_at: aoe_core::time::Timestamp::now(),
             parent_tool_call_id: None,
             memory_recall: None,
-            diffs: vec![crate::acp::state::DiffPreview {
+            diffs: vec![aoe_core::acp::state::DiffPreview {
                 path: format!("src/f{n}.rs"),
                 old_text: Some(old.into()),
                 new_text: Some(new.into()),
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
             }],
         });
         let mut rows = vec![start];
@@ -4098,7 +4101,7 @@ mod tests {
         for row in edit_call(3, "g\n", "h\n", true) {
             state
                 .transcript
-                .apply_transcript_delta(1, crate::acp::transcript::TranscriptDelta::Append(row));
+                .apply_transcript_delta(1, aoe_core::acp::transcript::TranscriptDelta::Append(row));
         }
         project(&state, ToolOutputMode::Compact);
         assert_eq!(
@@ -4108,7 +4111,7 @@ mod tests {
         );
 
         let patched = edit_call(2, "e\n", "gamma\n", false).remove(0);
-        let delta = crate::acp::transcript::TranscriptDelta::Patch {
+        let delta = aoe_core::acp::transcript::TranscriptDelta::Patch {
             id: patched.id.clone(),
             row: patched,
         };
@@ -4213,7 +4216,7 @@ mod tests {
             id: format!("r-{id}"),
             group_id: format!("g-{group}"),
             kind,
-            at: crate::time::Timestamp::now(),
+            at: aoe_core::time::Timestamp::now(),
             text,
             tool_call_id: None,
             tool: None,
@@ -4266,21 +4269,21 @@ mod tests {
                         if edit { "Edit" } else { "Bash" }.into(),
                     );
                     start.tool_call_id = Some(call_id.clone());
-                    start.tool = Some(crate::acp::state::ToolCall {
+                    start.tool = Some(aoe_core::acp::state::ToolCall {
                         id: call_id.clone(),
                         name: if edit { "Edit" } else { "Bash" }.into(),
                         kind: if edit { "edit" } else { "execute" }.into(),
                         args_preview: String::new(),
                         prompt: None,
-                        started_at: crate::time::Timestamp::now(),
+                        started_at: aoe_core::time::Timestamp::now(),
                         parent_tool_call_id: None,
                         memory_recall: None,
                         diffs: if edit {
-                            vec![crate::acp::state::DiffPreview {
+                            vec![aoe_core::acp::state::DiffPreview {
                                 path: format!("src/file_{tool}.rs"),
                                 old_text: Some(diff_text("old")),
                                 new_text: Some(diff_text("new")),
-                                created_at: crate::time::Timestamp::now(),
+                                created_at: aoe_core::time::Timestamp::now(),
                             }]
                         } else {
                             Vec::new()

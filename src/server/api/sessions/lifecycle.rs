@@ -2,7 +2,7 @@
 //! stop/start/snooze/unread endpoints.
 
 use super::*;
-use crate::daemon::{ApiErrorCode, StopTerminalBody, StopTerminalOutcome};
+use aoe_core::daemon::{ApiErrorCode, StopTerminalBody, StopTerminalOutcome};
 
 pub async fn update_session_pin(
     State(state): State<Arc<AppState>>,
@@ -23,7 +23,7 @@ pub async fn update_session_pin(
             selector,
             select_pinned,
         } => {
-            use crate::daemon::{ApiErrorCode, PIN_BY_SELECTOR, RUNTIME_EPOCH_HEADER};
+            use aoe_core::daemon::{ApiErrorCode, PIN_BY_SELECTOR, RUNTIME_EPOCH_HEADER};
             if id != PIN_BY_SELECTOR {
                 return StatusCode::BAD_REQUEST.into_response();
             }
@@ -95,7 +95,7 @@ async fn update_pin_by_selector(
     selector: String,
     pinned: bool,
 ) -> axum::response::Response {
-    use crate::daemon::{ApiErrorCode, PinOutcome, SessionLookupError};
+    use aoe_core::daemon::{ApiErrorCode, PinOutcome, SessionLookupError};
     // A purge can hold a namespace lease past the client's request deadline.
     let admission = tokio::time::timeout(
         std::time::Duration::from_secs(1),
@@ -113,7 +113,7 @@ async fn update_pin_by_selector(
             profile.clone_from(&metadata.default_profile);
         }
         if !metadata.profiles.iter().any(|entry| entry.name == profile) {
-            return pin_selection_refused(crate::daemon::SessionLookupError::ProfileNotFound(
+            return pin_selection_refused(aoe_core::daemon::SessionLookupError::ProfileNotFound(
                 profile,
             ));
         }
@@ -163,15 +163,15 @@ async fn update_pin_by_selector(
     }
 }
 
-fn pin_selection_refused(error: crate::daemon::SessionLookupError) -> axum::response::Response {
-    session_selection_refused(error, crate::daemon::ApiErrorCode::PinSelectionRefused)
+fn pin_selection_refused(error: aoe_core::daemon::SessionLookupError) -> axum::response::Response {
+    session_selection_refused(error, aoe_core::daemon::ApiErrorCode::PinSelectionRefused)
 }
 
 pub(super) fn session_selection_refused(
-    mut error: crate::daemon::SessionLookupError,
-    code: crate::daemon::ApiErrorCode,
+    mut error: aoe_core::daemon::SessionLookupError,
+    code: aoe_core::daemon::ApiErrorCode,
 ) -> axum::response::Response {
-    if let crate::daemon::SessionLookupError::Ambiguous { candidates, .. } = &mut error {
+    if let aoe_core::daemon::SessionLookupError::Ambiguous { candidates, .. } = &mut error {
         candidates.sort_unstable();
         // Budget for worst-case JSON escaping within the client's error response limit.
         let mut remaining = 1000usize;
@@ -189,7 +189,7 @@ pub(super) fn session_selection_refused(
             .count();
         candidates.truncate(keep);
     }
-    if let crate::daemon::SessionLookupError::ProfileNotFound(name) = &mut error {
+    if let aoe_core::daemon::SessionLookupError::ProfileNotFound(name) = &mut error {
         if name.len() > 1000 {
             name.truncate(name.floor_char_boundary(1000));
             name.push('…');
@@ -200,14 +200,14 @@ pub(super) fn session_selection_refused(
 
 /// 409 for ignore refusing a sunk row. The codes stay the ones clients already
 /// switch on; the message names ignore instead of a start.
-fn ignore_blocked_response(blocked: crate::session::StartBlocked) -> axum::response::Response {
-    use crate::daemon::ApiErrorCode;
+fn ignore_blocked_response(blocked: aoe_core::session::StartBlocked) -> axum::response::Response {
+    use aoe_core::daemon::ApiErrorCode;
     let (code, message) = match blocked {
-        crate::session::StartBlocked::Archived => (
+        aoe_core::session::StartBlocked::Archived => (
             ApiErrorCode::SessionArchived,
             "An archived session cannot be ignored; unarchive it first",
         ),
-        crate::session::StartBlocked::Trashed => (
+        aoe_core::session::StartBlocked::Trashed => (
             ApiErrorCode::SessionTrashed,
             "A session in trash cannot be ignored; restore it first",
         ),
@@ -263,12 +263,12 @@ pub async fn update_session_ignored(
                 // state the rest of the dashboard reads as archived or trashed.
                 if instance.is_trashed() {
                     return Err(ignore_blocked_response(
-                        crate::session::StartBlocked::Trashed,
+                        aoe_core::session::StartBlocked::Trashed,
                     ));
                 }
                 if instance.is_archived() {
                     return Err(ignore_blocked_response(
-                        crate::session::StartBlocked::Archived,
+                        aoe_core::session::StartBlocked::Archived,
                     ));
                 }
                 // Only a managed row can be ignored; otherwise the marker would outlive
@@ -432,10 +432,10 @@ struct ArchiveReservationRelease {
 impl Drop for ArchiveReservationRelease {
     fn drop(&mut self) {
         if let (Some(native), Some(generation)) = (self.native.take(), self.generation.take()) {
-            crate::session::SessionStore::defer_lifecycle_release(
+            aoe_core::session::SessionStore::defer_lifecycle_release(
                 native,
                 std::mem::take(&mut self.id),
-                crate::session::LifecycleRelease::Reservation(LifecycleOperation::Stop),
+                aoe_core::session::LifecycleRelease::Reservation(LifecycleOperation::Stop),
                 generation,
                 None,
             );
@@ -472,7 +472,7 @@ mod trash_reservation_tests {
             "terminal_adoption",
             "superseded",
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let mut row = Instance::new("trash claim boundary", "/tmp/trash-claim-boundary");
             row.source_profile = "default".into();
             let id = row.id.clone();
@@ -485,9 +485,9 @@ mod trash_reservation_tests {
             crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
             let worker_state = state.clone();
             let worker_id = id.clone();
-            let peer_at = crate::time::Timestamp::now()
+            let peer_at = aoe_core::time::Timestamp::now()
                 + Instance::LIFECYCLE_RESERVATION_TTL
-                + crate::time::Duration::seconds(1);
+                + aoe_core::time::Duration::seconds(1);
             let result = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
                 let native = crate::server::session_store::NativeSessionStore::open(
                     worker_state.clone(),
@@ -499,7 +499,7 @@ mod trash_reservation_tests {
                     id: &worker_id,
                     generation: None,
                 };
-                let store: &dyn crate::session::SessionStore = &retirement.native;
+                let store: &dyn aoe_core::session::SessionStore = &retirement.native;
                 let _lifecycle = store
                     .storage()
                     .acquire_instance_lifecycle_lock(&worker_id)?;
@@ -514,7 +514,7 @@ mod trash_reservation_tests {
                     let generation = row.try_acquire_lifecycle_reservation(
                         LifecycleOperation::Trash,
                         Instance::LIFECYCLE_RESERVATION_TTL,
-                        crate::time::Timestamp::now(),
+                        aoe_core::time::Timestamp::now(),
                     )?;
                     retirement.generation = Some(generation);
                     row.trash();
@@ -550,7 +550,7 @@ mod trash_reservation_tests {
             .await
             .unwrap();
             assert_eq!(result.is_ok(), failure == "superseded");
-            let stored = crate::session::Storage::open_unwatched("default")
+            let stored = aoe_core::session::Storage::open_unwatched("default")
                 .unwrap()
                 .load()
                 .unwrap()
@@ -571,14 +571,16 @@ mod trash_reservation_tests {
                 _ => {
                     assert_eq!(stored.lifecycle_generation, initial_generation + 1);
                     assert!(stored.has_pending_trash());
-                    assert!(!stored.has_fresh_lifecycle_reservation(crate::time::Timestamp::now()));
+                    assert!(
+                        !stored.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now())
+                    );
                     let mut retry = stored;
                     assert_eq!(
                         retry
                             .try_acquire_lifecycle_reservation(
                                 LifecycleOperation::Trash,
                                 Instance::LIFECYCLE_RESERVATION_TTL,
-                                crate::time::Timestamp::now(),
+                                aoe_core::time::Timestamp::now(),
                             )
                             .unwrap(),
                         initial_generation + 2
@@ -605,7 +607,7 @@ pub async fn update_session_archive(
         Err(rejection) => return rejection.into_response(),
     };
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let Some(submission) = state
@@ -632,8 +634,8 @@ pub async fn update_session_archive(
         let native = crate::server::session_store::NativeSessionStore::open(
             worker_state.clone(), &profile, Some(worker_id.clone()),
         )?;
-        let store: &dyn crate::session::SessionStore = &native;
-        let _title = crate::session::acquire_session_title_lock(&worker_id)?;
+        let store: &dyn aoe_core::session::SessionStore = &native;
+        let _title = aoe_core::session::acquire_session_title_lock(&worker_id)?;
         let _lifecycle = store.storage().acquire_instance_lifecycle_lock(&worker_id)?;
         tracing::info!(target: "session.lifecycle", session = %worker_id, elapsed = ?started.elapsed(), "archive locks acquired");
         let mut candidate = None;
@@ -644,12 +646,12 @@ pub async fn update_session_archive(
                 return Err(LifecycleTargetError::CityHall.into());
             }
             if row.has_pending_trash() {
-                return Err(crate::session::LifecycleReservationError::Busy(LifecycleOperation::Trash).into());
+                return Err(aoe_core::session::LifecycleReservationError::Busy(LifecycleOperation::Trash).into());
             }
             if row.is_trashed() {
-                return Err(LifecycleTargetError::Blocked(crate::session::StartBlocked::Trashed).into());
+                return Err(LifecycleTargetError::Blocked(aoe_core::session::StartBlocked::Trashed).into());
             }
-            let now = crate::time::Timestamp::now();
+            let now = aoe_core::time::Timestamp::now();
             if matches!(row.status, Status::Creating | Status::Deleting)
                 || row.has_fresh_lifecycle_reservation(now) {
                 return Err(LifecycleTargetError::Busy.into());
@@ -669,7 +671,7 @@ pub async fn update_session_archive(
             Ok(reserved) => reserved,
             Err(error) => {
                 if let Some((generation, created_at)) = candidate {
-                    let owned = if error.is::<crate::session::SessionCommitApplied>() {
+                    let owned = if error.is::<aoe_core::session::SessionCommitApplied>() {
                         true
                     } else {
                         let proof = (|| -> anyhow::Result<bool> {
@@ -705,12 +707,12 @@ pub async fn update_session_archive(
             native: Some(native), id: worker_id.clone(), generation: Some(generation),
         };
         let native = release.native.as_ref().expect("owned archive store");
-        let store: &dyn crate::session::SessionStore = native;
+        let store: &dyn aoe_core::session::SessionStore = native;
         instance.source_profile = profile;
         instance.file_watch = Some(worker_state.file_watch.clone());
         let stopped = if instance.is_structured() {
             match tokio::runtime::Handle::current().block_on(worker_state.acp_supervisor.shutdown(&worker_id)) {
-                Ok(()) | Err(crate::acp::supervisor::SupervisorError::UnknownSession(_)) => {}
+                Ok(()) | Err(aoe_core::acp::supervisor::SupervisorError::UnknownSession(_)) => {}
                 Err(error) => tracing::warn!(target: "acp.supervisor", session = %worker_id, %error, "shutdown during archive failed"),
             }
             tracing::info!(target: "session.lifecycle", session = %worker_id, elapsed = ?started.elapsed(), "archive worker shut down");
@@ -738,7 +740,7 @@ pub async fn update_session_archive(
             Ok(())
         });
         if let Err(error) = finalized {
-            if error.is::<crate::session::SessionCommitApplied>() {
+            if error.is::<aoe_core::session::SessionCommitApplied>() {
                 release.generation = None;
             }
             return Err(error.context(ArchiveOutcomeUnconfirmed));
@@ -752,7 +754,7 @@ pub async fn update_session_archive(
     }).await.map_err(anyhow::Error::from).and_then(|result| result);
     if let Err(error) = result {
         if error.is::<ArchiveOutcomeUnconfirmed>()
-            || error.is::<crate::session::SessionCommitApplied>()
+            || error.is::<aoe_core::session::SessionCommitApplied>()
         {
             return crate::server::api::api_error(
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -763,7 +765,7 @@ pub async fn update_session_archive(
         if let Some(response) = lifecycle_rejection(&state, &error) {
             return response;
         }
-        if error.is::<crate::session::NativeStoreUnavailable>() {
+        if error.is::<aoe_core::session::NativeStoreUnavailable>() {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
         tracing::warn!(target: "http.api.sessions", session = %id, %error, "archive commit failed");
@@ -789,7 +791,7 @@ pub async fn touch_session_access(
         return crate::server::api::read_only_response();
     }
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let Some(submission) = state
@@ -814,7 +816,7 @@ pub async fn touch_session_access(
             // of the surface answers that with its own code and a message the
             // caller can act on rather than a generic busy.
             return crate::server::api::start_blocked_response(
-                crate::session::StartBlocked::Trashed,
+                aoe_core::session::StartBlocked::Trashed,
             );
         }
         if matches!(row.status, Status::Creating | Status::Deleting) {
@@ -858,7 +860,7 @@ pub async fn trash_session(
     }
     let body = body.map(|Json(body)| body).unwrap_or_default();
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let Some(submission) = state
@@ -889,8 +891,8 @@ pub async fn trash_session(
             generation: None,
         };
         let native = &retirement.native;
-        let store: &dyn crate::session::SessionStore = native;
-        let title = crate::session::acquire_session_title_lock(&worker_id)?;
+        let store: &dyn aoe_core::session::SessionStore = native;
+        let title = aoe_core::session::acquire_session_title_lock(&worker_id)?;
         let _lifecycle = store.storage().acquire_instance_lifecycle_lock(&worker_id)?;
         let instance = store.update(|rows, _| {
             let row = rows.iter_mut().find(|row| row.id == worker_id)
@@ -899,15 +901,15 @@ pub async fn trash_session(
                 return Err(LifecycleTargetError::CityHall.into());
             }
             if body.expected_profile.as_deref().is_some_and(|profile| profile != store.storage().profile()) {
-                return Err(crate::session::LifecycleReservationError::Superseded.into());
+                return Err(aoe_core::session::LifecycleReservationError::Superseded.into());
             }
             if body.expected_generation.is_some_and(|generation| generation != row.lifecycle_generation) {
-                return Err(crate::session::LifecycleReservationError::Superseded.into());
+                return Err(aoe_core::session::LifecycleReservationError::Superseded.into());
             }
             super::delete::release_orphaned_launch(&worker_state, row);
             let retrying = row.is_trashed();
             if retrying {
-                if row.has_fresh_lifecycle_reservation(crate::time::Timestamp::now()) {
+                if row.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now()) {
                     return Err(LifecycleTargetError::Busy.into());
                 }
                 if !row.lifecycle_reservation_is_owned(LifecycleOperation::Trash, row.lifecycle_generation) {
@@ -915,21 +917,21 @@ pub async fn trash_session(
                 }
             }
             row.try_acquire_lifecycle_reservation(
-                LifecycleOperation::Trash, Instance::LIFECYCLE_RESERVATION_TTL, crate::time::Timestamp::now(),
+                LifecycleOperation::Trash, Instance::LIFECYCLE_RESERVATION_TTL, aoe_core::time::Timestamp::now(),
             )?;
             retirement.generation = Some(row.lifecycle_generation);
             row.trash();
             Ok(Some((row.clone(), retrying)))
         })?;
         let Some((mut instance, retrying)) = instance else {
-            return Ok((crate::session::trash::RelocateOutcome::Skipped, None));
+            return Ok((aoe_core::session::trash::RelocateOutcome::Skipped, None));
         };
         instance.source_profile = profile;
         instance.file_watch = Some(worker_state.file_watch.clone());
         let generation = instance.lifecycle_generation;
         let stopped = if instance.is_structured() {
             match tokio::runtime::Handle::current().block_on(worker_state.acp_supervisor.shutdown(&worker_id)) {
-                Ok(()) | Err(crate::acp::supervisor::SupervisorError::UnknownSession(_)) => {}
+                Ok(()) | Err(aoe_core::acp::supervisor::SupervisorError::UnknownSession(_)) => {}
                 Err(error) => tracing::warn!(target: "acp.supervisor", session = %worker_id, %error, "shutdown during trash failed"),
             }
             if body.kill_pane {
@@ -943,7 +945,7 @@ pub async fn trash_session(
         }
         drop(_lifecycle);
         drop(title);
-        let _identity = crate::session::acquire_session_identity_lock()?;
+        let _identity = aoe_core::session::acquire_session_identity_lock()?;
         let _lifecycle = store.storage().acquire_instance_lifecycle_lock(&worker_id)?;
         instance = store.update(|rows, _| {
             let row = rows.iter().find(|row| row.id == worker_id)
@@ -957,43 +959,43 @@ pub async fn trash_session(
         instance.file_watch = Some(worker_state.file_watch.clone());
         let outcome = match &stopped {
             Ok(()) => {
-                let outcome = crate::session::trash::prepare_trashed_worktree(&mut instance);
-                if retrying && !matches!(outcome, crate::session::trash::RelocateOutcome::Relocated { .. }) {
-                    crate::session::trash::recover_trashed_worktree_move(&mut instance).unwrap_or(outcome)
+                let outcome = aoe_core::session::trash::prepare_trashed_worktree(&mut instance);
+                if retrying && !matches!(outcome, aoe_core::session::trash::RelocateOutcome::Relocated { .. }) {
+                    aoe_core::session::trash::recover_trashed_worktree_move(&mut instance).unwrap_or(outcome)
                 } else {
                     outcome
                 }
             }
             Err(error) => {
-                let recovered = retrying.then(|| crate::session::trash::recover_trashed_worktree_move(&mut instance)).flatten();
-                recovered.unwrap_or_else(|| crate::session::trash::RelocateOutcome::Failed {
+                let recovered = retrying.then(|| aoe_core::session::trash::recover_trashed_worktree_move(&mut instance)).flatten();
+                recovered.unwrap_or_else(|| aoe_core::session::trash::RelocateOutcome::Failed {
                     reason: format!("Tmux teardown failed; worktree retained: {error}"),
                 })
             }
         };
         let terminal = !retrying
-            || matches!(outcome, crate::session::trash::RelocateOutcome::Relocated { .. })
-            || crate::session::trash::trashed_worktree_location_is_verified(&instance)
-            || crate::session::trash::trashed_worktree_paths_are_missing(&instance);
-        let outcome = if retrying && !terminal && matches!(outcome, crate::session::trash::RelocateOutcome::Skipped) {
-            crate::session::trash::RelocateOutcome::Failed {
+            || matches!(outcome, aoe_core::session::trash::RelocateOutcome::Relocated { .. })
+            || aoe_core::session::trash::trashed_worktree_location_is_verified(&instance)
+            || aoe_core::session::trash::trashed_worktree_paths_are_missing(&instance);
+        let outcome = if retrying && !terminal && matches!(outcome, aoe_core::session::trash::RelocateOutcome::Skipped) {
+            aoe_core::session::trash::RelocateOutcome::Failed {
                 reason: "Retained worktree location is unproven; Trash transition remains unfinished".into(),
             }
         } else {
             outcome
         };
-        let relocation = matches!(outcome, crate::session::trash::RelocateOutcome::Relocated { .. })
-            .then(|| crate::session::trash::TrashRelocation {
+        let relocation = matches!(outcome, aoe_core::session::trash::RelocateOutcome::Relocated { .. })
+            .then(|| aoe_core::session::trash::TrashRelocation {
                 new_project_path: instance.project_path.clone(),
                 pre_trash_project_path: instance.pre_trash_project_path.clone(),
             });
         let mut superseded = false;
         let committed = store.update(|rows, _| {
             if let Some(relocation) = &relocation {
-                match crate::session::claim::commit_trash_relocation(rows, &worker_id, generation, relocation) {
-                    crate::session::claim::RelocationCommit::Persisted => {}
-                    crate::session::claim::RelocationCommit::AlreadyGone => return Err(LifecycleTargetError::Missing.into()),
-                    crate::session::claim::RelocationCommit::Superseded => {
+                match aoe_core::session::claim::commit_trash_relocation(rows, &worker_id, generation, relocation) {
+                    aoe_core::session::claim::RelocationCommit::Persisted => {}
+                    aoe_core::session::claim::RelocationCommit::AlreadyGone => return Err(LifecycleTargetError::Missing.into()),
+                    aoe_core::session::claim::RelocationCommit::Superseded => {
                         superseded = true;
                         return Ok(());
                     }
@@ -1007,7 +1009,7 @@ pub async fn trash_session(
                 if terminal {
                     row.release_lifecycle_reservation_if_owned(LifecycleOperation::Trash, generation);
                 } else {
-                    row.retire_trash_reservation_if_owned(generation, crate::time::Timestamp::now());
+                    row.retire_trash_reservation_if_owned(generation, aoe_core::time::Timestamp::now());
                 }
             }
             if let Err(error) = &stopped {
@@ -1019,8 +1021,8 @@ pub async fn trash_session(
             Ok(())
         });
         if let Some(relocation) = relocation.filter(|_| superseded) {
-            if let crate::session::trash::RestoreOutcome::Failed { reason } =
-                crate::session::trash::undo_raced_relocation(&instance, &relocation)
+            if let aoe_core::session::trash::RestoreOutcome::Failed { reason } =
+                aoe_core::session::trash::undo_raced_relocation(&instance, &relocation)
             {
                 tracing::warn!(target: "session.trash", session = %worker_id, %reason, "could not move superseded trash relocation back");
             }
@@ -1037,26 +1039,26 @@ pub async fn trash_session(
     let relocation = match result {
         Ok((_, Some(reason))) => {
             tracing::warn!(target: "http.api.sessions", session = %id, %reason, "trash tmux teardown failed");
-            crate::daemon::TrashRelocationOutcome::TeardownFailed { reason }
+            aoe_core::daemon::TrashRelocationOutcome::TeardownFailed { reason }
         }
-        Ok((crate::session::trash::RelocateOutcome::Failed { reason }, None)) => {
+        Ok((aoe_core::session::trash::RelocateOutcome::Failed { reason }, None)) => {
             tracing::warn!(target: "http.api.sessions", session = %id, %reason, "trash worktree relocation skipped");
-            crate::daemon::TrashRelocationOutcome::Failed { reason }
+            aoe_core::daemon::TrashRelocationOutcome::Failed { reason }
         }
-        Ok((crate::session::trash::RelocateOutcome::Skipped, None)) => {
-            crate::daemon::TrashRelocationOutcome::Skipped
+        Ok((aoe_core::session::trash::RelocateOutcome::Skipped, None)) => {
+            aoe_core::daemon::TrashRelocationOutcome::Skipped
         }
-        Ok((crate::session::trash::RelocateOutcome::Relocated { warning, .. }, None)) => {
+        Ok((aoe_core::session::trash::RelocateOutcome::Relocated { warning, .. }, None)) => {
             if let Some(warning) = &warning {
                 tracing::warn!(target: "http.api.sessions", session = %id, %warning, "trashed worktree is degraded");
             }
-            crate::daemon::TrashRelocationOutcome::Relocated { warning }
+            aoe_core::daemon::TrashRelocationOutcome::Relocated { warning }
         }
         Err(error) => {
             if let Some(response) = lifecycle_rejection(&state, &error) {
                 return response;
             }
-            if error.is::<crate::session::NativeStoreUnavailable>() {
+            if error.is::<aoe_core::session::NativeStoreUnavailable>() {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
             tracing::warn!(target: "http.api.sessions", session = %id, %error, "trash transition failed");
@@ -1069,7 +1071,7 @@ pub async fn trash_session(
     crate::server::runtime::session_mutation_response(
         &state,
         &id,
-        Some(crate::daemon::TrashOutcome { relocation }),
+        Some(aoe_core::daemon::TrashOutcome { relocation }),
     )
     .await
 }
@@ -1085,7 +1087,7 @@ pub async fn restore_session(
         return crate::server::api::read_only_response();
     }
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let Some(submission) = state
@@ -1111,14 +1113,14 @@ pub async fn restore_session(
     let worker_state = state.clone();
     let worker_id = id.clone();
     let result =
-        tokio::task::spawn_blocking(move || -> anyhow::Result<crate::daemon::RestoreOutcome> {
+        tokio::task::spawn_blocking(move || -> anyhow::Result<aoe_core::daemon::RestoreOutcome> {
             let native = crate::server::session_store::NativeSessionStore::open(
                 worker_state.clone(),
                 &profile,
                 Some(worker_id.clone()),
             )?;
-            let store: &dyn crate::session::SessionStore = &native;
-            let _identity = crate::session::acquire_session_identity_lock()?;
+            let store: &dyn aoe_core::session::SessionStore = &native;
+            let _identity = aoe_core::session::acquire_session_identity_lock()?;
             let _lifecycle = store
                 .storage()
                 .acquire_instance_lifecycle_lock(&worker_id)?;
@@ -1130,42 +1132,42 @@ pub async fn restore_session(
                 if worker_state.cityhall_mode && !row.is_structured() {
                     return Err(LifecycleTargetError::CityHall.into());
                 }
-                let now = crate::time::Timestamp::now();
+                let now = aoe_core::time::Timestamp::now();
                 if !row.is_trashed() {
                     if row.has_fresh_lifecycle_reservation(now) {
                         return Err(row.lifecycle_reservation.as_ref().map_or(
                             LifecycleTargetError::Busy.into(),
                             |reservation| {
-                                crate::session::LifecycleReservationError::Busy(reservation.op)
+                                aoe_core::session::LifecycleReservationError::Busy(reservation.op)
                                     .into()
                             },
                         ));
                     }
                     return Ok(None);
                 }
-                match crate::session::claim::decide_restore_claim(rows, &worker_id, now)? {
-                    crate::session::claim::RestoreClaimDecision::Claimed(generation) => {
+                match aoe_core::session::claim::decide_restore_claim(rows, &worker_id, now)? {
+                    aoe_core::session::claim::RestoreClaimDecision::Claimed(generation) => {
                         let row = rows
                             .iter()
                             .find(|row| row.id == worker_id)
                             .ok_or(LifecycleTargetError::Missing)?;
                         Ok(Some((generation, row.clone())))
                     }
-                    crate::session::claim::RestoreClaimDecision::AlreadyGone => {
+                    aoe_core::session::claim::RestoreClaimDecision::AlreadyGone => {
                         Err(LifecycleTargetError::Missing.into())
                     }
-                    crate::session::claim::RestoreClaimDecision::Busy(holder) => {
-                        Err(crate::session::LifecycleReservationError::Busy(holder).into())
+                    aoe_core::session::claim::RestoreClaimDecision::Busy(holder) => {
+                        Err(aoe_core::session::LifecycleReservationError::Busy(holder).into())
                     }
                 }
             })?;
             let Some((generation, mut instance)) = claimed else {
-                return Ok(crate::daemon::RestoreOutcome::AlreadyRestored);
+                return Ok(aoe_core::daemon::RestoreOutcome::AlreadyRestored);
             };
             instance.source_profile = profile;
             instance.file_watch = Some(worker_state.file_watch.clone());
-            let warning = match crate::session::trash::restore_worktree_location(&mut instance) {
-                crate::session::trash::RestoreOutcome::Failed { reason } => {
+            let warning = match aoe_core::session::trash::restore_worktree_location(&mut instance) {
+                aoe_core::session::trash::RestoreOutcome::Failed { reason } => {
                 store.update(|rows, _| {
                     let row = rows
                         .iter_mut()
@@ -1181,30 +1183,30 @@ pub async fn restore_session(
                 })?;
                 return Err(WorktreeFailure(reason).into());
                 }
-                crate::session::trash::RestoreOutcome::Restored { warning, .. } => warning,
-                crate::session::trash::RestoreOutcome::NoChange => None,
+                aoe_core::session::trash::RestoreOutcome::Restored { warning, .. } => warning,
+                aoe_core::session::trash::RestoreOutcome::NoChange => None,
             };
             store.update(|rows, _| {
-                match crate::session::claim::finalize_restore_commit(
+                match aoe_core::session::claim::finalize_restore_commit(
                     rows,
                     &worker_id,
                     generation,
                     &instance.project_path,
                     &instance.pre_trash_project_path,
                 ) {
-                    crate::session::claim::RestoreCommit::Committed => Ok(()),
-                    crate::session::claim::RestoreCommit::AlreadyGone => {
+                    aoe_core::session::claim::RestoreCommit::Committed => Ok(()),
+                    aoe_core::session::claim::RestoreCommit::AlreadyGone => {
                         Err(LifecycleTargetError::Missing.into())
                     }
-                    crate::session::claim::RestoreCommit::Superseded => {
-                        Err(crate::session::LifecycleReservationError::Superseded.into())
+                    aoe_core::session::claim::RestoreCommit::Superseded => {
+                        Err(aoe_core::session::LifecycleReservationError::Superseded.into())
                     }
                 }
             })?;
             if let Some(warning) = &warning {
                 tracing::warn!(target: "http.api.sessions", session = %worker_id, %warning, "restored worktree is degraded");
             }
-            Ok(crate::daemon::RestoreOutcome::Restored { warning })
+            Ok(aoe_core::daemon::RestoreOutcome::Restored { warning })
         })
         .await
         .map_err(anyhow::Error::from)
@@ -1218,11 +1220,11 @@ pub async fn restore_session(
             if let Some(WorktreeFailure(reason)) = error.downcast_ref::<WorktreeFailure>() {
                 tracing::warn!(target: "session.restore", session = %id, %reason, "restore rejected: worktree conflict");
                 return crate::server::api::api_error_with_code_header(
-                    crate::daemon::ApiErrorCode::WorktreeRestoreFailed,
+                    aoe_core::daemon::ApiErrorCode::WorktreeRestoreFailed,
                     format!("Could not restore the worktree: {reason}"),
                 );
             }
-            if error.is::<crate::session::NativeStoreUnavailable>() {
+            if error.is::<aoe_core::session::NativeStoreUnavailable>() {
                 return StatusCode::SERVICE_UNAVAILABLE.into_response();
             }
             tracing::warn!(target: "http.api.sessions", session = %id, %error, "restore transition failed");
@@ -1272,12 +1274,12 @@ pub async fn force_smart_rename(
     };
 
     // Manual requests bypass the setting and current-title gates; the worker revalidates all others.
-    let resolved = crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+    let resolved = aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
         &profile,
         &config_path,
     );
     let config = &resolved.session;
-    if let Err(reason) = crate::session::smart_rename::check_eligible_with_declarations(
+    if let Err(reason) = aoe_core::session::smart_rename::check_eligible_with_declarations(
         true,
         true,
         true,
@@ -1297,10 +1299,10 @@ pub async fn force_smart_rename(
     // while nothing renames. The spawned try_smart_rename re-probes and stays
     // the authority.
     if sandboxed {
-        use crate::containers::Probe;
+        use aoe_core::containers::Probe;
         let sid = id.clone();
         let probe = tokio::task::spawn_blocking(move || {
-            crate::containers::DockerContainer::from_session_id(&sid).probe_running()
+            aoe_core::containers::DockerContainer::from_session_id(&sid).probe_running()
         })
         .await;
         // A failed inspection is not a stopped container: telling the user to
@@ -1335,7 +1337,7 @@ pub async fn force_smart_rename(
 
     let Some((first_user_prompt, agent_prose)) = state
         .acp_event_store
-        .first_turn_context(&id, crate::session::smart_rename::FIRST_TURN_AGENT_BYTES)
+        .first_turn_context(&id, aoe_core::session::smart_rename::FIRST_TURN_AGENT_BYTES)
     else {
         return api_error(
             StatusCode::CONFLICT,
@@ -1343,7 +1345,8 @@ pub async fn force_smart_rename(
             "No prompt to name this session from yet",
         );
     };
-    let context = crate::session::smart_rename::render_first_turn(&first_user_prompt, &agent_prose);
+    let context =
+        aoe_core::session::smart_rename::render_first_turn(&first_user_prompt, &agent_prose);
 
     // Clear the attempted gate so try_smart_rename does not short-circuit on a
     // prior failed attempt. Its inflight guard still prevents a concurrent run.
@@ -1360,7 +1363,7 @@ pub async fn force_smart_rename(
     let Err(err) = crate::server::smart_rename::try_smart_rename(
         state.clone(),
         id.clone(),
-        crate::session::smart_rename::SmartRenameInput {
+        aoe_core::session::smart_rename::SmartRenameInput {
             first_user_prompt,
             context,
         },
@@ -1371,7 +1374,7 @@ pub async fn force_smart_rename(
     else {
         return crate::server::runtime::session_mutation_response(&state, &id, None::<()>).await;
     };
-    use crate::daemon::ApiErrorCode;
+    use aoe_core::daemon::ApiErrorCode;
     let (code, message) = match err {
         SmartRenameError::Skipped(_) => (
             ApiErrorCode::SmartRenameSkipped,
@@ -1427,8 +1430,8 @@ pub async fn summarize_session(
             .into_response();
     };
 
-    let config = crate::session::config::profile_config::resolve_config_or_warn(&profile);
-    if let Err(reason) = crate::session::conversation_summary::resolve_summary_agent(
+    let config = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
+    if let Err(reason) = aoe_core::session::conversation_summary::resolve_summary_agent(
         structured,
         &tool,
         &config.session.smart_rename_agent,
@@ -1436,7 +1439,7 @@ pub async fn summarize_session(
         &command,
         &config.session,
     ) {
-        use crate::session::smart_rename::SkipReason;
+        use aoe_core::session::smart_rename::SkipReason;
         let (status, message) = match reason {
             SkipReason::NotStructured => (
                 StatusCode::BAD_REQUEST,
@@ -1500,7 +1503,7 @@ pub(super) enum LifecycleTargetError {
     HostOnlyRefusedAfterStop(String),
     /// An archived or trashed session refuses to launch or resume (#4116).
     #[error(transparent)]
-    Blocked(#[from] crate::session::StartBlocked),
+    Blocked(#[from] aoe_core::session::StartBlocked),
 }
 
 pub(crate) fn lifecycle_rejection(
@@ -1533,19 +1536,19 @@ pub(crate) fn lifecycle_rejection(
         }
         Some(LifecycleTargetError::AccountSwapRefused(message)) => {
             return Some(crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::AccountSwapUnavailable,
+                aoe_core::daemon::ApiErrorCode::AccountSwapUnavailable,
                 message.clone(),
             ))
         }
         Some(LifecycleTargetError::HostOnlyRefused(message)) => {
             return Some(crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::HostOnlyAgentInSandbox,
+                aoe_core::daemon::ApiErrorCode::HostOnlyAgentInSandbox,
                 message.clone(),
             ))
         }
         Some(LifecycleTargetError::HostOnlyRefusedAfterStop(message)) => {
             return Some(crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::HostOnlyAgentWorkerStopped,
+                aoe_core::daemon::ApiErrorCode::HostOnlyAgentWorkerStopped,
                 message.clone(),
             ))
         }
@@ -1559,37 +1562,37 @@ pub(crate) fn lifecycle_rejection(
         })
         .or_else(|| {
             error
-                .downcast_ref::<crate::session::StartBlocked>()
+                .downcast_ref::<aoe_core::session::StartBlocked>()
                 .copied()
         })
     {
         return Some(crate::server::api::start_blocked_response(blocked));
     }
-    if let Some(login) = error.downcast_ref::<crate::session::SandboxLoginRequired>() {
+    if let Some(login) = error.downcast_ref::<aoe_core::session::SandboxLoginRequired>() {
         return Some(crate::server::api::sandbox_login_required_response(login));
     }
-    if let Some(unsupported) = error.downcast_ref::<crate::session::SandboxLoginUnsupported>() {
+    if let Some(unsupported) = error.downcast_ref::<aoe_core::session::SandboxLoginUnsupported>() {
         return Some(crate::server::api::sandbox_login_unsupported_response(
             unsupported,
         ));
     }
-    if let Some(hook) = error.downcast_ref::<crate::session::BeforeStartHookError>() {
+    if let Some(hook) = error.downcast_ref::<aoe_core::session::BeforeStartHookError>() {
         return Some(crate::server::api::before_start_hook_failed_response(hook));
     }
     // A row a peer purged between the memory check and this write: the caller
     // is talking to a session that no longer exists, not to a busy one.
-    if error.is::<crate::session::SessionGone>() {
+    if error.is::<aoe_core::session::SessionGone>() {
         return Some(crate::server::api::session_not_found());
     }
     let (code, operation, message) = match error
-        .downcast_ref::<crate::session::LifecycleReservationError>()
+        .downcast_ref::<aoe_core::session::LifecycleReservationError>()
     {
-        Some(crate::session::LifecycleReservationError::Busy(LifecycleOperation::Trash)) => (
+        Some(aoe_core::session::LifecycleReservationError::Busy(LifecycleOperation::Trash)) => (
             "trash_incomplete",
             Some(LifecycleOperation::Trash),
             "Trash is in progress or unfinished; if interrupted, retry Trash before another lifecycle action".to_owned(),
         ),
-        Some(crate::session::LifecycleReservationError::Busy(operation)) => (
+        Some(aoe_core::session::LifecycleReservationError::Busy(operation)) => (
             "lifecycle_busy",
             Some(*operation),
             format!(
@@ -1599,7 +1602,7 @@ pub(crate) fn lifecycle_rejection(
                     .unwrap_or("another operation")
             ),
         ),
-        Some(crate::session::LifecycleReservationError::Superseded) => (
+        Some(aoe_core::session::LifecycleReservationError::Superseded) => (
             "lifecycle_superseded",
             None,
             "Session changed after it was selected; refresh and check before retrying".to_owned(),
@@ -1618,9 +1621,9 @@ pub(crate) fn lifecycle_rejection(
         _ => return None,
     };
     let header = match code {
-        "lifecycle_superseded" => crate::daemon::ApiErrorCode::LifecycleSuperseded.header(),
-        "trash_incomplete" => crate::daemon::ApiErrorCode::TrashIncomplete.header(),
-        _ => crate::daemon::ApiErrorCode::LifecycleLocked.header(),
+        "lifecycle_superseded" => aoe_core::daemon::ApiErrorCode::LifecycleSuperseded.header(),
+        "trash_incomplete" => aoe_core::daemon::ApiErrorCode::TrashIncomplete.header(),
+        _ => aoe_core::daemon::ApiErrorCode::LifecycleLocked.header(),
     };
     Some(
         (
@@ -1636,7 +1639,7 @@ async fn adopt_lifecycle_commit<R>(
     state: &Arc<AppState>,
     profile: String,
     id: &str,
-    result: anyhow::Result<(R, Vec<Instance>, Vec<crate::session::Group>)>,
+    result: anyhow::Result<(R, Vec<Instance>, Vec<aoe_core::session::Group>)>,
     reload: &tokio::sync::OwnedRwLockWriteGuard<()>,
     publication: &tokio::sync::RwLockWriteGuard<'_, ()>,
 ) -> Result<R, axum::response::Response> {
@@ -1660,7 +1663,7 @@ async fn adopt_lifecycle_commit<R>(
 }
 
 fn structured_lifecycle_error(state: &AppState, error: anyhow::Error) -> axum::response::Response {
-    if error.is::<crate::session::SessionCommitApplied>() {
+    if error.is::<aoe_core::session::SessionCommitApplied>() {
         return api_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "outcome_unconfirmed",
@@ -1697,7 +1700,7 @@ pub(crate) fn reserve_structured_user_stop(row: &mut Instance) -> anyhow::Result
     let generation = row.try_acquire_lifecycle_reservation(
         LifecycleOperation::Stop,
         Instance::LIFECYCLE_RESERVATION_TTL,
-        crate::time::Timestamp::now(),
+        aoe_core::time::Timestamp::now(),
     )?;
     // Even a row already presented as Stopped can own a live or pending worker.
     row.status = Status::Stopped;
@@ -1708,7 +1711,7 @@ pub(crate) fn reserve_structured_user_stop(row: &mut Instance) -> anyhow::Result
 struct StructuredStopCommit {
     native: crate::server::session_store::NativeSessionStore,
     generation: u64,
-    target: crate::acp::supervisor::RetirementTarget,
+    target: aoe_core::acp::supervisor::RetirementTarget,
     publication: anyhow::Result<()>,
 }
 
@@ -1730,7 +1733,7 @@ thread_local! {
 }
 
 /// The turn is still live and runs on the worker of epoch `lease_epoch`.
-fn turn_is_owned(turn: &crate::acp::acp_client::TurnProbe, lease_epoch: Option<u64>) -> bool {
+fn turn_is_owned(turn: &aoe_core::acp::acp_client::TurnProbe, lease_epoch: Option<u64>) -> bool {
     turn.is_live() && lease_epoch == Some(turn.generation())
 }
 
@@ -1740,16 +1743,16 @@ fn commit_structured_user_stop(
     state: Arc<AppState>,
     profile: &str,
     id: &str,
-    turn: Option<crate::acp::acp_client::TurnProbe>,
+    turn: Option<aoe_core::acp::acp_client::TurnProbe>,
     highest_seq: Option<u64>,
 ) -> anyhow::Result<StructuredStopCommit> {
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
     let native = crate::server::session_store::NativeSessionStore::open(
         state.clone(),
         profile,
         Some(id.to_owned()),
     )?;
-    let _title = crate::session::acquire_session_title_lock(id)?;
+    let _title = aoe_core::session::acquire_session_title_lock(id)?;
     let _lifecycle = native.storage().acquire_instance_lifecycle_lock(id)?;
     // Capture after the birth flock: a child born before this fence is ours to settle.
     let target = state.acp_supervisor.capture_retirement(id)?;
@@ -1759,12 +1762,12 @@ fn commit_structured_user_stop(
     let epoch = target
         .lease
         .as_ref()
-        .map(crate::acp::runner_lifecycle::Lease::epoch);
+        .map(aoe_core::acp::runner_lifecycle::Lease::epoch);
     if turn.is_some_and(|turn| !turn_is_owned(&turn, epoch)) {
         return Err(StaleStopTarget.into());
     }
     let mut generation = None;
-    let mut mutation = |rows: &mut Vec<Instance>, _: &mut Vec<crate::session::Group>| {
+    let mut mutation = |rows: &mut Vec<Instance>, _: &mut Vec<aoe_core::session::Group>| {
         #[cfg(test)]
         if highest_seq.is_some() {
             BEFORE_CONDITIONAL_STOP_WRITE.with(|hook| {
@@ -1776,7 +1779,7 @@ fn commit_structured_user_stop(
         let row = rows
             .iter_mut()
             .find(|row| row.id == id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         generation = Some(reserve_structured_user_stop(row)?);
         Ok(())
     };
@@ -1786,7 +1789,7 @@ fn commit_structured_user_stop(
     };
     let publication = match result {
         Ok(()) => Ok(()),
-        Err(error) if error.is::<crate::session::SessionCommitApplied>() => Err(error),
+        Err(error) if error.is::<aoe_core::session::SessionCommitApplied>() => Err(error),
         Err(error) => return Err(error),
     };
     let generation = generation.ok_or_else(|| anyhow::anyhow!("stop commit has no generation"))?;
@@ -1805,7 +1808,7 @@ async fn finish_structured_user_stop(
     committed: StructuredStopCommit,
     initiator: Option<String>,
 ) -> Result<(), axum::response::Response> {
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
     let StructuredStopCommit {
         native,
         generation,
@@ -1834,14 +1837,14 @@ async fn finish_structured_user_stop(
                 .iter()
                 .find(|row| row.id == release_id && row.lifecycle_generation == generation)
             {
-                crate::hooks::cleanup_hook_status_dir(&release_id);
-                if let Err(error) = crate::session::worktree_edit::stop_pinned_sandbox_container(row) {
+                aoe_core::hooks::cleanup_hook_status_dir(&release_id);
+                if let Err(error) = aoe_core::session::worktree_edit::stop_pinned_sandbox_container(row) {
                     tracing::warn!(target: "containers.runtime", session = %release_id, %error, "sandbox container stop after structured stop failed");
                 }
             }
             native.release_lifecycle_reservation(
                 &release_id,
-                crate::session::LifecycleRelease::Reservation(LifecycleOperation::Stop),
+                aoe_core::session::LifecycleRelease::Reservation(LifecycleOperation::Stop),
                 generation,
                 Some(lifecycle),
             )
@@ -1883,7 +1886,7 @@ pub(crate) async fn stop_structured_with_commit(
     state: &Arc<AppState>,
     profile: String,
     id: &str,
-    turn: Option<crate::acp::acp_client::TurnProbe>,
+    turn: Option<aoe_core::acp::acp_client::TurnProbe>,
     initiator: Option<String>,
     highest_seq: Option<u64>,
 ) -> Result<(), axum::response::Response> {
@@ -1910,7 +1913,7 @@ pub(crate) async fn stop_structured_with_commit(
 
 /// A stop the restart reservation consumes, so any refusal before it keeps the stop.
 struct PendingResume {
-    observed_stop: Option<crate::process::worker_registry::StopIntent>,
+    observed_stop: Option<aoe_core::process::worker_registry::StopIntent>,
 }
 
 /// Explicit resume consumes only the stop observed before original retirement.
@@ -1927,10 +1930,10 @@ pub(crate) async fn resume_structured_stop(
 async fn begin_structured_resume(
     state: &Arc<AppState>,
     expected: Instance,
-    restart: Option<Arc<crate::daemon::RestartSessionBody>>,
+    restart: Option<Arc<aoe_core::daemon::RestartSessionBody>>,
 ) -> Result<(Instance, Option<PendingResume>), axum::response::Response> {
-    use crate::process::worker_registry::{self, ResumeAuthority};
-    use crate::session::SessionStore;
+    use aoe_core::process::worker_registry::{self, ResumeAuthority};
+    use aoe_core::session::SessionStore;
     if expected.status != Status::Stopped && !expected.is_idle_dormant() {
         return Ok((expected, None));
     }
@@ -1952,7 +1955,7 @@ async fn begin_structured_resume(
             .load()?
             .into_iter()
             .find(|row| row.id == probe_id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         row.ensure_startable()?;
         // Before the stop is consumed: the early check ran on an unlocked row.
         if let Some(body) = &probe_restart {
@@ -1961,7 +1964,7 @@ async fn begin_structured_resume(
         anyhow::ensure!(row.is_structured(), LifecycleTargetError::NotStructured);
         if row.terminal_handoff.is_some()
             || matches!(row.status, Status::Creating | Status::Deleting)
-            || (row.has_fresh_lifecycle_reservation(crate::time::Timestamp::now())
+            || (row.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now())
                 && !row
                     .lifecycle_reservation_is_owned(LifecycleOperation::Stop, expected_generation))
         {
@@ -1969,7 +1972,7 @@ async fn begin_structured_resume(
         }
         anyhow::ensure!(
             row.lifecycle_generation == expected_generation,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         let observed_stop = worker_registry::stop_intent(&probe_id)?;
         Ok::<_, anyhow::Error>((native, observed_stop))
@@ -1996,7 +1999,7 @@ async fn begin_structured_resume(
         return Ok((expected, Some(PendingResume { observed_stop })));
     }
     tokio::task::spawn_blocking(move || {
-        let _title = crate::session::acquire_session_title_lock(&expected.id)?;
+        let _title = aoe_core::session::acquire_session_title_lock(&expected.id)?;
         let _lifecycle = native
             .storage()
             .acquire_instance_lifecycle_lock(&expected.id)?;
@@ -2004,12 +2007,12 @@ async fn begin_structured_resume(
             let row = rows
                 .iter_mut()
                 .find(|row| row.id == expected.id)
-                .ok_or(crate::session::SessionGone)?;
+                .ok_or(aoe_core::session::SessionGone)?;
             row.ensure_startable()?;
             anyhow::ensure!(row.is_structured(), LifecycleTargetError::NotStructured);
             anyhow::ensure!(
                 row.lifecycle_generation == expected.lifecycle_generation,
-                crate::session::LifecycleReservationError::Superseded
+                aoe_core::session::LifecycleReservationError::Superseded
             );
             // Retirement above, plus exact row/token comparison, excludes newer stops.
             worker_registry::admit_resume(&expected.id, ResumeAuthority::Explicit, &observed_stop)?;
@@ -2026,7 +2029,7 @@ async fn begin_structured_resume(
 /// Refuses a host-only destination before a resume changes anything.
 fn resume_host_only_check(
     row: &Instance,
-    body: &crate::daemon::RestartSessionBody,
+    body: &aoe_core::daemon::RestartSessionBody,
 ) -> Result<(), LifecycleTargetError> {
     match host_only_refusal(row, body) {
         Some(message) => Err(LifecycleTargetError::HostOnlyRefused(format!(
@@ -2041,7 +2044,7 @@ async fn stop_with_commit(
     state: &Arc<AppState>,
     profile: String,
     id: &str,
-    turn: Option<crate::acp::acp_client::TurnProbe>,
+    turn: Option<aoe_core::acp::acp_client::TurnProbe>,
     expected: Option<StopTerminalBody>,
     initiator: Option<String>,
     highest_seq: Option<u64>,
@@ -2063,7 +2066,7 @@ async fn stop_with_commit(
     let file_watch = state.file_watch.clone();
     let opened = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         let storage = Storage::open(&stop_profile, file_watch)?;
-        let title = crate::session::acquire_session_title_lock(&stop_id)?;
+        let title = aoe_core::session::acquire_session_title_lock(&stop_id)?;
         let lifecycle = storage.acquire_instance_lifecycle_lock(&stop_id)?;
         Ok((storage, title, lifecycle))
     })
@@ -2092,7 +2095,7 @@ async fn stop_with_commit(
     })?;
 
     let publication = state.publication.write().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return Err(StatusCode::SERVICE_UNAVAILABLE.into_response());
     }
     let reserve_id = id.to_owned();
@@ -2123,7 +2126,7 @@ async fn stop_with_commit(
             let generation = row.try_acquire_lifecycle_reservation(
                 LifecycleOperation::Stop,
                 Instance::LIFECYCLE_RESERVATION_TTL,
-                crate::time::Timestamp::now(),
+                aoe_core::time::Timestamp::now(),
             )?;
             if row.status == Status::Stopped {
                 row.release_lifecycle_reservation_if_owned(LifecycleOperation::Stop, generation);
@@ -2163,7 +2166,7 @@ async fn stop_with_commit(
     let (effect, pi_update) = match tokio::task::spawn_blocking(move || {
         // Pi may publish during sandbox shutdown.
         let publication_store = (!instance.uses_pi_session_sidecar())
-            .then_some(capture_storage.as_ref() as &dyn crate::session::SessionStore);
+            .then_some(capture_storage.as_ref() as &dyn aoe_core::session::SessionStore);
         let result = instance.stop_resources_locked(publication_store);
         let pi = if result.is_ok() {
             instance.read_pi_sidecar_update()
@@ -2179,7 +2182,7 @@ async fn stop_with_commit(
     };
     let stopped = effect.is_ok();
     let prepared = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        let panes = match crate::tmux::batch_pane_metadata() {
+        let panes = match aoe_core::tmux::batch_pane_metadata() {
             Ok(panes) => Some(panes),
             Err(error) => {
                 tracing::warn!(target: "http.api.sessions", "post-stop pane observation failed: {error}");
@@ -2208,7 +2211,7 @@ async fn stop_with_commit(
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())?
     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE.into_response())?;
     let publication = state.publication.write().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return Err(StatusCode::SERVICE_UNAVAILABLE.into_response());
     }
     let commit_id = id.to_owned();
@@ -2288,7 +2291,7 @@ async fn stop_with_commit(
         ));
     }
     let cleanup_id = id.to_owned();
-    tokio::task::spawn_blocking(move || crate::hooks::cleanup_hook_status_dir(&cleanup_id))
+    tokio::task::spawn_blocking(move || aoe_core::hooks::cleanup_hook_status_dir(&cleanup_id))
         .await.map_err(|error| {
             tracing::warn!(target: "http.api.sessions", session = %id, "stop cleanup failed: {error}");
             StatusCode::INTERNAL_SERVER_ERROR.into_response()
@@ -2391,7 +2394,7 @@ pub async fn stop_terminal_session(
     {
         return response;
     }
-    if !headers.contains_key(crate::daemon::RUNTIME_EPOCH_HEADER) {
+    if !headers.contains_key(aoe_core::daemon::RUNTIME_EPOCH_HEADER) {
         return crate::server::api::api_error_with_code_header(
             ApiErrorCode::RuntimeEpochMismatch,
             "A runtime epoch is required to stop the selected Terminal session",
@@ -2407,7 +2410,7 @@ async fn stop_session_request(
     expected: Option<StopTerminalBody>,
 ) -> axum::response::Response {
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let Some(submission) = state
@@ -2519,14 +2522,14 @@ pub async fn start_session(
     headers: HeaderMap,
     principal: Option<axum::Extension<crate::server::principal::Principal>>,
     body: Result<
-        Option<Json<crate::daemon::StartSessionRequest>>,
+        Option<Json<aoe_core::daemon::StartSessionRequest>>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> impl IntoResponse {
     let body = match body {
         Ok(Some(Json(request))) => {
             if let Some(profile) = request.expected_terminal_profile {
-                if !headers.contains_key(crate::daemon::RUNTIME_EPOCH_HEADER) {
+                if !headers.contains_key(aoe_core::daemon::RUNTIME_EPOCH_HEADER) {
                     return crate::server::api::api_error_with_code_header(
                         ApiErrorCode::RuntimeEpochMismatch,
                         "An epoch is required for guarded Terminal start",
@@ -2595,13 +2598,13 @@ async fn restart_on_account(
     state: Arc<AppState>,
     id: String,
     tool: String,
-    size: Option<crate::daemon::TerminalSize>,
+    size: Option<aoe_core::daemon::TerminalSize>,
     expected_generation: Option<u64>,
 ) -> axum::response::Response {
     explicit_restart(
         state,
         id,
-        crate::daemon::RestartSessionBody {
+        aoe_core::daemon::RestartSessionBody {
             size,
             tool: Some(tool),
             require_account_carry: true,
@@ -2617,13 +2620,13 @@ async fn restart_on_account(
 async fn explicit_restart(
     state: Arc<AppState>,
     id: String,
-    body: crate::daemon::RestartSessionBody,
+    body: aoe_core::daemon::RestartSessionBody,
     expected_generation: Option<u64>,
 ) -> axum::response::Response {
     let swap = body
         .require_account_carry
         .then(|| (body.tool.clone(), Arc::new(FailoverClaim::default())));
-    let attempt_ms = crate::time::Timestamp::now().as_millis();
+    let attempt_ms = aoe_core::time::Timestamp::now().as_millis();
     // Boxed so callers do not inline this future: it is large enough to overflow a 2 MiB
     // thread stack in a debug build.
     let response = Box::pin(prepare_agent_session_inner(
@@ -2680,8 +2683,8 @@ fn is_asleep(row: &Instance) -> bool {
 /// `row` moved onto `tool` with its conversation carried there, for a prompt wake to commit.
 /// Runs under the wake's lifecycle lock. `None` leaves the session on its account.
 pub(crate) fn wake_account_move(row: &Instance, tool: &str) -> Option<Instance> {
-    use crate::session::conversation_carry;
-    let body = crate::daemon::RestartSessionBody {
+    use aoe_core::session::conversation_carry;
+    let body = aoe_core::daemon::RestartSessionBody {
         tool: Some(tool.to_owned()),
         require_account_carry: true,
         ..Default::default()
@@ -2709,7 +2712,7 @@ pub(crate) fn wake_account_move(row: &Instance, tool: &str) -> Option<Instance> 
 
 /// Commits a [`wake_account_move`] onto the stored `row`.
 pub(crate) fn apply_wake_account_move(row: &mut Instance, moved: &Instance) {
-    let launched = crate::session::conversation_carry::launched_account(row).is_some();
+    let launched = aoe_core::session::conversation_carry::launched_account(row).is_some();
     row.swap_account_from(&moved.tool, launched);
     row.agent_session_binding
         .clone_from(&moved.agent_session_binding);
@@ -2722,7 +2725,7 @@ pub(crate) fn apply_wake_account_move(row: &mut Instance, moved: &Instance) {
 async fn preferred_account_move(state: &Arc<AppState>, id: &str) -> Option<(String, u64)> {
     let row = crate::server::api::find_instance(state, id).await?;
     let tool = crate::server::acp_reconciler::preferred_account(state, &row).await?;
-    let carry = crate::daemon::RestartSessionBody {
+    let carry = aoe_core::daemon::RestartSessionBody {
         tool: Some(tool.clone()),
         require_account_carry: true,
         ..Default::default()
@@ -2753,8 +2756,8 @@ struct PoolSession {
     running: String,
 }
 
-async fn pool_choice(row: &Instance, body: &crate::daemon::RestartSessionBody) -> PoolSession {
-    use crate::session::account_pool;
+async fn pool_choice(row: &Instance, body: &aoe_core::daemon::RestartSessionBody) -> PoolSession {
+    use aoe_core::session::account_pool;
     let as_requested = || PoolSession {
         choice: PoolChoice::AsRequested,
         running: row.tool.clone(),
@@ -2772,8 +2775,8 @@ async fn pool_choice(row: &Instance, body: &crate::daemon::RestartSessionBody) -
     let fallback = as_requested();
     let row = row.clone();
     tokio::task::spawn_blocking(move || {
-        let config = crate::session::config::profile_config::resolve_config_or_warn(&profile);
-        let running = crate::session::conversation_carry::running_account(&row).to_owned();
+        let config = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
+        let running = aoe_core::session::conversation_carry::running_account(&row).to_owned();
         let on_pool = account_pool::is_pooled(&config, &running);
         let choice = if account_pool::pins(&config, &tool) {
             PoolChoice::Pin { on_pool }
@@ -2792,7 +2795,7 @@ pub async fn restart_session(
     State(state): State<Arc<AppState>>,
     Path(id): Path<String>,
     body: Result<
-        Option<Json<crate::daemon::RestartSessionBody>>,
+        Option<Json<aoe_core::daemon::RestartSessionBody>>,
         axum::extract::rejection::JsonRejection,
     >,
 ) -> axum::response::Response {
@@ -2816,8 +2819,8 @@ pub async fn restart_session(
         // A move within the pool keeps the conversation or does not happen; with no
         // conversation there is nothing to keep, so the move cannot be refused for it.
         let has_conversation =
-            !crate::session::conversation_carry::conversation_ids(&row).is_empty();
-        let moves_on_pool = |body: &crate::daemon::RestartSessionBody, on_pool: bool| {
+            !aoe_core::session::conversation_carry::conversation_ids(&row).is_empty();
+        let moves_on_pool = |body: &aoe_core::daemon::RestartSessionBody, on_pool: bool| {
             on_pool
                 && body.command_override.is_none()
                 && body.tool.as_deref().is_some_and(|tool| tool != running)
@@ -2889,8 +2892,8 @@ pub async fn restart_session(
 /// operation moved the session on first. Anything else falls back to the current account.
 fn preferred_move_settled(response: &axum::response::Response) -> bool {
     let refused =
-        crate::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false)
-            == Some(crate::daemon::ApiErrorCode::AccountSwapUnavailable);
+        aoe_core::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false)
+            == Some(aoe_core::daemon::ApiErrorCode::AccountSwapUnavailable);
     response.status().is_success() || (response.status() == StatusCode::CONFLICT && !refused)
 }
 
@@ -2924,7 +2927,7 @@ pub async fn recreate_container(
         id,
         Ok(None),
         AgentPreparation::Restart,
-        Some(Arc::new(crate::daemon::RestartSessionBody {
+        Some(Arc::new(aoe_core::daemon::RestartSessionBody {
             discard_sandbox_container: true,
             ..Default::default()
         })),
@@ -2957,15 +2960,15 @@ pub(super) fn account_targets(row: &Instance) -> Vec<String> {
         return Vec::new();
     }
     let profile = row.effective_profile();
-    let config = crate::session::config::profile_config::resolve_config_or_warn(&profile);
-    let mut names: Vec<&str> = crate::agents::agent_names();
+    let config = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
+    let mut names: Vec<&str> = aoe_core::agents::agent_names();
     names.extend(config.session.custom_agents.keys().map(String::as_str));
     names.extend(
         config
             .session
             .agent_config_dir
             .iter()
-            .filter(|(_, dir)| crate::session::config::is_resolvable_agent_config_dir(dir))
+            .filter(|(_, dir)| aoe_core::session::config::is_resolvable_agent_config_dir(dir))
             .map(|(name, _)| name.as_str()),
     );
     names.sort_unstable();
@@ -2974,7 +2977,7 @@ pub(super) fn account_targets(row: &Instance) -> Vec<String> {
         .into_iter()
         .filter(|name| *name != row.tool || changes_account(row, name))
         .filter(|name| {
-            let body = crate::daemon::RestartSessionBody {
+            let body = aoe_core::daemon::RestartSessionBody {
                 tool: Some((*name).to_owned()),
                 require_account_carry: true,
                 ..Default::default()
@@ -2988,14 +2991,14 @@ pub(super) fn account_targets(row: &Instance) -> Vec<String> {
 /// Whether switching to `tool` changes the account the row runs as: another tool, or the row's
 /// own tool while its `agent_name` still launches another account.
 fn changes_account(row: &Instance, tool: &str) -> bool {
-    row.tool != tool || crate::session::conversation_carry::launched_account(row).is_some()
+    row.tool != tool || aoe_core::session::conversation_carry::launched_account(row).is_some()
 }
 
 /// Why a restart that demands an account swap (`require_account_carry`) is malformed: the
 /// tool to switch to, or what makes the swap impossible whatever the configuration says.
 fn account_swap_precondition<'a>(
     row: &Instance,
-    body: &'a crate::daemon::RestartSessionBody,
+    body: &'a aoe_core::daemon::RestartSessionBody,
 ) -> Result<Option<&'a str>, String> {
     if !body.require_account_carry {
         return Ok(None);
@@ -3016,7 +3019,7 @@ fn account_swap_precondition<'a>(
 /// decided on `row` alone. Callers that run before any effect append "Nothing changed."
 pub(super) fn host_only_refusal(
     row: &Instance,
-    body: &crate::daemon::RestartSessionBody,
+    body: &aoe_core::daemon::RestartSessionBody,
 ) -> Option<String> {
     let tool = body.tool.as_deref().filter(|tool| *tool != row.tool)?;
     let sandboxed = row.is_sandboxed();
@@ -3035,10 +3038,10 @@ pub(super) fn host_only_refusal(
 /// Mirrors the host-only resolution of a new session: the registry entry, or a plugin or
 /// custom agent whose launch is declared host-only.
 fn tool_is_host_only(tool: &str, profile: &str) -> bool {
-    if let Some(agent) = crate::agents::get_agent(tool) {
+    if let Some(agent) = aoe_core::agents::get_agent(tool) {
         return agent.host_only;
     }
-    let config = crate::session::config::profile_config::resolve_config_or_warn(profile);
+    let config = aoe_core::session::config::profile_config::resolve_config_or_warn(profile);
     if config
         .session
         .agent_command_override
@@ -3047,8 +3050,8 @@ fn tool_is_host_only(tool: &str, profile: &str) -> bool {
     {
         return false;
     }
-    crate::plugin::agent_integration::declared_agent(
-        crate::plugin::registry(),
+    aoe_core::plugin::agent_integration::declared_agent(
+        aoe_core::plugin::registry(),
         tool,
         config
             .session
@@ -3079,7 +3082,7 @@ fn park_refusal(tool: &str) -> String {
 /// alone so it can run before anything mutates.
 pub(super) fn account_swap_refusal(
     row: &Instance,
-    body: &crate::daemon::RestartSessionBody,
+    body: &aoe_core::daemon::RestartSessionBody,
 ) -> Option<String> {
     let tool = match account_swap_precondition(row, body) {
         Ok(Some(tool)) => tool,
@@ -3087,11 +3090,11 @@ pub(super) fn account_swap_refusal(
         Err(message) => return Some(message),
     };
     let target_profile = body.profile.as_deref().unwrap_or(&row.source_profile);
-    match crate::session::conversation_carry::classify(row, target_profile, tool) {
+    match aoe_core::session::conversation_carry::classify(row, target_profile, tool) {
         // The launch later attests its destination; one whose retained command or arguments
         // name another agent fails there, after the worker stopped, so attest the swapped row now.
-        crate::session::conversation_carry::ToolSwap::KeepConversation(_) => {
-            let launched = crate::session::conversation_carry::launched_account(row).is_some();
+        aoe_core::session::conversation_carry::ToolSwap::KeepConversation(_) => {
+            let launched = aoe_core::session::conversation_carry::launched_account(row).is_some();
             let mut swapped = row.clone();
             swapped.source_profile = target_profile.to_owned();
             swapped.swap_account_from(tool, launched);
@@ -3105,7 +3108,7 @@ pub(super) fn account_swap_refusal(
                 )
             })
         }
-        crate::session::conversation_carry::ToolSwap::Park => Some(park_refusal(tool)),
+        aoe_core::session::conversation_carry::ToolSwap::Park => Some(park_refusal(tool)),
     }
 }
 
@@ -3144,7 +3147,7 @@ fn replaced_launch_fields(
     outgoing: (&str, &str),
     stored_command: &str,
     default_command: &str,
-    body: &crate::daemon::RestartSessionBody,
+    body: &aoe_core::daemon::RestartSessionBody,
 ) -> ReplacedLaunch {
     if body.command_override.is_none() && body.extra_args.is_none() {
         return ReplacedLaunch::default();
@@ -3155,11 +3158,11 @@ fn replaced_launch_fields(
         Some(command) => command,
     };
     let candidate = (command, body.extra_args.as_deref().unwrap_or(outgoing.1));
-    if !crate::session::capture::replaces_startup_turn(outgoing, candidate) {
+    if !aoe_core::session::capture::replaces_startup_turn(outgoing, candidate) {
         return ReplacedLaunch::default();
     }
     let (delivered_extra_args, delivered_command) =
-        crate::session::capture::delivered_startup_turns(outgoing, candidate);
+        aoe_core::session::capture::delivered_startup_turns(outgoing, candidate);
     ReplacedLaunch {
         delivered_extra_args,
         delivered_command,
@@ -3186,7 +3189,7 @@ fn record_replaced_arguments(started: &mut Instance, replaced: &ReplacedLaunch) 
 fn restore_replaced_arguments(
     started: &mut Instance,
     generation: u64,
-    store: &dyn crate::session::SessionStore,
+    store: &dyn aoe_core::session::SessionStore,
 ) {
     let replaced_extra_args = started
         .replaced_extra_args
@@ -3223,7 +3226,7 @@ fn restore_undelivered_arguments(
     replaced_extra_args: Option<ReplacedArgument>,
     replaced_command: Option<ReplacedArgument>,
     generation: u64,
-    store: &dyn crate::session::SessionStore,
+    store: &dyn aoe_core::session::SessionStore,
 ) {
     if replaced_extra_args.is_none() && replaced_command.is_none() {
         return;
@@ -3267,11 +3270,11 @@ fn restore_undelivered_arguments(
 
 fn admit_restart(
     row: &mut Instance,
-    body: &crate::daemon::RestartSessionBody,
+    body: &aoe_core::daemon::RestartSessionBody,
     account_swap: bool,
     launched: bool,
 ) -> anyhow::Result<()> {
-    let now = crate::time::Timestamp::now();
+    let now = aoe_core::time::Timestamp::now();
     if let Err(blocked) = row.ensure_startable() {
         return Err(LifecycleTargetError::Blocked(blocked).into());
     }
@@ -3315,7 +3318,7 @@ fn admit_restart(
 }
 
 fn restore_refused_restart(
-    store: &dyn crate::session::SessionStore,
+    store: &dyn aoe_core::session::SessionStore,
     before: &Instance,
     admitted: &Instance,
     refused_status: Status,
@@ -3338,12 +3341,12 @@ fn keeps_account(row: &Instance, target: Option<&str>, tool: Option<&str>) -> bo
         return false;
     };
     matches!(
-        crate::session::conversation_carry::classify(
+        aoe_core::session::conversation_carry::classify(
             row,
             target.unwrap_or(&row.source_profile),
             tool
         ),
-        crate::session::conversation_carry::ToolSwap::KeepConversation(_)
+        aoe_core::session::conversation_carry::ToolSwap::KeepConversation(_)
     )
 }
 
@@ -3357,7 +3360,7 @@ pub(super) fn apply_restart_settings(
     command: Option<&str>,
 ) {
     let account_swap = keeps_account(row, target, tool);
-    let launched = crate::session::conversation_carry::launched_account(row).is_some();
+    let launched = aoe_core::session::conversation_carry::launched_account(row).is_some();
     let changes = tool.filter(|tool| row.tool != *tool || launched);
     if let Some(target) = target {
         row.source_profile = target.to_owned();
@@ -3383,7 +3386,7 @@ pub(super) fn apply_restart_settings(
 async fn admit_restart_sandbox_login(
     state: &Arc<AppState>,
     id: &str,
-    body: &crate::daemon::RestartSessionBody,
+    body: &aoe_core::daemon::RestartSessionBody,
 ) -> Option<axum::response::Response> {
     let mut row = state
         .instances
@@ -3396,7 +3399,7 @@ async fn admit_restart_sandbox_login(
     if row.ensure_startable().is_err()
         || matches!(row.status, Status::Creating | Status::Deleting)
         || (state.cityhall_mode && !row.is_structured())
-        || *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy
+        || *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy
     {
         return None;
     }
@@ -3420,7 +3423,7 @@ async fn admit_restart_sandbox_login(
     let (tool, command) = (body.tool.clone(), body.command_override.clone());
     let native_state = state.clone();
     let checked = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         let id = row.id.clone();
         let open = |profile: &str| {
             let store = crate::server::session_store::NativeSessionStore::open(
@@ -3435,9 +3438,9 @@ async fn admit_restart_sandbox_login(
         // would undo them, and the hook and the gate decide on the launch the restart makes.
         let source = open(&row.source_profile)?;
         if let Err(error) = row.reconcile_from_store(&source) {
-            return match error.downcast_ref::<crate::session::LifecycleReservationError>() {
+            return match error.downcast_ref::<aoe_core::session::LifecycleReservationError>() {
                 // The row is gone: the restart itself answers.
-                Some(crate::session::LifecycleReservationError::Superseded) => Ok(()),
+                Some(aoe_core::session::LifecycleReservationError::Superseded) => Ok(()),
                 _ => Err(error),
             };
         }
@@ -3466,19 +3469,19 @@ fn reserve_structured_restart(
     state: Arc<AppState>,
     instance: &Instance,
     expected_generation: Option<u64>,
-    body: &crate::daemon::RestartSessionBody,
+    body: &aoe_core::daemon::RestartSessionBody,
     restart_origin: RestartOrigin,
     pending: Option<PendingResume>,
 ) -> anyhow::Result<(crate::server::session_store::NativeSessionStore, Instance)> {
-    use crate::session::SessionStore;
+    use aoe_core::session::SessionStore;
     let native = crate::server::session_store::NativeSessionStore::open(
         state.clone(),
         &instance.source_profile,
         Some(instance.id.clone()),
     )?;
     native.configuration(Some(&instance.source_profile))?;
-    let _identity = crate::session::acquire_session_identity_lock()?;
-    let _title = crate::session::acquire_session_title_lock(&instance.id)?;
+    let _identity = aoe_core::session::acquire_session_identity_lock()?;
+    let _title = aoe_core::session::acquire_session_title_lock(&instance.id)?;
     let _lifecycle = native
         .storage()
         .acquire_instance_lifecycle_lock(&instance.id)?;
@@ -3486,11 +3489,11 @@ fn reserve_structured_restart(
         .load()?
         .into_iter()
         .find(|row| row.id == instance.id)
-        .ok_or(crate::session::SessionGone)?;
+        .ok_or(aoe_core::session::SessionGone)?;
     anyhow::ensure!(
         probe.lifecycle_generation == instance.lifecycle_generation
             && expected_generation.is_none_or(|expected| expected == probe.lifecycle_generation),
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     if pending.is_some() {
         // Checks below see the row as resumed; only the reservation write resumes it.
@@ -3517,7 +3520,7 @@ fn reserve_structured_restart(
             LifecycleTargetError::HostOnlyRefused(format!("{message} Nothing changed.")).into(),
         );
     }
-    let launched = crate::session::conversation_carry::launched_account(&probe).is_some();
+    let launched = aoe_core::session::conversation_carry::launched_account(&probe).is_some();
     let account_swap = keeps_account(
         &probe,
         body.profile
@@ -3575,11 +3578,11 @@ fn reserve_structured_restart(
         let row = rows
             .iter_mut()
             .find(|row| row.id == instance.id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         row.ensure_startable()?;
         anyhow::ensure!(
             row.lifecycle_generation == instance.lifecycle_generation,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         let resumes_stop = pending.is_some()
             && row.lifecycle_reservation_is_owned(
@@ -3587,12 +3590,13 @@ fn reserve_structured_restart(
                 instance.lifecycle_generation,
             );
         if matches!(row.status, Status::Creating | Status::Deleting)
-            || (row.has_fresh_lifecycle_reservation(crate::time::Timestamp::now()) && !resumes_stop)
+            || (row.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now())
+                && !resumes_stop)
         {
             return Err(LifecycleTargetError::Busy.into());
         }
         if let Some(pending) = &pending {
-            use crate::process::worker_registry::{self, ResumeAuthority};
+            use aoe_core::process::worker_registry::{self, ResumeAuthority};
             row.resume_structured_after_retirement(instance.lifecycle_generation)?;
             // Last, so every refusal above keeps the stop.
             worker_registry::admit_resume(
@@ -3604,7 +3608,7 @@ fn reserve_structured_restart(
         row.try_acquire_lifecycle_reservation(
             LifecycleOperation::Launch,
             Instance::LIFECYCLE_RESERVATION_TTL,
-            crate::time::Timestamp::now(),
+            aoe_core::time::Timestamp::now(),
         )?;
         row.status = Status::Starting;
         Ok(row.clone())
@@ -3619,7 +3623,7 @@ struct StructuredRestartLaunch {
     hooks: anyhow::Result<()>,
     /// The restart changed only the account, so the conversation continues where it stopped.
     account_swap: bool,
-    carry: Option<crate::session::conversation_carry::ConversationCarry>,
+    carry: Option<aoe_core::session::conversation_carry::ConversationCarry>,
     reason: &'static str,
     /// A limit rejecting this launch is the target account's: it comes back on the error and
     /// parks nothing.
@@ -3629,7 +3633,7 @@ struct StructuredRestartLaunch {
 /// Without auto-resume a terminal launch starts a fresh conversation and still reports success,
 /// so a required account swap must not reach it.
 pub(super) fn terminal_resume_refusal(
-    body: &crate::daemon::RestartSessionBody,
+    body: &aoe_core::daemon::RestartSessionBody,
     structured: bool,
     auto_resume_on_restart: bool,
 ) -> Option<String> {
@@ -3647,7 +3651,7 @@ pub(super) async fn continue_interrupted_prompt(
     state: &Arc<AppState>,
     id: &str,
     generation: u64,
-    resets_at: crate::time::Timestamp,
+    resets_at: aoe_core::time::Timestamp,
 ) {
     let submission = state.session_service.prompt_submission(id).await;
     let current = state.instances.read().await.iter().any(|row| {
@@ -3676,7 +3680,7 @@ async fn finish_structured_restart(
 ) -> axum::response::Response {
     let reason = launch.reason;
     let result = async {
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         let namespace = state.profile_namespace.read().await;
         let submission = state.session_service.prompt_submission(id).await;
         let lock = state.instance_lock(id).await;
@@ -3710,20 +3714,21 @@ async fn finish_structured_restart(
                 };
             started.sandbox_info = sandbox_info;
             let prepared = (|| {
-                let reservation =
-                    match tokio::runtime::Handle::current().block_on(supervisor.begin_resume(
+                let reservation = match tokio::runtime::Handle::current().block_on(
+                    supervisor.begin_resume(
                         &started.id,
-                        crate::acp::supervisor::ResumeKind::Spawn,
-                        crate::process::worker_registry::ResumeAuthority::Explicit,
-                    ))? {
-                        crate::acp::supervisor::ResumeReservationOutcome::Reserved(lease) => lease,
-                        crate::acp::supervisor::ResumeReservationOutcome::AlreadyPresent => {
-                            return Err(crate::acp::supervisor::SupervisorError::AlreadyRunning(
-                                started.id.clone(),
-                            )
-                            .into());
-                        }
-                    };
+                        aoe_core::acp::supervisor::ResumeKind::Spawn,
+                        aoe_core::process::worker_registry::ResumeAuthority::Explicit,
+                    ),
+                )? {
+                    aoe_core::acp::supervisor::ResumeReservationOutcome::Reserved(lease) => lease,
+                    aoe_core::acp::supervisor::ResumeReservationOutcome::AlreadyPresent => {
+                        return Err(aoe_core::acp::supervisor::SupervisorError::AlreadyRunning(
+                            started.id.clone(),
+                        )
+                        .into());
+                    }
+                };
                 if let Some(carry) = carry {
                     carry.run_for(&mut started)?;
                 }
@@ -3731,10 +3736,10 @@ async fn finish_structured_restart(
                     let row = rows
                         .iter_mut()
                         .find(|row| row.id == started.id)
-                        .ok_or(crate::session::SessionGone)?;
+                        .ok_or(aoe_core::session::SessionGone)?;
                     anyhow::ensure!(
                         row.lifecycle_reservation_is_owned(LifecycleOperation::Launch, generation),
-                        crate::session::LifecycleReservationError::Superseded
+                        aoe_core::session::LifecycleReservationError::Superseded
                     );
                     row.sandbox_info.clone_from(&started.sandbox_info);
                     row.agent_session_binding
@@ -3780,7 +3785,7 @@ async fn finish_structured_restart(
             agent,
             started.sandbox_info.clone(),
         );
-        request.launch_admission = Some(crate::acp::supervisor::LaunchAdmission {
+        request.launch_admission = Some(aoe_core::acp::supervisor::LaunchAdmission {
             store: native.clone(),
             generation,
             namespace: Some(state.profile_namespace.clone()),
@@ -3813,7 +3818,7 @@ async fn finish_structured_restart(
             crate::server::runtime::session_mutation_response(
                 state,
                 id,
-                Some(crate::daemon::RestartOutcome {
+                Some(aoe_core::daemon::RestartOutcome {
                     lifecycle_generation: generation,
                     profile,
                     target: None,
@@ -3828,8 +3833,8 @@ async fn finish_structured_restart(
             if let Some(response) = sandbox_migration_response(state, id, &error).await {
                 return response;
             }
-            if let Some(crate::acp::supervisor::SupervisorError::Acp(failure)) =
-                error.downcast_ref::<crate::acp::supervisor::SupervisorError>()
+            if let Some(aoe_core::acp::supervisor::SupervisorError::Acp(failure)) =
+                error.downcast_ref::<aoe_core::acp::supervisor::SupervisorError>()
             {
                 if failure.is_authentication_failure() {
                     tracing::warn!(target: "http.api.sessions", session = %id, %error, "structured restart failed: the agent is not logged in");
@@ -3839,7 +3844,7 @@ async fn finish_structured_restart(
                         "The agent could not authenticate: Authentication required",
                     );
                 }
-                if let crate::acp::acp_client::AcpError::RateLimited(info) = failure {
+                if let aoe_core::acp::acp_client::AcpError::RateLimited(info) = failure {
                     tracing::warn!(target: "http.api.sessions", session = %id, %error, "structured restart failed: the agent is rate limited");
                     return (
                         StatusCode::INTERNAL_SERVER_ERROR,
@@ -3884,7 +3889,7 @@ enum RestartOrigin {
 
 fn restart_reason(
     origin: RestartOrigin,
-    body: Option<&crate::daemon::RestartSessionBody>,
+    body: Option<&aoe_core::daemon::RestartSessionBody>,
 ) -> &'static str {
     match (origin, body) {
         (RestartOrigin::StartupRecovery, _) => "startup_recovery",
@@ -3898,11 +3903,11 @@ pub(super) async fn prepare_agent_session(
     state: Arc<AppState>,
     id: String,
     body: Result<
-        Option<Json<crate::daemon::StartSessionBody>>,
+        Option<Json<aoe_core::daemon::StartSessionBody>>,
         axum::extract::rejection::JsonRejection,
     >,
     preparation: AgentPreparation,
-    restart: Option<Arc<crate::daemon::RestartSessionBody>>,
+    restart: Option<Arc<aoe_core::daemon::RestartSessionBody>>,
 ) -> axum::response::Response {
     // Keep the launch state off the caller's stack during response projection.
     Box::pin(prepare_agent_session_inner(
@@ -3946,12 +3951,12 @@ const AGENT_AUTH_FAILED: &str = "agent_auth_failed";
 /// Error code of a restart whose agent refused to start on a rate limit.
 const AGENT_RATE_LIMITED: &str = "agent_rate_limited";
 
-fn rate_limit_of(body: &serde_json::Value) -> Option<crate::acp::state::RateLimitInfo> {
-    Some(crate::acp::state::RateLimitInfo {
+fn rate_limit_of(body: &serde_json::Value) -> Option<aoe_core::acp::state::RateLimitInfo> {
+    Some(aoe_core::acp::state::RateLimitInfo {
         status: body["status"].as_str()?.to_owned(),
         resets_at: body["resets_at"]
             .as_str()
-            .and_then(|at| crate::time::Timestamp::parse_rfc3339(at).ok()),
+            .and_then(|at| aoe_core::time::Timestamp::parse_rfc3339(at).ok()),
         kind: body["kind"].as_str()?.to_owned(),
     })
 }
@@ -3966,7 +3971,7 @@ pub(crate) struct FailoverError {
     /// The target account's agent refused to start for want of a login.
     pub target_auth_failed: bool,
     /// The target account's agent refused to start on a rate limit of its own.
-    pub target_rate_limit: Option<crate::acp::state::RateLimitInfo>,
+    pub target_rate_limit: Option<aoe_core::acp::state::RateLimitInfo>,
     pub message: String,
 }
 
@@ -4023,7 +4028,7 @@ pub(super) async fn failover_account_swap_with(
         Ok(None),
         None,
         AgentPreparation::Restart,
-        Some(Arc::new(crate::daemon::RestartSessionBody {
+        Some(Arc::new(aoe_core::daemon::RestartSessionBody {
             tool: Some(tool.to_owned()),
             require_account_carry: true,
             ..Default::default()
@@ -4070,8 +4075,8 @@ struct AccountIdentity {
     detect_as: String,
     agent_name: Option<String>,
     account_pinned: bool,
-    agent_session_binding: Option<crate::session::ConversationBinding>,
-    resume_binding: Option<crate::session::ConversationBinding>,
+    agent_session_binding: Option<aoe_core::session::ConversationBinding>,
+    resume_binding: Option<aoe_core::session::ConversationBinding>,
 }
 
 impl AccountIdentity {
@@ -4122,7 +4127,7 @@ async fn restore_account(
     let session = id.to_owned();
     let target = target.to_owned();
     let restored = tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         let native = crate::server::session_store::NativeSessionStore::open(
             worker_state,
             &profile,
@@ -4168,7 +4173,7 @@ pub(crate) async fn recovery_restart(
         Ok(None),
         None,
         AgentPreparation::Restart,
-        Some(Arc::new(crate::daemon::RestartSessionBody {
+        Some(Arc::new(aoe_core::daemon::RestartSessionBody {
             bound_hooks: true,
             ..Default::default()
         })),
@@ -4182,7 +4187,7 @@ pub(crate) async fn recovery_restart(
 
 fn check_agent_preparation_row(
     row: &Instance,
-    now: crate::time::Timestamp,
+    now: aoe_core::time::Timestamp,
 ) -> Result<(), LifecycleTargetError> {
     row.ensure_startable()
         .map_err(LifecycleTargetError::Blocked)?;
@@ -4205,7 +4210,7 @@ fn check_preparation_observation(row: &Instance, snapshot: &Instance) -> anyhow:
             && row.unproven_native_birth_generation == snapshot.unproven_native_birth_generation
             && row.active_execution == snapshot.active_execution
             && snapshot.conversation_state().matches(row),
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     Ok(())
 }
@@ -4231,12 +4236,12 @@ async fn prepare_agent_session_inner(
     state: Arc<AppState>,
     id: String,
     body: Result<
-        Option<Json<crate::daemon::StartSessionBody>>,
+        Option<Json<aoe_core::daemon::StartSessionBody>>,
         axum::extract::rejection::JsonRejection,
     >,
     guarded_start: Option<GuardedStart>,
     preparation: AgentPreparation,
-    restart: Option<Arc<crate::daemon::RestartSessionBody>>,
+    restart: Option<Arc<aoe_core::daemon::RestartSessionBody>>,
     expected_generation: Option<u64>,
     restart_origin: RestartOrigin,
     failover_claim: Option<Arc<FailoverClaim>>,
@@ -4275,7 +4280,7 @@ async fn prepare_agent_session_inner(
             .and_then(|row| host_only_refusal(row, body))
         {
             return crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::HostOnlyAgentInSandbox,
+                aoe_core::daemon::ApiErrorCode::HostOnlyAgentInSandbox,
                 format!("{message} Nothing changed."),
             );
         }
@@ -4286,7 +4291,7 @@ async fn prepare_agent_session_inner(
     #[cfg(test)]
     launch_hook_gate::pause(&id, launch_hook_gate::Stage::BeforeLocks).await;
     let namespace = state.profile_namespace.read().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let Some(submission) = state
@@ -4402,7 +4407,7 @@ async fn prepare_agent_session_inner(
         .and_then(|body| account_swap_refusal(&instance, body))
     {
         return crate::server::api::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::AccountSwapUnavailable,
+            aoe_core::daemon::ApiErrorCode::AccountSwapUnavailable,
             message,
         );
     }
@@ -4464,23 +4469,23 @@ async fn prepare_agent_session_inner(
             state.acp_supervisor.shutdown_and_wait(&id, deadline).await
         };
         let released = tokio::task::spawn_blocking(move || {
-            (&native as &dyn crate::session::SessionStore).update(|rows, _| {
+            (&native as &dyn aoe_core::session::SessionStore).update(|rows, _| {
                 let row = rows
                     .iter_mut()
                     .find(|row| row.id == reserved.id)
-                    .ok_or(crate::session::SessionGone)?;
+                    .ok_or(aoe_core::session::SessionGone)?;
                 anyhow::ensure!(
                     row.lifecycle_reservation_is_owned(
                         LifecycleOperation::Launch,
                         reserved.lifecycle_generation
                     ),
-                    crate::session::LifecycleReservationError::Superseded
+                    aoe_core::session::LifecycleReservationError::Superseded
                 );
                 row.release_lifecycle_reservation_if_owned(
                     LifecycleOperation::Launch,
                     reserved.lifecycle_generation,
                 );
-                row.idle_dormant_since = Some(crate::time::Timestamp::now());
+                row.idle_dormant_since = Some(aoe_core::time::Timestamp::now());
                 Ok(row.clone())
             })
         })
@@ -4510,7 +4515,7 @@ async fn prepare_agent_session_inner(
     let worker_claim = failover_claim.clone();
     let worker_send = send_admission.clone();
     let result = tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         let profile = instance.source_profile.clone();
         let mut native = crate::server::session_store::NativeSessionStore::open(
             worker_state.clone(),
@@ -4520,9 +4525,9 @@ async fn prepare_agent_session_inner(
         native.configuration(Some(&profile))?;
         let identity = worker_restart
             .as_ref()
-            .map(|_| crate::session::acquire_session_identity_lock())
+            .map(|_| aoe_core::session::acquire_session_identity_lock())
             .transpose()?;
-        let title_lock = crate::session::acquire_session_title_lock(&instance.id)?;
+        let title_lock = aoe_core::session::acquire_session_title_lock(&instance.id)?;
         let mut lifecycle_lock = native
             .storage()
             .acquire_instance_lifecycle_lock(&instance.id)?;
@@ -4550,18 +4555,18 @@ async fn prepare_agent_session_inner(
             // alone. Mirrors `acquire_auxiliary_locks_in`.
             if let Err(error) = outgoing.reconcile_from_store(&native) {
                 if matches!(
-                    error.downcast_ref::<crate::session::LifecycleReservationError>(),
-                    Some(crate::session::LifecycleReservationError::Superseded)
+                    error.downcast_ref::<aoe_core::session::LifecycleReservationError>(),
+                    Some(aoe_core::session::LifecycleReservationError::Superseded)
                 ) && native.load()?.iter().all(|row| row.id != instance.id)
                 {
-                    return Err(crate::session::SessionGone.into());
+                    return Err(aoe_core::session::SessionGone.into());
                 }
                 return Err(error);
             }
             if let Some(expected) = expected_restart_generation {
                 anyhow::ensure!(
                     outgoing.lifecycle_generation == expected,
-                    crate::session::LifecycleReservationError::Superseded
+                    aoe_core::session::LifecycleReservationError::Superseded
                 );
             }
         }
@@ -4586,21 +4591,21 @@ async fn prepare_agent_session_inner(
                 return Err(LifecycleTargetError::AccountSwapRefused(message).into());
             }
         }
-        let launched = crate::session::conversation_carry::launched_account(&outgoing).is_some();
+        let launched = aoe_core::session::conversation_carry::launched_account(&outgoing).is_some();
         let (account_swap, mut conversation_carry) = match worker_restart
             .as_ref()
             .and_then(|body| body.tool.as_deref())
         {
             Some(tool) if changes_account(&outgoing, tool) => {
-                match crate::session::conversation_carry::classify(
+                match aoe_core::session::conversation_carry::classify(
                     &outgoing,
                     target.unwrap_or(&profile),
                     tool,
                 ) {
-                    crate::session::conversation_carry::ToolSwap::KeepConversation(carry) => {
+                    aoe_core::session::conversation_carry::ToolSwap::KeepConversation(carry) => {
                         (true, carry)
                     }
-                    crate::session::conversation_carry::ToolSwap::Park => (false, None),
+                    aoe_core::session::conversation_carry::ToolSwap::Park => (false, None),
                 }
             }
             _ => (false, None),
@@ -4665,7 +4670,7 @@ async fn prepare_agent_session_inner(
                 probe.ensure_sandbox_launchable_strict(
                     target_native
                         .as_ref()
-                        .map_or(&native as &dyn crate::session::SessionStore, |target| {
+                        .map_or(&native as &dyn aoe_core::session::SessionStore, |target| {
                             target
                         }),
                 )?;
@@ -4691,7 +4696,7 @@ async fn prepare_agent_session_inner(
             native.move_instances_to(
                 &target_native,
                 &[(outgoing.clone(), outgoing.clone())],
-                &crate::session::GroupMovePlan::single(&outgoing.group_path, &outgoing.group_path),
+                &aoe_core::session::GroupMovePlan::single(&outgoing.group_path, &outgoing.group_path),
                 |existing, candidates| {
                     let candidate = &mut candidates[0];
                     if is_duplicate_session(
@@ -4720,7 +4725,7 @@ async fn prepare_agent_session_inner(
                     if let Some(mut admitted) = moved.take() {
                         record_replaced_arguments(&mut admitted, &replaced);
                         let generation = admitted.lifecycle_generation;
-                        let store: &dyn crate::session::SessionStore = &target_native;
+                        let store: &dyn aoe_core::session::SessionStore = &target_native;
                         restore_replaced_arguments(&mut admitted, generation, store);
                     }
                     return Err(error);
@@ -4730,7 +4735,7 @@ async fn prepare_agent_session_inner(
             native = target_native;
             moved
         } else {
-            let store: &dyn crate::session::SessionStore = &native;
+            let store: &dyn aoe_core::session::SessionStore = &native;
             let terminal_start =
                 preparation == AgentPreparation::Start && !instance.is_structured();
             let observation = if worker_restart.is_none() {
@@ -4754,7 +4759,7 @@ async fn prepare_agent_session_inner(
                     && !worker_state.cityhall_mode
                     && snapshot.ensure_startable().is_ok()
                     && !matches!(snapshot.status, Status::Creating | Status::Deleting)
-                    && !snapshot.has_fresh_lifecycle_reservation(crate::time::Timestamp::now())
+                    && !snapshot.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now())
                     && (terminal_start
                         || preparation == AgentPreparation::Ensure
                         || snapshot.status == Status::Stopped)
@@ -4768,7 +4773,7 @@ async fn prepare_agent_session_inner(
                                 .into_iter()
                                 .find(|row| row.id == instance.id)
                                 .ok_or(LifecycleTargetError::Missing)?;
-                            check_agent_preparation_row(&current, crate::time::Timestamp::now())?;
+                            check_agent_preparation_row(&current, aoe_core::time::Timestamp::now())?;
                             check_terminal_start_target(
                                 &current,
                                 &profile,
@@ -4777,7 +4782,7 @@ async fn prepare_agent_session_inner(
                             check_preparation_observation(&current, &snapshot)?;
                             anyhow::ensure!(
                                 !current.is_structured(),
-                                crate::session::LifecycleReservationError::Superseded
+                                aoe_core::session::LifecycleReservationError::Superseded
                             );
                             return outcome.map(|_| None);
                         }
@@ -4788,17 +4793,17 @@ async fn prepare_agent_session_inner(
                                 anyhow::ensure!(
                                     target.as_ref().map(|target| target.observation())
                                         == admission.pane.as_ref(),
-                                    crate::session::LifecycleReservationError::Superseded
+                                    aoe_core::session::LifecycleReservationError::Superseded
                                 );
                             }
                             if target.as_ref().is_some_and(|target| {
-                                target.state != crate::tmux::utils::PaneProbe::Dead
+                                target.state != aoe_core::tmux::utils::PaneProbe::Dead
                             }) {
                                 if super::ensure::ready_agent_session(&snapshot)?.is_some() {
                                     return Ok((None, true));
                                 }
                                 return Err(
-                                    crate::session::LaunchIndeterminateCause::StabilizationExpired
+                                    aoe_core::session::LaunchIndeterminateCause::StabilizationExpired
                                         .into(),
                                 );
                             }
@@ -4829,11 +4834,11 @@ async fn prepare_agent_session_inner(
                     admit_restart(row, body, account_swap, launched)?;
                     return Ok(Some(row.clone()));
                 }
-                let now = crate::time::Timestamp::now();
+                let now = aoe_core::time::Timestamp::now();
                 if row.is_structured() {
                     anyhow::ensure!(
                         row.lifecycle_generation == instance.lifecycle_generation,
-                        crate::session::LifecycleReservationError::Superseded
+                        aoe_core::session::LifecycleReservationError::Superseded
                     );
                 }
                 check_agent_preparation_row(row, now)?;
@@ -4841,7 +4846,7 @@ async fn prepare_agent_session_inner(
                 if preparation == AgentPreparation::Start {
                     anyhow::ensure!(
                         row.is_structured() == instance.is_structured(),
-                        crate::session::LifecycleReservationError::Superseded
+                        aoe_core::session::LifecycleReservationError::Superseded
                     );
                 }
                 if preparation == AgentPreparation::Ensure {
@@ -4854,10 +4859,10 @@ async fn prepare_agent_session_inner(
                 }
                 if !row.is_structured() {
                     let (snapshot, observed) =
-                        observation.ok_or(crate::session::LifecycleReservationError::Superseded)?;
+                        observation.ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
                     check_preparation_observation(row, &snapshot)?;
                     let (target, ready) =
-                        observed.ok_or(crate::session::LifecycleReservationError::Superseded)??;
+                        observed.ok_or(aoe_core::session::LifecycleReservationError::Superseded)??;
                     if ready {
                         return Ok(None);
                     }
@@ -4896,7 +4901,7 @@ async fn prepare_agent_session_inner(
         }
         // The final capture can move an unbound id, so the copy follows the admitted row's ids.
         if let Some(carry) = conversation_carry.as_mut() {
-            carry.retarget(crate::session::conversation_carry::conversation_ids(
+            carry.retarget(aoe_core::session::conversation_carry::conversation_ids(
                 &started,
             ));
         }
@@ -4906,7 +4911,7 @@ async fn prepare_agent_session_inner(
         // that fails before that puts the superseded fields back.
         crate::server::reload::merge_runtime_fields(outgoing, &mut started);
         record_replaced_arguments(&mut started, &replaced);
-        let store: &dyn crate::session::SessionStore = &native;
+        let store: &dyn aoe_core::session::SessionStore = &native;
         let reservation_generation = started.lifecycle_generation;
         // Everything from here to the pane runs after the row recorded the replaced arguments,
         // so a failure must put them back: nothing delivered that prompt and a retry of the
@@ -4937,7 +4942,7 @@ async fn prepare_agent_session_inner(
             store,
             worker_restart.is_none(),
             discard_sandbox_container,
-            crate::session::LaunchReservation {
+            aoe_core::session::LaunchReservation {
                 generation: reservation_generation,
                 revival,
                 title_lock,
@@ -4946,9 +4951,9 @@ async fn prepare_agent_session_inner(
         ) {
             Ok(reservation) => reservation,
             Err(error) => {
-                if error.is::<crate::session::LaunchIndeterminateCause>() {
+                if error.is::<aoe_core::session::LaunchIndeterminateCause>() {
                     if let Some((before, admitted)) = &restart_admission {
-                        let _title = crate::session::acquire_session_title_lock(&started.id)?;
+                        let _title = aoe_core::session::acquire_session_title_lock(&started.id)?;
                         let _lifecycle = native
                             .storage()
                             .acquire_instance_lifecycle_lock(&started.id)?;
@@ -4984,8 +4989,8 @@ async fn prepare_agent_session_inner(
             tokio::task::spawn_blocking(move || {
                 let generation = reservation.generation;
                 let _timeout = restart.as_ref().filter(|body| body.bound_hooks).map(|_| {
-                    crate::session::recovery::HookTimeoutScope::new(
-                        crate::session::recovery::recovery_hook_timeout(),
+                    aoe_core::session::recovery::HookTimeoutScope::new(
+                        aoe_core::session::recovery::recovery_hook_timeout(),
                     )
                 });
                 let hooks = started.run_agent_launch_hooks(
@@ -5040,12 +5045,12 @@ async fn prepare_agent_session_inner(
     let result = match hooked {
         Ok(Ok(Some((reservation, mut started, native, hooks, conversation_carry)))) => {
             tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-                use crate::session::SessionStore;
+                use aoe_core::session::SessionStore;
                 let generation = reservation.generation;
                 let admitted_extra_args = started.extra_args.clone();
                 let admitted_command = started.command.clone();
-                use crate::session::ResumeAttemptPolicy;
-                let options = crate::session::ResumeLaunchOptions {
+                use aoe_core::session::ResumeAttemptPolicy;
+                let options = aoe_core::session::ResumeLaunchOptions {
                     resume_policy: if report_start {
                         ResumeAttemptPolicy::ExplicitTerminalStart
                     } else if preparation == AgentPreparation::Ensure {
@@ -5080,14 +5085,14 @@ async fn prepare_agent_session_inner(
                     Err(error) => (Err(error), None),
                 };
                 let pending = outcome.as_ref().err().and_then(
-                    |error| error.downcast_ref::<crate::session::LaunchFinalizationPending>(),
+                    |error| error.downcast_ref::<aoe_core::session::LaunchFinalizationPending>(),
                 );
                 let refused_before_removal = outcome.as_ref().is_err_and(|error| {
-                    error.is::<crate::session::RevivalStateChangedBeforeRemoval>()
+                    error.is::<aoe_core::session::RevivalStateChangedBeforeRemoval>()
                 }) || pending.is_some_and(|pending| {
-                    pending.cause == crate::session::LaunchIndeterminateCause::NonExclusivePane
-                }) || matches!(&outcome, Ok(crate::session::StartOutcome::Indeterminate {
-                    cause: crate::session::LaunchIndeterminateCause::NonExclusivePane
+                    pending.cause == aoe_core::session::LaunchIndeterminateCause::NonExclusivePane
+                }) || matches!(&outcome, Ok(aoe_core::session::StartOutcome::Indeterminate {
+                    cause: aoe_core::session::LaunchIndeterminateCause::NonExclusivePane
                 }));
                 let mut restart_admission = conversation_carry.3;
                 if outcome.is_err() && !refused_before_removal && !started.launch_created_pane {
@@ -5116,7 +5121,7 @@ async fn prepare_agent_session_inner(
                     started.replaced_extra_args = None;
                     started.replaced_command = None;
                 }
-                let title = crate::session::acquire_session_title_lock(&started.id)?;
+                let title = aoe_core::session::acquire_session_title_lock(&started.id)?;
                 let lifecycle = native.storage().acquire_instance_lifecycle_lock(&started.id)?;
                 if refused_before_removal && pending.is_none() {
                     if let Some((before, admitted)) = restart_admission.take() {
@@ -5126,7 +5131,7 @@ async fn prepare_agent_session_inner(
                         }
                     }
                 }
-                let panes = match crate::tmux::batch_pane_metadata() {
+                let panes = match aoe_core::tmux::batch_pane_metadata() {
                     Ok(panes) => Some(panes),
                     Err(error) => {
                         tracing::warn!(target: "http.api.sessions", session = %started.id, "post-launch pane observation failed: {error}");
@@ -5142,16 +5147,16 @@ async fn prepare_agent_session_inner(
                     }
                     native.defer_lifecycle_release(
                         started.id.clone(),
-                        crate::session::LifecycleRelease::IndeterminateLaunch(pending),
+                        aoe_core::session::LifecycleRelease::IndeterminateLaunch(pending),
                         generation,
                         None,
                     );
                 } else if let Some(refused) = outcome.as_ref().err().and_then(|error| {
-                    error.downcast_ref::<crate::session::RefusedLaunchRelease>()
+                    error.downcast_ref::<aoe_core::session::RefusedLaunchRelease>()
                 }) {
                     native.defer_lifecycle_release(
                         started.id.clone(),
-                        crate::session::LifecycleRelease::RefusedLaunch(refused.status),
+                        aoe_core::session::LifecycleRelease::RefusedLaunch(refused.status),
                         refused.generation,
                         None,
                     );
@@ -5229,12 +5234,12 @@ async fn prepare_agent_session_inner(
                 // Adoption fences runtime replacement, not the migration failure result.
                 match outcome {
                     Err(error)
-                        if error.is::<crate::migrations::SandboxMigrationError>()
-                            || error.is::<crate::session::LaunchFinalizationPending>() =>
+                        if error.is::<aoe_core::migrations::SandboxMigrationError>()
+                            || error.is::<aoe_core::session::LaunchFinalizationPending>() =>
                     {
                         Err(error)
                     }
-                    _ => Err(crate::session::LifecycleReservationError::Superseded.into()),
+                    _ => Err(aoe_core::session::LifecycleReservationError::Superseded.into()),
                 }
             }
         }
@@ -5245,56 +5250,56 @@ async fn prepare_agent_session_inner(
     let migration_failure = outcome
         .as_ref()
         .err()
-        .is_some_and(|error| error.is::<crate::migrations::SandboxMigrationError>());
+        .is_some_and(|error| error.is::<aoe_core::migrations::SandboxMigrationError>());
     let outcome = match outcome {
         Err(error) => {
             let response = if let Some(&cause) =
-                error.downcast_ref::<crate::session::LaunchIndeterminateCause>()
+                error.downcast_ref::<aoe_core::session::LaunchIndeterminateCause>()
             {
                 super::ensure::indeterminate_launch_response(cause)
             } else if let Some(mut response) = lifecycle_rejection(&state, &error) {
                 if report_start {
-                    let code = if error.is::<crate::session::SandboxLoginRequired>() {
+                    let code = if error.is::<aoe_core::session::SandboxLoginRequired>() {
                         Some(ApiErrorCode::SandboxLoginRequired)
-                    } else if error.is::<crate::session::SandboxLoginUnsupported>() {
+                    } else if error.is::<aoe_core::session::SandboxLoginUnsupported>() {
                         Some(ApiErrorCode::SandboxLoginUnsupported)
-                    } else if error.is::<crate::session::BeforeStartHookError>() {
+                    } else if error.is::<aoe_core::session::BeforeStartHookError>() {
                         Some(ApiErrorCode::BeforeStartHookFailed)
                     } else {
                         None
                     };
                     if let Some(code) = code {
                         response.headers_mut().insert(
-                            crate::daemon::ERROR_CODE_HEADER,
+                            aoe_core::daemon::ERROR_CODE_HEADER,
                             axum::http::HeaderValue::from_static(code.as_str()),
                         );
                     }
                 }
                 response
-            } else if error.is::<crate::session::NativeStoreUnavailable>()
-                || error.is::<crate::session::LaunchFinalizationPending>()
+            } else if error.is::<aoe_core::session::NativeStoreUnavailable>()
+                || error.is::<aoe_core::session::LaunchFinalizationPending>()
             {
                 StatusCode::SERVICE_UNAVAILABLE.into_response()
-            } else if error.is::<crate::session::HostHookApprovalRequired>() {
+            } else if error.is::<aoe_core::session::HostHookApprovalRequired>() {
                 crate::server::api::api_error_with_code_header(
-                    crate::daemon::ApiErrorCode::AgentHooksNotApproved,
+                    aoe_core::daemon::ApiErrorCode::AgentHooksNotApproved,
                     // Start, restart and send reach this too, where no Allow and launch is offered.
                     "Agent hooks are not approved; run `aoe hooks approve` on the Daemon host",
                 )
             } else if let Some(refusal) =
-                error.downcast_ref::<crate::session::ManagedResumeRefused>()
+                error.downcast_ref::<aoe_core::session::ManagedResumeRefused>()
             {
                 let mut response = crate::server::api::api_error_with_code_header(
-                    crate::daemon::ApiErrorCode::ManagedResumeRefused(refusal.0),
+                    aoe_core::daemon::ApiErrorCode::ManagedResumeRefused(refusal.0),
                     refusal.0.message(),
                 );
                 response.headers_mut().insert(
-                    crate::daemon::MANAGED_RESUME_CAUSE_HEADER,
+                    aoe_core::daemon::MANAGED_RESUME_CAUSE_HEADER,
                     axum::http::HeaderValue::from_static(refusal.0.as_str()),
                 );
                 response
             } else if let Some(failure) =
-                error.downcast_ref::<crate::migrations::SandboxMigrationError>()
+                error.downcast_ref::<aoe_core::migrations::SandboxMigrationError>()
             {
                 let code = failure.api_code();
                 crate::server::api::api_error_with_code_header(
@@ -5306,7 +5311,7 @@ async fn prepare_agent_session_inner(
                 let message = "Session start failed; check the Daemon logs for the cause";
                 if report_start
                     && (launch_failed_before_pane
-                        || error.is::<crate::session::PinnedLaunchExited>())
+                        || error.is::<aoe_core::session::PinnedLaunchExited>())
                 {
                     let message = if local_start_owner {
                         format!("Session start failed: {error:#}")
@@ -5338,7 +5343,7 @@ async fn prepare_agent_session_inner(
             }
             return response;
         }
-        Ok(Some(crate::session::StartOutcome::Indeterminate { cause })) => {
+        Ok(Some(aoe_core::session::StartOutcome::Indeterminate { cause })) => {
             let response = super::ensure::indeterminate_launch_response(cause);
             drop(guard);
             drop(submission);
@@ -5350,8 +5355,8 @@ async fn prepare_agent_session_inner(
                 Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
             };
         }
-        Ok(Some(crate::session::StartOutcome::ResumeFailed { sid })) => {
-            let response = (StatusCode::CONFLICT, crate::daemon::ApiErrorCode::ResumeFailed.header(), Json(serde_json::json!({
+        Ok(Some(aoe_core::session::StartOutcome::ResumeFailed { sid })) => {
+            let response = (StatusCode::CONFLICT, aoe_core::daemon::ApiErrorCode::ResumeFailed.header(), Json(serde_json::json!({
                 "error": "resume_failed", "message": "Resume failed; preserved for explicit retry", "resume_session_id": sid,
             }))).into_response();
             drop(guard);
@@ -5386,13 +5391,13 @@ async fn prepare_agent_session_inner(
                 .agent_pane
                 .tmux_session
                 .as_ref()
-                .filter(|_| row.agent_pane.state == crate::session::PanePresence::Alive)
+                .filter(|_| row.agent_pane.state == aoe_core::session::PanePresence::Alive)
             else {
                 return StatusCode::CONFLICT.into_response();
             };
-            Some(crate::daemon::TerminalTarget {
+            Some(aoe_core::daemon::TerminalTarget {
                 tmux_session: name.clone(),
-                status: crate::daemon::TerminalTargetStatus::Restarted,
+                status: aoe_core::daemon::TerminalTargetStatus::Restarted,
                 lifecycle_generation: generation,
                 profile: profile.clone(),
                 agent_process_confirmed: false,
@@ -5406,7 +5411,7 @@ async fn prepare_agent_session_inner(
         return crate::server::runtime::session_mutation_response(
             &state,
             &id,
-            Some(crate::daemon::RestartOutcome {
+            Some(aoe_core::daemon::RestartOutcome {
                 lifecycle_generation: generation,
                 profile,
                 target,
@@ -5430,7 +5435,7 @@ async fn prepare_agent_session_inner(
                         .insert(super::send::PreparedSend { generation, pane });
                 } else {
                     response = super::ensure::indeterminate_launch_response(
-                        crate::session::LaunchIndeterminateCause::OwnershipUnproven,
+                        aoe_core::session::LaunchIndeterminateCause::OwnershipUnproven,
                     );
                 }
             }
@@ -5453,8 +5458,8 @@ async fn prepare_agent_session_inner(
             tracing::info!(target: "session.start", session = %id, ?outcome, "session started");
         }
         let outcome = if report_start {
-            use crate::daemon::TerminalStartOutcome;
-            use crate::session::StartOutcome;
+            use aoe_core::daemon::TerminalStartOutcome;
+            use aoe_core::session::StartOutcome;
             Some(match outcome {
                 None => TerminalStartOutcome::AlreadyReady,
                 Some(StartOutcome::Resumed) => TerminalStartOutcome::Resumed,
@@ -5487,7 +5492,7 @@ pub(super) async fn sandbox_migration_response(
     id: &str,
     error: &anyhow::Error,
 ) -> Option<axum::response::Response> {
-    let failure = error.downcast_ref::<crate::migrations::SandboxMigrationError>()?;
+    let failure = error.downcast_ref::<aoe_core::migrations::SandboxMigrationError>()?;
     tracing::warn!(target: "http.api.sessions", session = %id, error = %format_args!("{error:#}"), "sandbox migration did not complete");
     let code = failure.api_code();
     let response = crate::server::api::api_error_with_code_header(
@@ -5507,11 +5512,11 @@ mod restart_reason_tests {
     #[test]
     #[serial_test::serial]
     fn a_profile_move_keeps_the_repair_decided_before_it() {
-        let _app = crate::session::test_support::isolate_app_dir();
+        let _app = aoe_core::session::test_support::isolate_app_dir();
         let mut row = Instance::new("repair", "/tmp/x");
         row.tool = "b".into();
         row.agent_name = Some("a".into());
-        let body = crate::daemon::RestartSessionBody {
+        let body = aoe_core::daemon::RestartSessionBody {
             tool: Some("b".into()),
             require_account_carry: true,
             ..Default::default()
@@ -5584,7 +5589,7 @@ pub(super) mod launch_hook_gate {
 #[cfg(all(test, unix))]
 mod durable_stop_tests {
     use super::*;
-    use crate::process::worker_registry::{self, WorkerRecord};
+    use aoe_core::process::worker_registry::{self, WorkerRecord};
     type AdoptionGate = (
         String,
         tokio::sync::oneshot::Sender<()>,
@@ -5610,9 +5615,9 @@ mod durable_stop_tests {
         row: Instance,
         private: std::path::PathBuf,
         cause: Option<String>,
-        _path: crate::session::test_support::EnvGuard,
-        _env: crate::session::test_support::EnvGuard,
-        _home: crate::session::test_support::AppDirGuard,
+        _path: aoe_core::session::test_support::EnvGuard,
+        _env: aoe_core::session::test_support::EnvGuard,
+        _home: aoe_core::session::test_support::AppDirGuard,
         root: tempfile::TempDir,
     }
 
@@ -5621,17 +5626,17 @@ mod durable_stop_tests {
             use std::os::unix::fs::PermissionsExt;
 
             let root = tempfile::tempdir()?;
-            let home = crate::session::test_support::isolate_app_dir_at(root.path());
-            crate::migrations::run_migrations()?;
-            crate::session::config::update_app_state(|state| {
+            let home = aoe_core::session::test_support::isolate_app_dir_at(root.path());
+            aoe_core::migrations::run_migrations()?;
+            aoe_core::session::config::update_app_state(|state| {
                 state.has_acknowledged_agent_hooks = true;
             })?;
-            crate::session::config::update_config(|config| {
+            aoe_core::session::config::update_config(|config| {
                 config.systemd.enabled = false;
                 config.session.smart_rename = false;
-                config.sandbox.container_runtime = crate::session::ContainerRuntimeName::Docker;
+                config.sandbox.container_runtime = aoe_core::session::ContainerRuntimeName::Docker;
             })?;
-            let env = crate::session::test_support::EnvGuard::unset(&["DOCKER_CONTEXT"])
+            let env = aoe_core::session::test_support::EnvGuard::unset(&["DOCKER_CONTEXT"])
                 .and_set("DOCKER_HOST", "unix:///var/run/docker.sock")
                 .and_set(
                     "AOE_DEFER_SANDBOX_MIGRATION",
@@ -5652,7 +5657,7 @@ mod durable_stop_tests {
                 ))?;
                 std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
             }
-            let path = crate::session::test_support::path_prepended(&bin);
+            let path = aoe_core::session::test_support::path_prepended(&bin);
             let project = root.path().join("project");
             std::fs::create_dir(&project)?;
             let mut raw =
@@ -5760,29 +5765,29 @@ mod durable_stop_tests {
                 .await?
                 .into_response();
             let expected = match case {
-                "deferred" => crate::daemon::ApiErrorCode::SandboxMigrationDeferred,
-                "failed" => crate::daemon::ApiErrorCode::SandboxMigrationFailed,
-                _ => crate::daemon::ApiErrorCode::LifecycleSuperseded,
+                "deferred" => aoe_core::daemon::ApiErrorCode::SandboxMigrationDeferred,
+                "failed" => aoe_core::daemon::ApiErrorCode::SandboxMigrationFailed,
+                _ => aoe_core::daemon::ApiErrorCode::LifecycleSuperseded,
             };
             assert_eq!(response.status(), expected.status(), "{case}");
             assert_eq!(
-                response.headers()[crate::daemon::ERROR_CODE_HEADER],
+                response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
                 expected.as_str(),
                 "{case}"
             );
             if case != "other" {
                 assert_eq!(
-                    response.headers()[crate::daemon::RUNTIME_EPOCH_HEADER],
+                    response.headers()[aoe_core::daemon::RUNTIME_EPOCH_HEADER],
                     before.value.cursor.epoch
                 );
-                let revision: u64 = response.headers()[crate::daemon::RUNTIME_REVISION_HEADER]
+                let revision: u64 = response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER]
                     .to_str()?
                     .parse()?;
                 assert!(revision > before.value.cursor.revision);
             } else {
                 assert!(!response
                     .headers()
-                    .contains_key(crate::daemon::RUNTIME_EPOCH_HEADER));
+                    .contains_key(aoe_core::daemon::RUNTIME_EPOCH_HEADER));
             }
             let body = axum::body::to_bytes(response.into_body(), 8192).await?;
             let public = String::from_utf8_lossy(&body);
@@ -5823,7 +5828,7 @@ mod durable_stop_tests {
             let cause = &fixture.cause;
             let mut row = fixture.row.clone();
             if target == "restart" {
-                row.view = crate::session::View::Structured;
+                row.view = aoe_core::session::View::Structured;
                 row.status = Status::Running;
             }
             crate::server::test_support::seed_instances_on_disk_for_test(
@@ -5832,7 +5837,7 @@ mod durable_stop_tests {
             );
             let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
             crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
-            let logs = crate::session::test_support::LogCapture::start();
+            let logs = aoe_core::session::test_support::LogCapture::start();
             let before = state.runtime.publish(&state).await?;
             let response = match target {
                 "restart" => {
@@ -5857,25 +5862,25 @@ mod durable_stop_tests {
                 .into_response(),
             };
             let code = if deferred {
-                crate::daemon::ApiErrorCode::SandboxMigrationDeferred
+                aoe_core::daemon::ApiErrorCode::SandboxMigrationDeferred
             } else {
-                crate::daemon::ApiErrorCode::SandboxMigrationFailed
+                aoe_core::daemon::ApiErrorCode::SandboxMigrationFailed
             };
             assert_eq!(response.status(), code.status());
             assert_eq!(
                 response
                     .headers()
-                    .get(crate::daemon::ERROR_CODE_HEADER)
+                    .get(aoe_core::daemon::ERROR_CODE_HEADER)
                     .and_then(|value| value.to_str().ok()),
                 Some(code.as_str()),
                 "{}",
                 logs.contents()
             );
             assert_eq!(
-                response.headers()[crate::daemon::RUNTIME_EPOCH_HEADER],
+                response.headers()[aoe_core::daemon::RUNTIME_EPOCH_HEADER],
                 before.value.cursor.epoch
             );
-            let revision: u64 = response.headers()[crate::daemon::RUNTIME_REVISION_HEADER]
+            let revision: u64 = response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER]
                 .to_str()?
                 .parse()?;
             assert!(revision > before.value.cursor.revision);
@@ -5950,11 +5955,11 @@ mod durable_stop_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn generic_restart_reservation_cannot_consume_a_newer_native_stop() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
         let mut row = Instance::new("stale restart", project.path().to_str().unwrap());
         row.source_profile = "default".into();
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         row.status = Status::Running;
         row.tool = "claude".into();
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
@@ -5974,7 +5979,7 @@ mod durable_stop_tests {
                 worker_state,
                 &row,
                 None,
-                &crate::daemon::RestartSessionBody::default(),
+                &aoe_core::daemon::RestartSessionBody::default(),
                 RestartOrigin::Explicit,
                 None,
             )
@@ -5985,7 +5990,7 @@ mod durable_stop_tests {
             Ok(_) => panic!("stale restart must be refused"),
             Err(error) => error,
         };
-        assert!(error.is::<crate::session::LifecycleReservationError>());
+        assert!(error.is::<aoe_core::session::LifecycleReservationError>());
         let retained = Storage::open_unwatched("default")
             .unwrap()
             .load()
@@ -6000,17 +6005,17 @@ mod durable_stop_tests {
     #[serial_test::serial]
     async fn structured_stop_stops_the_pinned_container_only_for_the_committed_generation() {
         for superseded in [false, true] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let project = tempfile::tempdir().unwrap();
             let runtime = tempfile::tempdir().unwrap();
             let (pin, calls) =
-                crate::session::test_support::fake_sandbox_pin(runtime.path(), "c1", 0, "");
+                aoe_core::session::test_support::fake_sandbox_pin(runtime.path(), "c1", 0, "");
             let mut row = Instance::new("sandboxed stop", project.path().to_str().unwrap());
             row.source_profile = "default".into();
-            row.view = crate::session::View::Structured;
+            row.view = aoe_core::session::View::Structured;
             row.status = Status::Running;
             row.tool = "claude".into();
-            row.sandbox_info = Some(crate::session::SandboxInfo {
+            row.sandbox_info = Some(aoe_core::session::SandboxInfo {
                 provider: None,
                 enabled: true,
                 container_id: Some("c1".into()),
@@ -6058,17 +6063,17 @@ mod durable_stop_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn structured_stop_leaves_the_pinned_container_when_retirement_is_unproven() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
         let runtime = tempfile::tempdir().unwrap();
         let (pin, calls) =
-            crate::session::test_support::fake_sandbox_pin(runtime.path(), "c1", 0, "");
+            aoe_core::session::test_support::fake_sandbox_pin(runtime.path(), "c1", 0, "");
         let mut row = Instance::new("unproven retirement", project.path().to_str().unwrap());
         row.source_profile = "default".into();
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         row.status = Status::Running;
         row.tool = "claude".into();
-        row.sandbox_info = Some(crate::session::SandboxInfo {
+        row.sandbox_info = Some(aoe_core::session::SandboxInfo {
             provider: None,
             enabled: true,
             container_id: Some("c1".into()),
@@ -6103,11 +6108,11 @@ mod durable_stop_tests {
     }
 
     async fn conditional_stop_fixture() -> (impl Sized, Arc<AppState>, Instance) {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir().unwrap();
         let mut row = Instance::new("stale stop", project.path().to_str().unwrap());
         row.source_profile = "default".into();
-        row.view = crate::session::View::Structured;
+        row.view = aoe_core::session::View::Structured;
         row.status = Status::Running;
         row.tool = "claude".into();
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
@@ -6119,7 +6124,7 @@ mod durable_stop_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn conditional_stop_rechecks_its_turn_where_the_worker_is_captured() {
-        use crate::acp::acp_client::TurnTracker;
+        use aoe_core::acp::acp_client::TurnTracker;
         let (_guards, state, row) = conditional_stop_fixture().await;
 
         let tracker = Arc::new(TurnTracker::default());
@@ -6223,7 +6228,7 @@ mod durable_stop_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn conditional_stop_refuses_a_respawned_worker() {
-        use crate::acp::acp_client::TurnTracker;
+        use aoe_core::acp::acp_client::TurnTracker;
         let (_guards, state, row) = conditional_stop_fixture().await;
         let lease = state.acp_supervisor.admit_running_for_test(&row.id);
         let earlier = Arc::new(TurnTracker::default());
@@ -6236,7 +6241,7 @@ mod durable_stop_tests {
     async fn assert_stale(
         state: &Arc<AppState>,
         id: &str,
-        probe: Option<crate::acp::acp_client::TurnProbe>,
+        probe: Option<aoe_core::acp::acp_client::TurnProbe>,
     ) {
         let response = stop_structured_with_commit(state, "default".into(), id, probe, None, None)
             .await
@@ -6255,11 +6260,11 @@ mod durable_stop_tests {
     #[serial_test::serial]
     async fn native_stop_keeps_commit_failure_and_adoption_failure_distinct() {
         for adoption_failure in [false, true] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let project = tempfile::tempdir().unwrap();
             let mut row = Instance::new("stop commit boundary", project.path().to_str().unwrap());
             row.source_profile = "default".into();
-            row.view = crate::session::View::Structured;
+            row.view = aoe_core::session::View::Structured;
             row.status = Status::Running;
             if !adoption_failure {
                 row.lifecycle_generation = u64::MAX;
@@ -6299,7 +6304,7 @@ mod durable_stop_tests {
                     .publication
                     .as_ref()
                     .unwrap_err()
-                    .is::<crate::session::SessionCommitApplied>());
+                    .is::<aoe_core::session::SessionCommitApplied>());
                 let response = finish_structured_user_stop(&state, &row.id, committed, None)
                     .await
                     .expect_err("unconfirmed adoption cannot report success");
@@ -6327,7 +6332,7 @@ mod durable_stop_tests {
                     Ok(_) => panic!("overflowed stop generation must not commit"),
                     Err(error) => error,
                 };
-                assert!(error.is::<crate::session::LifecycleReservationError>());
+                assert!(error.is::<aoe_core::session::LifecycleReservationError>());
                 assert_eq!(
                     worker_registry::load(&row.id).unwrap().unwrap().pid,
                     record.pid
@@ -6350,11 +6355,11 @@ mod durable_stop_tests {
     #[serial_test::serial]
     async fn internal_shutdown_idle_and_detach_do_not_commit_user_stop_admission() {
         for reason in ["provider_switch", "idle", "detach"] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let project = tempfile::tempdir().unwrap();
             let mut row = Instance::new(reason, project.path().to_str().unwrap());
             row.source_profile = "default".into();
-            row.view = crate::session::View::Structured;
+            row.view = aoe_core::session::View::Structured;
             row.status = Status::Running;
             crate::server::test_support::seed_instances_on_disk_for_test(
                 "default",
@@ -6367,7 +6372,7 @@ mod durable_stop_tests {
                 .acp_supervisor
                 .test_install_attached(
                     &row.id,
-                    crate::acp::runner_lifecycle::RunnerIdentity::from_record(&record),
+                    aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(&record),
                 )
                 .await;
             match reason {
@@ -6395,18 +6400,18 @@ mod durable_stop_tests {
                 worker_registry::stop_intent(&row.id).unwrap().is_none(),
                 "{reason}"
             );
-            let admission = crate::acp::supervisor::LaunchAdmission {
+            let admission = aoe_core::acp::supervisor::LaunchAdmission {
                 store: Arc::new(Storage::open_unwatched("default").unwrap()),
                 generation: stored.lifecycle_generation,
                 namespace: None,
             };
-            let mut child = crate::acp::supervisor::with_durable_launch(
+            let mut child = aoe_core::acp::supervisor::with_durable_launch(
                 Some(admission),
                 row.id.clone(),
                 || {
-                    std::process::Command::new("true")
-                        .spawn()
-                        .map_err(|error| crate::acp::acp_client::AcpError::Spawn(error.to_string()))
+                    std::process::Command::new("true").spawn().map_err(|error| {
+                        aoe_core::acp::acp_client::AcpError::Spawn(error.to_string())
+                    })
                 },
             )
             .await
@@ -6424,14 +6429,14 @@ fn snooze_reservation_refusal(
     state: &AppState,
     inst: &Instance,
 ) -> Option<axum::response::Response> {
-    if !inst.has_fresh_lifecycle_reservation(crate::time::Timestamp::now()) {
+    if !inst.has_fresh_lifecycle_reservation(aoe_core::time::Timestamp::now()) {
         return None;
     }
     let error: anyhow::Error = inst
         .lifecycle_reservation
         .as_ref()
         .map_or(LifecycleTargetError::Busy.into(), |reservation| {
-            crate::session::LifecycleReservationError::Busy(reservation.op).into()
+            aoe_core::session::LifecycleReservationError::Busy(reservation.op).into()
         });
     lifecycle_rejection(state, &error)
 }
@@ -6458,7 +6463,7 @@ pub async fn update_session_snooze(
     }
     // Share the CLI and TUI duration bounds.
     if let Some(minutes) = body.minutes {
-        if let Err(msg) = crate::session::validate_snooze_duration(minutes as u64) {
+        if let Err(msg) = aoe_core::session::validate_snooze_duration(minutes as u64) {
             return api_error(StatusCode::BAD_REQUEST, "validation_failed", msg);
         }
     }
@@ -6492,18 +6497,18 @@ pub async fn update_session_snooze(
     };
 
     let minutes = if body.use_default {
-        let minutes = match crate::session::config::profile_config::resolve_config(&profile) {
+        let minutes = match aoe_core::session::config::profile_config::resolve_config(&profile) {
             Ok(config) => config.session.snooze_duration_minutes,
             Err(e) => {
                 return crate::server::api::api_error_with_code_header(
-                    crate::daemon::ApiErrorCode::InvalidSnoozeDuration,
+                    aoe_core::daemon::ApiErrorCode::InvalidSnoozeDuration,
                     format!("could not read the config for profile '{profile}': {e:#}"),
                 );
             }
         };
-        if let Err(msg) = crate::session::validate_snooze_duration(minutes as u64) {
+        if let Err(msg) = aoe_core::session::validate_snooze_duration(minutes as u64) {
             return crate::server::api::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::InvalidSnoozeDuration,
+                aoe_core::daemon::ApiErrorCode::InvalidSnoozeDuration,
                 msg,
             );
         }
@@ -6547,7 +6552,7 @@ pub async fn update_session_snooze(
     // Preserve the transcript; reconciliation resumes it after snooze expires.
     if was_structured_view && minutes.is_some() {
         match state.acp_supervisor.shutdown(&id).await {
-            Ok(()) | Err(crate::acp::supervisor::SupervisorError::UnknownSession(_)) => {}
+            Ok(()) | Err(aoe_core::acp::supervisor::SupervisorError::UnknownSession(_)) => {}
             Err(e) => tracing::warn!(
                 target: "acp.supervisor",
                 session = %id,
@@ -6593,7 +6598,7 @@ pub async fn update_session_unread(
     };
 
     // A disabled indicator leaves the durable row untouched.
-    if crate::session::unread_enabled() {
+    if aoe_core::session::unread_enabled() {
         let persist_id = id.clone();
         let committed = commit_profile_update(
             &state,
@@ -6632,8 +6637,8 @@ mod restore_replaced_tests {
     #[test]
     #[serial_test::serial]
     fn a_superseded_launch_leaves_a_newer_restarts_arguments() -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let profile = crate::session::config::effective_profile("");
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let profile = aoe_core::session::config::effective_profile("");
         let mut row = Instance::new("superseded", "/tmp/restore-superseded");
         row.id = "restore-superseded".into();
         row.source_profile = profile.clone();
@@ -6642,7 +6647,7 @@ mod restore_replaced_tests {
         row.extra_args = "--model haiku 'first'".into();
         row.status = Status::Stopped;
         crate::server::test_support::seed_instances_on_disk_for_test(&profile, vec![row.clone()]);
-        let store = crate::session::Storage::new_unwatched(&profile)?;
+        let store = aoe_core::session::Storage::new_unwatched(&profile)?;
         let stale_generation = row.lifecycle_generation;
 
         // The newer restart admitted a turn of its own and owns the row now.
@@ -6680,7 +6685,7 @@ mod restore_replaced_tests {
             (&owner.command, &stored[0].extra_args),
             &owner.command,
             "omp",
-            &crate::daemon::RestartSessionBody {
+            &aoe_core::daemon::RestartSessionBody {
                 extra_args: Some("--model haiku 'first' 'newer turn'".into()),
                 ..Default::default()
             },
@@ -6699,8 +6704,8 @@ mod replaced_launch_tests {
     fn restart(
         command_override: Option<&str>,
         extra_args: Option<&str>,
-    ) -> crate::daemon::RestartSessionBody {
-        crate::daemon::RestartSessionBody {
+    ) -> aoe_core::daemon::RestartSessionBody {
+        aoe_core::daemon::RestartSessionBody {
             command_override: command_override.map(Into::into),
             extra_args: extra_args.map(Into::into),
             ..Default::default()
@@ -6710,7 +6715,7 @@ mod replaced_launch_tests {
     fn delivered(
         outgoing: (&str, &str),
         default_command: &str,
-        body: &crate::daemon::RestartSessionBody,
+        body: &aoe_core::daemon::RestartSessionBody,
     ) -> (Option<Vec<String>>, Option<Vec<String>>) {
         // The delivered words do not depend on what a rollback would restore, so the stored
         // command here is the effective one.

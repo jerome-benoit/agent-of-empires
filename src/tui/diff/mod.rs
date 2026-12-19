@@ -7,13 +7,13 @@ mod split;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::git::diff::{
+use crate::tui::dialogs::InfoDialog;
+use aoe_core::git::diff::{
     check_merge_base_status, compute_changed_files, compute_file_contents, compute_file_diff,
     get_default_base_ref, list_branches, DiffFile, FileContents, FileDiff, FileStatus,
 };
-use crate::session::config::{update_app_state, update_config};
-use crate::session::{resolve_config_or_warn, update_profile_config, Config};
-use crate::tui::dialogs::InfoDialog;
+use aoe_core::session::config::{update_app_state, update_config};
+use aoe_core::session::{resolve_config_or_warn, update_profile_config, Config};
 
 pub use input::DiffAction;
 
@@ -107,7 +107,7 @@ pub struct DiffView {
     pub(crate) base_save_branch: Option<String>,
     pub(crate) base_save: Option<
         tokio::sync::oneshot::Receiver<
-            Result<crate::daemon::RuntimeCursor, crate::tui::session_feed::CommandFailure>,
+            Result<aoe_core::daemon::RuntimeCursor, crate::tui::session_feed::CommandFailure>,
         >,
     >,
     pub(crate) base_unsaved: bool,
@@ -613,7 +613,7 @@ impl DiffView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::diff::FileStatus;
+    use aoe_core::git::diff::FileStatus;
 
     #[test]
     fn failed_diff_is_cached_and_not_recomputed() {

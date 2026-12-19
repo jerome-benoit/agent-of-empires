@@ -12,8 +12,8 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 #[cfg(test)]
-use crate::daemon::{AttachProjectBody, RenameSessionBody, SetWorktreeNameBody};
-use crate::daemon::{
+use aoe_core::daemon::{AttachProjectBody, RenameSessionBody, SetWorktreeNameBody};
+use aoe_core::daemon::{
     CleanupDefaults, ContextResumeAvailability, ContextResumeIndeterminateReason,
     ContextResumeUnavailableReason, CreateSessionBody, DeleteSessionBody, ListSessionsQuery,
     PendingApproval, PlanSummary, PurgeOutcome, ReclaimOwnershipBody, SessionResponse,
@@ -24,9 +24,9 @@ use crate::daemon::{
 };
 use aoe_daemon_client::ResolveAccessRequestBody;
 
-use crate::git::error::GitError;
-use crate::session::config::SessionConfig;
-use crate::session::{
+use aoe_core::git::error::GitError;
+use aoe_core::session::config::SessionConfig;
+use aoe_core::session::{
     duplicate_session_error, is_duplicate_session, Instance, LifecycleOperation, Status, Storage,
     TerminalContextResume,
 };

@@ -10,7 +10,7 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 use super::reload::LoadedInstances;
-use crate::session::lifecycle::{
+use aoe_core::session::lifecycle::{
     self, CommitObserverGuard, LifecycleChange, LifecycleRow, LifecycleTracker,
 };
 
@@ -222,8 +222,8 @@ impl LifecycleFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::lifecycle::LifecycleKind;
-    use crate::session::{Instance, Storage};
+    use aoe_core::session::lifecycle::LifecycleKind;
+    use aoe_core::session::{Instance, Storage};
 
     fn instance(title: &str, profile: &str) -> Instance {
         let mut inst = Instance::new(title, &format!("/tmp/feed-{title}"));
@@ -279,7 +279,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn the_commit_observer_publishes_storage_commits_once() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let feed = LifecycleFeed::new();
         let mut rx = feed.subscribe();
         observe(&feed, Vec::new());

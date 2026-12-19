@@ -23,8 +23,8 @@ use serde_json::{json, Value};
 use super::auth::AuthenticatedPluginCaller;
 use super::plugin_prompts::PluginPrompts;
 use super::state::AppState;
-use crate::plugin::worker_call::WorkerCall;
-use crate::plugin::worker_requests::{CallTicket, WorkerRef, WorkerRequestError};
+use aoe_core::plugin::worker_call::WorkerCall;
+use aoe_core::plugin::worker_requests::{CallTicket, WorkerRef, WorkerRequestError};
 
 /// The route service for `/mcp/plugins/{plugin}/{server}`: the MCP transport answers every
 /// method itself.
@@ -56,7 +56,7 @@ pub(super) async fn plugin_endpoint(
         return StatusCode::NOT_FOUND.into_response();
     };
     let manifest_hash = if is_valid_mcp_server_name(&caller.server) {
-        let registry = crate::plugin::registry();
+        let registry = aoe_core::plugin::registry();
         serves_mcp(
             registry
                 .active()
@@ -340,12 +340,12 @@ mod tests {
     use tower::ServiceExt;
 
     use super::*;
-    use crate::plugin::worker_requests::WorkerRequestError;
     use crate::server::auth::auth_middleware;
     use crate::server::session_credential::McpSessionSecret;
     use crate::server::test_helpers::vecs;
     use crate::server::test_support;
-    use crate::session::Instance;
+    use aoe_core::plugin::worker_requests::WorkerRequestError;
+    use aoe_core::session::Instance;
 
     const TOKEN: &str = "plugin-endpoint-test-token";
     const ENDPOINT: &str = "/mcp/plugins/plug/srv";
@@ -784,21 +784,21 @@ mod tests {
     #[serial_test::serial]
     async fn full_router_gates_on_an_active_mcp_serve_plugin_and_a_valid_name() {
         let temp = tempfile::tempdir().unwrap();
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
-        let _env = crate::session::test_support::EnvGuard::set(&[
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+        let _env = aoe_core::session::test_support::EnvGuard::set(&[
             ("XDG_CONFIG_HOME", temp.path().to_path_buf()),
             ("HOME", temp.path().to_path_buf()),
             ("USERPROFILE", temp.path().to_path_buf()),
         ]);
         let worker = r#"["sleep", "600"]"#;
-        crate::plugin::install_test_plugin(
+        aoe_core::plugin::install_test_plugin(
             "acme.serve",
             26,
             &["runtime.worker", "mcp.serve"],
             worker,
         );
-        crate::plugin::install_test_plugin("acme.plain", 20, &["runtime.worker"], worker);
-        crate::plugin::reload_registry();
+        aoe_core::plugin::install_test_plugin("acme.plain", 20, &["runtime.worker"], worker);
+        aoe_core::plugin::reload_registry();
 
         let (state, _) = build_state(vec![], Some(TOKEN));
         let on = test_support::build_router_for_test(state);
@@ -1220,7 +1220,7 @@ mod tests {
     mod forwarder {
         use super::*;
         use crate::server::plugin_mcp_socket::{FORWARDER, SOCKET_HOST};
-        use crate::session::mcp::plugin_socket::{SESSION_ENV, TOKEN_ENV};
+        use aoe_core::session::mcp::plugin_socket::{SESSION_ENV, TOKEN_ENV};
         use axum::response::IntoResponse;
         use std::path::{Path, PathBuf};
         use tokio::io::AsyncWriteExt;
@@ -1233,7 +1233,7 @@ mod tests {
                 .output()
                 .is_ok_and(|o| o.status.success());
             if !found {
-                crate::test_require::skip_or_fail("node is not installed");
+                aoe_core::test_require::skip_or_fail("node is not installed");
             }
             found
         }

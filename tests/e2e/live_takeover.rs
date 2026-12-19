@@ -38,9 +38,7 @@ default_tool = "fake-agent"
 fn tmux_supports_vt_pipe() -> bool {
     let output = Command::new("tmux").arg("-V").output().expect("tmux -V");
     output.status.success()
-        && agent_of_empires::tmux::tmux_pipe_version_supported(&String::from_utf8_lossy(
-            &output.stdout,
-        ))
+        && aoe_core::tmux::tmux_pipe_version_supported(&String::from_utf8_lossy(&output.stdout))
 }
 
 fn list_sessions_on(socket: &std::path::Path) -> Vec<String> {

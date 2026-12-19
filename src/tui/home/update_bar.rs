@@ -4,10 +4,10 @@
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::bindings::{self, ActionId};
-use crate::containers::image_pull::PullFailureReason;
-use crate::containers::image_update::ImageUpdate;
-use crate::containers::pull_progress::{ProgressSnapshot, PullPhase};
-use crate::update::UpdateInfo;
+use aoe_core::containers::image_pull::PullFailureReason;
+use aoe_core::containers::image_update::ImageUpdate;
+use aoe_core::containers::pull_progress::{ProgressSnapshot, PullPhase};
+use aoe_core::update::UpdateInfo;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum UpdateBar<'a> {

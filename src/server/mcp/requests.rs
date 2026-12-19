@@ -22,8 +22,8 @@ use crate::server::access_requests::{AccessAnswer, FoundSession};
 use crate::server::acp_events::{apply_status_intent, StatusPolicy};
 use crate::server::api::sessions::lock_sessions_for_write;
 use crate::server::state::AppState;
-use crate::session::Instance;
-use crate::session::Status;
+use aoe_core::session::Instance;
+use aoe_core::session::Status;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 pub(super) struct RequestAccessParams {
@@ -693,7 +693,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_request_nobody_answers_is_withdrawn_when_its_wait_ends() {
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let request = state.access_requests.set(
             "a",

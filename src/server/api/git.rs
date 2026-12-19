@@ -39,7 +39,7 @@ pub async fn list_branches(
     let include_remote = query.include_remote;
     let result = tokio::task::spawn_blocking(move || {
         let path = std::path::Path::new(&query.path);
-        if !crate::git::GitWorktree::is_git_repo(path) {
+        if !aoe_core::git::GitWorktree::is_git_repo(path) {
             return Err("Path is not a git repository".to_string());
         }
 
@@ -53,7 +53,7 @@ pub async fn list_branches(
             .unwrap_or_default();
 
         let mut result: Vec<BranchInfo> = if include_remote {
-            crate::git::diff::list_branches_with_remotes(path)
+            aoe_core::git::diff::list_branches_with_remotes(path)
                 .map_err(|e| e.to_string())?
                 .into_iter()
                 .take(400)
@@ -64,7 +64,7 @@ pub async fn list_branches(
                 })
                 .collect()
         } else {
-            crate::git::diff::list_branches(path)
+            aoe_core::git::diff::list_branches(path)
                 .map_err(|e| e.to_string())?
                 .into_iter()
                 .take(200)
@@ -111,7 +111,7 @@ pub async fn list_worktrees(
         return resp;
     }
     let result = tokio::task::spawn_blocking(move || {
-        crate::git::GitWorktree::list_branch_worktrees_at(std::path::Path::new(&query.path))
+        aoe_core::git::GitWorktree::list_branch_worktrees_at(std::path::Path::new(&query.path))
             .map_err(|e| e.to_string())
     })
     .await;
@@ -155,7 +155,7 @@ pub async fn is_git_repo(
         return resp;
     }
     let result = tokio::task::spawn_blocking(move || {
-        crate::git::GitWorktree::is_git_repo(std::path::Path::new(&query.path))
+        aoe_core::git::GitWorktree::is_git_repo(std::path::Path::new(&query.path))
     })
     .await;
 

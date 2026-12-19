@@ -27,9 +27,9 @@ fn screen(env: &mut TestEnv) -> String {
 #[serial]
 fn mcp_login_is_in_the_palette_and_says_when_the_daemon_is_unreachable() {
     let home = TempDir::new().unwrap();
-    let _home = crate::session::test_support::isolate_home(home.path());
+    let _home = aoe_core::session::test_support::isolate_home(home.path());
     let _env =
-        crate::session::test_support::EnvGuard::unset(&["AOE_DAEMON_URL", "AOE_DAEMON_TOKEN"]);
+        aoe_core::session::test_support::EnvGuard::unset(&["AOE_DAEMON_URL", "AOE_DAEMON_TOKEN"]);
     let mut env = create_test_env_with_sessions(1);
 
     env.view.handle_key(

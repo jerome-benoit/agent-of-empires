@@ -1,5 +1,5 @@
 //! REST handlers for runtime log-level control, backed by the process-global
-//! `FilterController` in `crate::logging` rather than `AppState`. `PATCH` swaps
+//! `FilterController` in `aoe_core::logging` rather than `AppState`. `PATCH` swaps
 //! the filter via `{level}` (expanded to known roots) or `{filter}` (raw
 //! EnvFilter syntax with regex disabled). The runner subprocess reuses this
 //! module so a future runner-side IPC gets identical semantics.
@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::logging::{self, LogFilterError, LogLevel};
+use aoe_core::logging::{self, LogFilterError, LogLevel};
 
 use super::AppState;
 
@@ -96,7 +96,7 @@ pub async fn patch_log_level(
                     source = "rest",
                     "filter swapped"
                 );
-                if let Ok(app_dir) = crate::session::get_app_dir() {
+                if let Ok(app_dir) = aoe_core::session::get_app_dir() {
                     logging::persist_runtime_filter(&swap.current, &app_dir);
                 }
             }

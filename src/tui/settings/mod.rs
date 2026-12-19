@@ -6,12 +6,12 @@ mod render;
 
 use tui_input::Input;
 
-use crate::session::{
+use crate::tui::dialogs::CustomInstructionDialog;
+use aoe_core::session::{
     list_profiles_for_display, load_profile_config, load_repo_config, merge_configs,
     profile_to_repo_config, repo_config_to_profile, save_repo_config, sort_profiles_for_display,
     update_app_state, update_config, update_profile_config, Config, ProfileConfig, RepoConfig,
 };
-use crate::tui::dialogs::CustomInstructionDialog;
 
 pub use fields::{FieldValue, HookField, SettingField, SettingsCategory};
 pub use input::SettingsAction;
@@ -349,19 +349,20 @@ impl SettingsView {
             if id == "profiles" {
                 return scope == SettingsScope::Profile;
             }
-            crate::session::config::settings_schema::schema_ref()
+            aoe_core::session::config::settings_schema::schema_ref()
                 .iter()
                 .any(|d| {
-                    crate::session::config::settings_schema::tui_page_for_descriptor(d) == Some(id)
+                    aoe_core::session::config::settings_schema::tui_page_for_descriptor(d)
+                        == Some(id)
                         && d.profile_overridable
                         && (scope != SettingsScope::Repo
-                            || crate::session::config::repo_config::repo_may_override_field(
+                            || aoe_core::session::config::repo_config::repo_may_override_field(
                                 &d.section, &d.field,
                             ))
                 })
         };
         let mut rows = Vec::new();
-        for group in crate::session::config::settings_schema::SETTINGS_GROUPS {
+        for group in aoe_core::session::config::settings_schema::SETTINGS_GROUPS {
             let section = rows.len();
             rows.push(CategoryRow::Section(group.label));
             for page in group.pages {
@@ -474,7 +475,7 @@ impl SettingsView {
             let selected = self.plugin_manager.selected().map(|p| p.id.clone());
             self.fields.retain(|f| {
                 f.schema_section()
-                    .and_then(crate::session::config::settings_schema::section_plugin_id)
+                    .and_then(aoe_core::session::config::settings_schema::section_plugin_id)
                     == selected.as_deref()
             });
         }
@@ -512,19 +513,19 @@ impl SettingsView {
         // `settings`) carry staged diffs; the lifecycle-owned fields
         // (`source`, `grant`, `dismissed_update`) always take the disk value,
         // so a staged toggle can never wipe a grant the operation just wrote.
-        let old_baseline: std::collections::BTreeMap<String, crate::session::PluginConfig> = self
-            .baseline_global
-            .get("plugins")
-            .cloned()
-            .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default();
+        let old_baseline: std::collections::BTreeMap<String, aoe_core::session::PluginConfig> =
+            self.baseline_global
+                .get("plugins")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
         let editor = if self.editing_input.is_some() || self.list_edit_state.is_some() {
             self.fields.get(self.selected_field).map(|field| {
                 let owner = field
                     .schema_section()
-                    .and_then(crate::session::config::settings_schema::section_plugin_id);
+                    .and_then(aoe_core::session::config::settings_schema::section_plugin_id);
                 let valid = owner.is_none_or(|id| {
-                    crate::plugin::registry::is_builtin_id(id)
+                    aoe_core::plugin::registry::is_builtin_id(id)
                         || old_baseline
                             .get(id)
                             .zip(disk.plugins.get(id))
@@ -846,7 +847,7 @@ impl SettingsView {
             .baseline_global
             .pointer("/telemetry/enabled")
             .and_then(serde_json::Value::as_bool);
-        let saved = crate::session::get_telemetry_settings().enabled;
+        let saved = aoe_core::session::get_telemetry_settings().enabled;
         if baseline == Some(self.global_config.telemetry.enabled)
             && self.global_config.telemetry.enabled != saved
         {
@@ -863,7 +864,7 @@ impl SettingsView {
 
     /// A telemetry change the Daemon did not save: show why and put the toggle back.
     pub(in crate::tui) fn consent_not_saved(&mut self, message: String) {
-        let saved = crate::session::get_telemetry_settings().enabled;
+        let saved = aoe_core::session::get_telemetry_settings().enabled;
         self.global_config.telemetry.enabled = saved;
         if let Some(slot) = self.baseline_global.pointer_mut("/telemetry/enabled") {
             *slot = saved.into();
@@ -932,7 +933,7 @@ impl SettingsView {
                 }
                 let baseline_plugins: std::collections::BTreeMap<
                     String,
-                    crate::session::PluginConfig,
+                    aoe_core::session::PluginConfig,
                 > = serde_json::from_value(
                     baseline
                         .get("plugins")
@@ -941,14 +942,14 @@ impl SettingsView {
                 )?;
                 let staged_plugins = self.global_config.plugins.clone();
                 let plugin_edits = staged_plugins.iter().any(|(id, edited)| {
-                    let default = crate::session::PluginConfig::default();
+                    let default = aoe_core::session::PluginConfig::default();
                     let base = baseline_plugins.get(id).unwrap_or(&default);
                     edited.enabled != base.enabled || edited.settings != base.settings
                 });
                 // Cooperating writers always take plugin exclusion before config.
                 // Busy refusal leaves the staged view and baseline untouched.
                 let _operation = if plugin_edits {
-                    Some(crate::plugin::install::begin_operation()?)
+                    Some(aoe_core::plugin::install::begin_operation()?)
                 } else {
                     None
                 };
@@ -964,7 +965,7 @@ impl SettingsView {
                             object.remove("plugins");
                         }
                     }
-                    crate::session::config::settings_schema::apply_changed_leaves(
+                    aoe_core::session::config::settings_schema::apply_changed_leaves(
                         &mut fresh, &baseline, &edited,
                     );
                     let mut merged: Config = serde_json::from_value(fresh)?;
@@ -997,8 +998,8 @@ impl SettingsView {
                 // `aoe serve` daemon (and its structured view runners) pick up the
                 // change without a restart. No-ops when no controller is
                 // installed (TUI-only process).
-                if let Ok(app_dir) = crate::session::get_app_dir() {
-                    crate::logging::apply_persisted_config(
+                if let Ok(app_dir) = aoe_core::session::get_app_dir() {
+                    aoe_core::logging::apply_persisted_config(
                         &self.global_config.logging.default_level,
                         &self.global_config.logging.targets,
                         &app_dir,
@@ -1012,7 +1013,7 @@ impl SettingsView {
                 let baseline = self.baseline_profile.clone();
                 self.profile_config = update_profile_config(&self.profile, |p| {
                     let mut fresh = serde_json::to_value(&*p)?;
-                    crate::session::config::settings_schema::apply_changed_leaves(
+                    aoe_core::session::config::settings_schema::apply_changed_leaves(
                         &mut fresh, &baseline, &edited,
                     );
                     *p = serde_json::from_value(fresh)?;
@@ -1042,12 +1043,12 @@ impl SettingsView {
         if self.scope == SettingsScope::Global {
             let now_plugins = serde_json::to_value(&self.global_config.plugins).ok();
             if now_plugins.as_ref() != self.baseline_global.get("plugins") {
-                crate::plugin::reload_registry();
+                aoe_core::plugin::reload_registry();
                 // The active set changed, so the virtual `plugin:<id>`
                 // settings sections may have too.
                 self.rebuild_fields();
                 if !accepted_toggles.is_empty() {
-                    crate::plugin::install::nudge_daemon_enabled(accepted_toggles);
+                    aoe_core::plugin::install::nudge_daemon_enabled(accepted_toggles);
                 }
             }
         }
@@ -1218,8 +1219,8 @@ impl SettingsView {
 }
 
 fn same_plugin_lifecycle(
-    base: &crate::session::PluginConfig,
-    current: &crate::session::PluginConfig,
+    base: &aoe_core::session::PluginConfig,
+    current: &aoe_core::session::PluginConfig,
 ) -> bool {
     current.source == base.source && current.dev == base.dev && current.grant == base.grant
 }
@@ -1227,17 +1228,17 @@ fn same_plugin_lifecycle(
 /// Merge only settings-owned plugin leaves. Source, dev and the complete
 /// grant are conservative identity evidence, not an unconditional ABA token.
 fn merge_staged_plugins(
-    baseline: &std::collections::BTreeMap<String, crate::session::PluginConfig>,
-    staged: &std::collections::BTreeMap<String, crate::session::PluginConfig>,
-    mut fresh: std::collections::BTreeMap<String, crate::session::PluginConfig>,
-) -> std::collections::BTreeMap<String, crate::session::PluginConfig> {
+    baseline: &std::collections::BTreeMap<String, aoe_core::session::PluginConfig>,
+    staged: &std::collections::BTreeMap<String, aoe_core::session::PluginConfig>,
+    mut fresh: std::collections::BTreeMap<String, aoe_core::session::PluginConfig>,
+) -> std::collections::BTreeMap<String, aoe_core::session::PluginConfig> {
     for (id, edited) in staged {
-        let default = crate::session::PluginConfig::default();
+        let default = aoe_core::session::PluginConfig::default();
         let base = baseline.get(id).unwrap_or(&default);
         if edited.enabled == base.enabled && edited.settings == base.settings {
             continue;
         }
-        let builtin = crate::plugin::registry::is_builtin_id(id);
+        let builtin = aoe_core::plugin::registry::is_builtin_id(id);
         if !builtin {
             let Some(current) = fresh.get(id) else {
                 continue;
@@ -1252,7 +1253,7 @@ fn merge_staged_plugins(
         }
         let mut settings =
             serde_json::to_value(&current.settings).expect("TOML settings serialize");
-        crate::session::config::settings_schema::apply_changed_leaves(
+        aoe_core::session::config::settings_schema::apply_changed_leaves(
             &mut settings,
             &serde_json::to_value(&base.settings).expect("TOML settings serialize"),
             &serde_json::to_value(&edited.settings).expect("TOML settings serialize"),
@@ -1294,8 +1295,8 @@ fn plugin_enabled_changes(
 #[cfg(test)]
 pub(super) mod test_util {
     use super::SettingsView;
-    use crate::session::test_support::{isolate_app_dir_at, AppDirGuard};
-    use crate::session::Storage;
+    use aoe_core::session::test_support::{isolate_app_dir_at, AppDirGuard};
+    use aoe_core::session::Storage;
     use tempfile::TempDir;
 
     /// A `SettingsView` over an isolated app dir. Keep both guards alive for
@@ -1335,19 +1336,19 @@ mod repo_scope_field_tests {
 #[cfg(test)]
 mod dirty_tracking_tests {
     use super::*;
-    use crate::session::Storage;
+    use aoe_core::session::Storage;
     use serial_test::serial;
     use tempfile::TempDir;
 
     /// The `HomeGuard` comes first so it drops before the `TempDir`, and it
     /// holds the process-global env lock for the whole body.
     fn fresh_view() -> (
-        crate::session::test_support::HomeGuard,
+        aoe_core::session::test_support::HomeGuard,
         TempDir,
         SettingsView,
     ) {
         let temp = TempDir::new().unwrap();
-        let home = crate::session::test_support::isolate_home(temp.path());
+        let home = aoe_core::session::test_support::isolate_home(temp.path());
         let _ = Storage::new_unwatched("test").unwrap();
         let view = SettingsView::new("test", None).unwrap();
         (home, temp, view)
@@ -1370,7 +1371,7 @@ mod dirty_tracking_tests {
         // A view reopened before the Daemon answers read the old value.
         let mut reopened = SettingsView::new("test", None).unwrap();
         assert!(!reopened.global_config.telemetry.enabled);
-        crate::session::update_config(|c| c.telemetry.enabled = true).unwrap();
+        aoe_core::session::update_config(|c| c.telemetry.enabled = true).unwrap();
         view.consent_saved();
         assert_eq!(view.success_message.as_deref(), Some("Settings saved"));
         assert!(view.global_config.telemetry.enabled);
@@ -1378,7 +1379,7 @@ mod dirty_tracking_tests {
         assert!(reopened.global_config.telemetry.enabled);
         assert!(!reopened.has_changes);
 
-        crate::session::update_config(|c| c.telemetry.enabled = false).unwrap();
+        aoe_core::session::update_config(|c| c.telemetry.enabled = false).unwrap();
 
         view.consent_not_saved("Telemetry setting not saved: read-only".into());
         assert!(!view.global_config.telemetry.enabled);
@@ -1404,8 +1405,8 @@ mod dirty_tracking_tests {
 
         let (_home, _temp, mut view) = fresh_view();
         let other: ProfileConfig = toml::from_str("description = \"other-desc\"\n").unwrap();
-        crate::session::create_profile("other").unwrap();
-        crate::session::save_profile_config("other", &other).unwrap();
+        aoe_core::session::create_profile("other").unwrap();
+        aoe_core::session::save_profile_config("other", &other).unwrap();
 
         view.scope = SettingsScope::Profile;
         view.available_profiles = vec!["test".to_string(), "other".to_string()];
@@ -1447,7 +1448,7 @@ mod dirty_tracking_tests {
         view.recompute_dirty();
 
         // A peer writes an unrelated global field after the baseline snapshot.
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             c.session.confirm_delete = false;
         })
         .unwrap();
@@ -1475,11 +1476,11 @@ mod dirty_tracking_tests {
         update_config(|c| {
             let a = c.plugins.entry("a".into()).or_default();
             a.source = Some("/fixture/a".into());
-            a.grant = Some(crate::session::CapabilityGrant {
+            a.grant = Some(aoe_core::session::CapabilityGrant {
                 manifest_hash: "sha256:abc".into(),
                 capabilities: vec!["net".into()],
                 env_policy: None,
-                granted_at: crate::time::Timestamp::now(),
+                granted_at: aoe_core::time::Timestamp::now(),
             });
         })
         .unwrap();
@@ -1495,7 +1496,7 @@ mod dirty_tracking_tests {
         assert!(view.has_changes);
 
         // A lifecycle operation dismisses an update for "a" and installs "b".
-        crate::session::config::update_config(|c| {
+        aoe_core::session::config::update_config(|c| {
             let a = c.plugins.entry("a".to_string()).or_default();
             a.dismissed_update = Some("fresh-fingerprint".into());
             c.plugins.entry("b".to_string()).or_default().enabled = true;
@@ -1524,12 +1525,12 @@ mod dirty_tracking_tests {
         for resync in [false, true] {
             for reinstall in [false, true] {
                 let (_home, _temp, mut view) = fresh_view();
-                let _reload = crate::plugin::ReloadRegistryOnDrop;
+                let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
                 let source = tempfile::tempdir().unwrap();
                 std::fs::write(source.path().join("aoe-plugin.toml"),
                     "id = \"acme.settings-race\"\nname = \"Settings race\"\nversion = \"1.0.0\"\napi_version = 2\n").unwrap();
                 let input = source.path().to_str().unwrap();
-                crate::plugin::install::install(input, true, false)
+                aoe_core::plugin::install::install(input, true, false)
                     .await
                     .unwrap();
                 view.scope = SettingsScope::Global;
@@ -1547,13 +1548,13 @@ mod dirty_tracking_tests {
                     .insert("stale".into(), toml::Value::Boolean(true));
                 view.global_config.default_profile = "unrelated-staged-edit".into();
                 view.recompute_dirty();
-                crate::plugin::install::uninstall("acme.settings-race").unwrap();
+                aoe_core::plugin::install::uninstall("acme.settings-race").unwrap();
                 assert!(!Config::load()
                     .unwrap()
                     .plugins
                     .contains_key("acme.settings-race"));
                 if reinstall {
-                    crate::plugin::install::install(input, true, false)
+                    aoe_core::plugin::install::install(input, true, false)
                         .await
                         .unwrap();
                     assert_ne!(
@@ -1586,14 +1587,14 @@ mod dirty_tracking_tests {
                 );
                 assert!(!view.has_changes);
                 assert_eq!(
-                    crate::plugin::plugins_dir()
+                    aoe_core::plugin::plugins_dir()
                         .unwrap()
                         .join("acme.settings-race")
                         .exists(),
                     reinstall
                 );
                 assert_eq!(
-                    crate::plugin::lockfile::Lockfile::load()
+                    aoe_core::plugin::lockfile::Lockfile::load()
                         .unwrap()
                         .get("acme.settings-race")
                         .is_some(),
@@ -1617,7 +1618,7 @@ mod dirty_tracking_tests {
             .enabled = false;
         view.global_config.default_profile = "pending".into();
         view.recompute_dirty();
-        let lease = crate::plugin::install::begin_operation().unwrap();
+        let lease = aoe_core::plugin::install::begin_operation().unwrap();
         assert!(view
             .save()
             .unwrap_err()
@@ -1626,7 +1627,7 @@ mod dirty_tracking_tests {
         assert!(!view.global_config.plugins["acme.staged"].enabled);
         assert!(view.has_changes);
         drop(lease);
-        for builtin in crate::plugin::registry::BUILTINS {
+        for builtin in aoe_core::plugin::registry::BUILTINS {
             let manifest =
                 aoe_plugin_api::PluginManifest::from_toml_str(builtin.manifest_toml).unwrap();
             let id = manifest.id.as_str().to_owned();

@@ -62,7 +62,7 @@ where
     T: Send + Sync + 'static,
 {
     // The link text lives in the local profiles directory, so reading it cannot hang.
-    let target = crate::session::get_profile_dir_path(alias)
+    let target = aoe_core::session::get_profile_dir_path(alias)
         .ok()
         .and_then(|path| std::fs::read_link(path).ok());
     let key: Key = (alias.to_owned(), kind);
@@ -226,10 +226,13 @@ mod tests {
     use super::held::Hold;
     use super::*;
     use crate::server::reload::{load_all_instances, selectable_profiles, LoadedInstances};
-    use crate::session::{Instance, Storage};
+    use aoe_core::session::{Instance, Storage};
 
-    fn with_alias() -> (crate::session::test_support::AppDirGuard, tempfile::TempDir) {
-        let home = crate::session::test_support::isolate_app_dir();
+    fn with_alias() -> (
+        aoe_core::session::test_support::AppDirGuard,
+        tempfile::TempDir,
+    ) {
+        let home = aoe_core::session::test_support::isolate_app_dir();
         Storage::new_unwatched("main")
             .unwrap()
             .update(|rows, _| {
@@ -238,7 +241,7 @@ mod tests {
             })
             .unwrap();
         let external = tempfile::tempdir().unwrap();
-        let root = crate::session::get_profile_dir_path("main")
+        let root = aoe_core::session::get_profile_dir_path("main")
             .unwrap()
             .parent()
             .unwrap()
@@ -256,7 +259,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
             tx.send(load_all_instances(
-                &crate::file_watch::FileWatchService::noop(),
+                &aoe_core::file_watch::FileWatchService::noop(),
             ))
         });
         rx.recv_timeout(Duration::from_secs(10))
@@ -296,7 +299,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn same_path_replacement_never_relabels_cached_rows_as_the_new_store() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let external = tempfile::tempdir().unwrap();
         let target = external.path().join("target");
         std::fs::create_dir(&target).unwrap();
@@ -306,7 +309,7 @@ mod tests {
             serde_json::to_vec(&vec![old]).unwrap(),
         )
         .unwrap();
-        let link = crate::session::get_profile_dir_path("same-path").unwrap();
+        let link = aoe_core::session::get_profile_dir_path("same-path").unwrap();
         std::fs::create_dir_all(link.parent().unwrap()).unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
         let primed = load();

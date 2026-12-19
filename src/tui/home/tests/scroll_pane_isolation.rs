@@ -11,12 +11,16 @@ fn setup_panes(env: &mut TestEnv) {
 
 type PreviewFixture = (
     TestEnv,
-    Box<dyn FnMut(Result<crate::daemon::MutationReceipt<crate::daemon::TerminalTarget>, String>)>,
+    Box<
+        dyn FnMut(
+            Result<aoe_core::daemon::MutationReceipt<aoe_core::daemon::TerminalTarget>, String>,
+        ),
+    >,
 );
 
 /// A live-send env whose preview-capture worker reports the given cursor, so the
 /// alternate-screen wheel-forwarding branch runs without a real full-screen pane.
-fn live_env_with_cursor(cursor: crate::tmux::PaneCursor) -> PreviewFixture {
+fn live_env_with_cursor(cursor: aoe_core::tmux::PaneCursor) -> PreviewFixture {
     use crate::tui::home::live_send::{LiveSendState, LiveSendTarget, LiveSendWorker};
     let mut env = create_test_env_with_sessions(3);
     setup_panes(&mut env);
@@ -60,7 +64,7 @@ fn live_env_with_cursor(cursor: crate::tmux::PaneCursor) -> PreviewFixture {
 /// Like `live_env_with_cursor` but without entering live-send: the session is merely
 /// previewed, with the capture worker and target set so `forward_wheel_to_preview` takes
 /// the passive one-shot path.
-fn passive_env_with_cursor(cursor: crate::tmux::PaneCursor) -> PreviewFixture {
+fn passive_env_with_cursor(cursor: aoe_core::tmux::PaneCursor) -> PreviewFixture {
     let mut env = create_test_env_with_sessions(3);
     setup_panes(&mut env);
     env.view.cursor = 1;
@@ -85,8 +89,8 @@ fn passive_env_with_cursor(cursor: crate::tmux::PaneCursor) -> PreviewFixture {
     (env, native_driver)
 }
 
-fn synthetic_preview_receipt() -> std::sync::Arc<crate::session::LegacyToolObservation> {
-    use crate::session::{LegacyToolIdentity, LegacyToolObservation, TmuxServerIdentity};
+fn synthetic_preview_receipt() -> std::sync::Arc<aoe_core::session::LegacyToolObservation> {
+    use aoe_core::session::{LegacyToolIdentity, LegacyToolObservation, TmuxServerIdentity};
     std::sync::Arc::new(LegacyToolObservation {
         identity: LegacyToolIdentity {
             session_id: "$0".into(),
@@ -96,7 +100,7 @@ fn synthetic_preview_receipt() -> std::sync::Arc<crate::session::LegacyToolObser
         server: std::sync::Arc::new(TmuxServerIdentity {
             socket: "/nonexistent/aoe-preview-fixture".into(),
             pid: 0,
-            birth: crate::process::ProcessBirthIdentity {
+            birth: aoe_core::process::ProcessBirthIdentity {
                 boot_id: "fixture".into(),
                 start_id: "fixture".into(),
             },
@@ -108,8 +112,8 @@ fn alt_screen_cursor(
     alternate_on: bool,
     mouse_tracking: bool,
     mouse_sgr: bool,
-) -> crate::tmux::PaneCursor {
-    crate::tmux::PaneCursor {
+) -> aoe_core::tmux::PaneCursor {
+    aoe_core::tmux::PaneCursor {
         x: 0,
         y: 0,
         visible: true,
@@ -262,7 +266,7 @@ fn hover_never_reaches_a_stale_preview_before_repaint() {
         match change {
             "trash" => {
                 env.view.mutate_instance(&id, |row| {
-                    row.trashed_at = Some(crate::time::Timestamp::now())
+                    row.trashed_at = Some(aoe_core::time::Timestamp::now())
                 });
                 env.view.enforce_trash_read_only();
             }
@@ -406,8 +410,8 @@ fn live_env_with_leader() -> TestEnv {
         _ => panic!("fixture should have a session at flat_items[1]"),
     };
     let title = env.view.get_instance(&id).unwrap().title.clone();
-    let tmux_name = crate::tmux::Session::generate_name(&id, &title);
-    crate::tmux::test_inject_session_into_cache(&tmux_name);
+    let tmux_name = aoe_core::tmux::Session::generate_name(&id, &title);
+    aoe_core::tmux::test_inject_session_into_cache(&tmux_name);
     env.view.live_send = Some(LiveSendState {
         session_id: id,
         title,

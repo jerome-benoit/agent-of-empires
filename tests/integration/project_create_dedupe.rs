@@ -68,7 +68,7 @@ async fn create_project_dedupes_auto_derived_name_on_basename_collision() {
     std::fs::create_dir_all(&repo_a).unwrap();
     std::fs::create_dir_all(&repo_b).unwrap();
 
-    agent_of_empires::session::create_profile("test").unwrap();
+    aoe_core::session::create_profile("test").unwrap();
     let state = build_test_app_state(Vec::new());
     refresh_canonical_metadata_for_test(&state).await;
     let app = build_router_for_test(state);

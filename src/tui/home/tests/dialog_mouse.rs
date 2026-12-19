@@ -23,7 +23,7 @@ fn render(env: &mut TestEnv) -> Buffer {
 fn the_extension_offer_takes_its_own_clicks_and_hands_back_the_creation() {
     let mut env = create_test_env_with_sessions(1);
     env.view.open_new_session_dialog();
-    let offer = crate::daemon::AgentExtensionOffer {
+    let offer = aoe_core::daemon::AgentExtensionOffer {
         plugin_id: "acme.omp".to_string(),
         plugin_version: "1.0.0".to_string(),
         tool: "omp".to_string(),

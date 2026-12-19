@@ -4,8 +4,8 @@
 //! In-process lock layers are unit tested in `session::storage`; these cover
 //! `Storage::update` from outside the crate and across real `aoe` processes.
 
-use agent_of_empires::session::{GroupTree, Instance, Storage};
 use anyhow::Result;
+use aoe_core::session::{GroupTree, Instance, Storage};
 use serial_test::serial;
 use std::sync::{Arc, Barrier};
 
@@ -211,7 +211,7 @@ fn test_cross_process_lock_released_on_child_kill() -> Result<()> {
         Ok(())
     })?;
 
-    let lock_path = agent_of_empires::session::get_profile_dir("default")?.join(".storage.lock");
+    let lock_path = aoe_core::session::get_profile_dir("default")?.join(".storage.lock");
     let path_c =
         std::ffi::CString::new(lock_path.to_str().expect("utf8 path")).expect("path has no NUL");
 

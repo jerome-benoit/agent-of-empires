@@ -13,7 +13,7 @@ use std::time::Duration;
 #[cfg(test)]
 use tokio::net::UnixStream;
 
-use crate::time::Timestamp;
+use aoe_core::time::Timestamp;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
@@ -30,8 +30,8 @@ use crate::cli::runtime_read::dto::{
     wire_timestamp, GroupRead, ProjectRead, ProjectScope, SessionRead,
 };
 #[cfg(any(test, debug_assertions))]
-use crate::session::Instance;
-use crate::session::{GroupTree, Storage};
+use aoe_core::session::Instance;
+use aoe_core::session::{GroupTree, Storage};
 
 /// Wire version with physical profile aliases, listed membership, session
 /// ignore state, diff base overrides with their generations, and project
@@ -387,7 +387,7 @@ struct Sampled {
 /// Everything one profile contributes that is not derived from its sessions.
 struct ProfileDisk {
     projects: Result<Vec<ProjectRead>, ()>,
-    groups: Result<Vec<crate::session::Group>, ()>,
+    groups: Result<Vec<aoe_core::session::Group>, ()>,
 }
 
 fn build_snapshot(
@@ -557,12 +557,12 @@ fn build_snapshot(
         })
         .collect();
 
-    let global_projects = match crate::session::projects::load_global() {
+    let global_projects = match aoe_core::session::projects::load_global() {
         Ok(projects) => Some(
             projects
                 .into_iter()
                 .map(|project| ProjectRead {
-                    merge_key: crate::session::projects::canonical_key(&project.path),
+                    merge_key: aoe_core::session::projects::canonical_key(&project.path),
                     name: project.name,
                     path: project.path,
                     scope: ProjectScope::Global,
@@ -646,7 +646,7 @@ fn build_snapshot(
         }
         let health = ProfileHealth {
             profile_enumeration: component(
-                groups_healthy && crate::session::valid_profile_name(&name),
+                groups_healthy && aoe_core::session::valid_profile_name(&name),
                 HealthCode::ProfileEnumeration,
             ),
             metadata: component(projects_healthy, HealthCode::Metadata),
@@ -683,10 +683,10 @@ fn build_snapshot(
         profiles: profile_health,
     };
     let aggregate = aggregate_health(&snapshot_health, &profile_reads);
-    let config = if crate::session::app_dir_exists() {
-        crate::session::config::Config::load_or_warn()
+    let config = if aoe_core::session::app_dir_exists() {
+        aoe_core::session::config::Config::load_or_warn()
     } else {
-        crate::session::config::Config::default()
+        aoe_core::session::config::Config::default()
     };
     let resolved = if !config.default_profile.is_empty() {
         Some(config.default_profile)
@@ -747,12 +747,12 @@ fn build_snapshot(
 
 /// Omit stored paths that cannot represent an absolute native directory.
 fn load_profile_projects(name: &str) -> Result<Vec<ProjectRead>, ()> {
-    crate::session::projects::load_profile(name)
+    aoe_core::session::projects::load_profile(name)
         .map(|projects| {
             projects
                 .into_iter()
                 .map(|project| ProjectRead {
-                    merge_key: crate::session::projects::canonical_key(&project.path),
+                    merge_key: aoe_core::session::projects::canonical_key(&project.path),
                     name: project.name,
                     path: project.path,
                     scope: ProjectScope::Profile,
@@ -765,8 +765,8 @@ fn load_profile_projects(name: &str) -> Result<Vec<ProjectRead>, ()> {
         .map_err(|_| ())
 }
 
-fn load_profile_groups(name: &str) -> Result<Vec<crate::session::Group>, ()> {
-    Storage::open_inventory_reference(name, crate::file_watch::FileWatchService::noop())
+fn load_profile_groups(name: &str) -> Result<Vec<aoe_core::session::Group>, ()> {
+    Storage::open_inventory_reference(name, aoe_core::file_watch::FileWatchService::noop())
         .and_then(|storage| storage.load_groups_readonly())
         .map_err(|_| ())
 }
@@ -1075,7 +1075,7 @@ mod tests {
     use crate::cli::runtime_read::dto::{
         parse_hello, parse_snapshot, validate_cross_message, validate_hello, validate_snapshot,
     };
-    use crate::session::{Group, WorkspaceInfo, WorkspaceRepo as StoredRepo, WorktreeInfo};
+    use aoe_core::session::{Group, WorkspaceInfo, WorkspaceRepo as StoredRepo, WorktreeInfo};
 
     #[test]
     #[serial_test::serial]
@@ -1085,16 +1085,16 @@ mod tests {
         let manager = tempfile::tempdir().unwrap();
         std::fs::create_dir(manager.path().join("systemd")).unwrap();
         std::fs::write(manager.path().join("systemd/private"), "").unwrap();
-        let _env = crate::session::test_support::EnvGuard::unset(&["DBUS_SESSION_BUS_ADDRESS"])
+        let _env = aoe_core::session::test_support::EnvGuard::unset(&["DBUS_SESSION_BUS_ADDRESS"])
             .and_set("XDG_RUNTIME_DIR", manager.path());
-        crate::session::config::update_config(|config| config.systemd.enabled = true).unwrap();
+        aoe_core::session::config::update_config(|config| config.systemd.enabled = true).unwrap();
         let mut session = named("a", "main");
         session.group_path = "team/sub".into();
         session.tool = "custom\tagent".into();
         session.last_error.set("terminal unavailable");
-        session.last_error_evidence = Some(crate::session::OperationErrorEvidence::new(
-            crate::session::ErrorEvidenceSource::TmuxObservation,
-            crate::session::ErrorOperation::TerminalObservation,
+        session.last_error_evidence = Some(aoe_core::session::OperationErrorEvidence::new(
+            aoe_core::session::ErrorEvidenceSource::TmuxObservation,
+            aoe_core::session::ErrorOperation::TerminalObservation,
         ));
         let mut repository = repo("beta\t", "/srv/beta\t");
         repository.branch = "feature\u{202e}review".into();
@@ -1179,7 +1179,7 @@ mod tests {
     async fn native_session_ids(state: &Arc<AppState>) -> Vec<String> {
         let response = super::super::api::list_sessions(
             axum::extract::State(state.clone()),
-            axum::extract::Query(crate::daemon::ListSessionsQuery { state: None }),
+            axum::extract::Query(aoe_core::daemon::ListSessionsQuery { state: None }),
             axum::http::HeaderMap::new(),
         )
         .await;
@@ -1187,7 +1187,7 @@ mod tests {
         let body = axum::body::to_bytes(response.into_body(), usize::MAX)
             .await
             .unwrap();
-        let envelope: crate::daemon::SessionsEnvelope = serde_json::from_slice(&body).unwrap();
+        let envelope: aoe_core::daemon::SessionsEnvelope = serde_json::from_slice(&body).unwrap();
         envelope.sessions.into_iter().map(|row| row.id).collect()
     }
 
@@ -1265,7 +1265,7 @@ mod tests {
             };
             std::fs::write(home.app_dir().join("projects.json"), global_projects).unwrap();
             assert_eq!(
-                crate::session::projects::load_global().unwrap().len(),
+                aoe_core::session::projects::load_global().unwrap().len(),
                 if invalid_global { 2 } else { 1 },
                 "{case}: the global store must accept the regression input"
             );
@@ -1455,7 +1455,7 @@ mod tests {
             rows.push(named("old-main", "main"));
             Ok(())
         })?;
-        crate::session::config::update_config(|config| config.default_profile = "main".into())?;
+        aoe_core::session::config::update_config(|config| config.default_profile = "main".into())?;
         let state =
             super::super::test_support::build_test_app_state_configured(Vec::new(), |state| {
                 state.profile = std::sync::RwLock::new("main".into())
@@ -1652,7 +1652,6 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn failed_enumeration_keeps_rows_until_a_successful_empty_inventory() {
-        use crate::daemon::{ReloadFailureCode, RuntimeHealth};
         use crate::server::{
             reload::{
                 load_all_profiles, load_profiles_for_reload, load_read_projection,
@@ -1661,6 +1660,7 @@ mod tests {
             state::StatusSource,
             test_support,
         };
+        use aoe_core::daemon::{ReloadFailureCode, RuntimeHealth};
         use std::sync::atomic::Ordering;
 
         for mode in [StatusSource::DiskOnly, StatusSource::TmuxApplied] {
@@ -1855,7 +1855,7 @@ mod tests {
         // The local half refuses the same state, which is what makes publishing
         // no default the matching answer rather than a second policy.
         let refused =
-            crate::session::resolve_existing_profile("").expect_err("the local path refuses");
+            aoe_core::session::resolve_existing_profile("").expect_err("the local path refuses");
         assert!(
             refused.to_string().contains("does not exist"),
             "unexpected refusal: {refused}"
@@ -1881,7 +1881,7 @@ mod tests {
 
         /// The app dir the seeded profiles and config live in.
         fn app_dir(&self) -> std::path::PathBuf {
-            self._dir.path().join(crate::session::APP_DIR_NAME_XDG)
+            self._dir.path().join(aoe_core::session::APP_DIR_NAME_XDG)
         }
     }
 
@@ -1891,7 +1891,7 @@ mod tests {
         inst.title = format!("Session {id}");
         inst.tool = "claude".into();
         inst.group_path = "alpha/beta".into();
-        inst.status = crate::session::Status::Waiting;
+        inst.status = aoe_core::session::Status::Waiting;
         inst
     }
 

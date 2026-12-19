@@ -19,18 +19,18 @@ use super::image_pull::{
     CANCEL_NO_ID,
 };
 use super::styles::Theme;
-use crate::containers::image_update::ImageUpdate;
-use crate::session::config::AppStateConfig;
-use crate::session::{get_update_settings, update_app_state, Config};
-use crate::tmux::AvailableTools;
-use crate::update::{check_for_update, UpdateInfo};
-use crate::util::open_url::open_url;
+use aoe_core::containers::image_update::ImageUpdate;
+use aoe_core::session::config::AppStateConfig;
+use aoe_core::session::{get_update_settings, update_app_state, Config};
+use aoe_core::tmux::AvailableTools;
+use aoe_core::update::{check_for_update, UpdateInfo};
+use aoe_core::util::open_url::open_url;
 
 /// Gap between periodic update re-check evaluations, keeping the config read off the ~20Hz loop.
 const UPDATE_CHECK_THROTTLE_GAP: Duration = Duration::from_secs(60);
 
 const PERIODIC_RECHECK_INTERVAL: Duration =
-    Duration::from_secs(crate::update::UPDATE_CHECK_INTERVAL_HOURS * 3600);
+    Duration::from_secs(aoe_core::update::UPDATE_CHECK_INTERVAL_HOURS * 3600);
 
 /// Inter-key gap under which printable keys join a paste burst. Mosh strips
 /// bracketed-paste markers, so pastes arrive as a tight stream of key events.
@@ -218,7 +218,7 @@ pub struct App {
 #[derive(Debug)]
 struct DetectedTools {
     tools: AvailableTools,
-    detection: crate::acp::quickstart::Detection,
+    detection: aoe_core::acp::quickstart::Detection,
 }
 
 struct ToolDetection {
@@ -387,7 +387,7 @@ impl App {
         available_tools: AvailableTools,
         suppress_first_run_dialogs: bool,
         mosh_active: bool,
-        file_watch: std::sync::Arc<crate::file_watch::FileWatchService>,
+        file_watch: std::sync::Arc<aoe_core::file_watch::FileWatchService>,
     ) -> Result<Self> {
         let active_profile = if profile.is_empty() {
             None // all-profiles mode
@@ -481,8 +481,8 @@ impl App {
         // The no-agents screen is a dead end for a first run: the wizard can
         // still deliver the bundled adapter, which needs no terminal agent. Only
         // fall back to it when the Structured view is off.
-        let structured_off = crate::session::config::Config::load().is_ok_and(|config| {
-            config.acp.structured_view == crate::session::config::StructuredView::Off
+        let structured_off = aoe_core::session::config::Config::load().is_ok_and(|config| {
+            config.acp.structured_view == aoe_core::session::config::StructuredView::Off
         });
         if structured_off && !self.home.available_tools.any_in_profiles() {
             self.home.show_no_agents();
@@ -511,7 +511,7 @@ impl App {
                     .show_changelog(app_state.last_seen_version.clone());
             }
             // A line on Home, not a dialog, so it can sit under the changelog.
-            if !app_state.has_responded_to_telemetry && !crate::telemetry::do_not_track() {
+            if !app_state.has_responded_to_telemetry && !aoe_core::telemetry::do_not_track() {
                 self.home.ask_telemetry();
             }
             self.home
@@ -544,9 +544,9 @@ impl App {
                 let tools = AvailableTools::detect_cancellable(&worker_cancel, force);
                 // The node probe behind this spawns a process and can time out, so it
                 // runs here once and the wizard and dialog read the cached answer.
-                let app_dir = crate::session::get_app_dir().ok();
+                let app_dir = aoe_core::session::get_app_dir().ok();
                 let detection =
-                    crate::acp::quickstart::Detection::detect(app_dir.as_deref(), &|name| {
+                    aoe_core::acp::quickstart::Detection::detect(app_dir.as_deref(), &|name| {
                         std::env::var(name).ok()
                     });
                 let _ = tx.send(DetectedTools { tools, detection });
@@ -759,7 +759,7 @@ impl App {
     pub fn set_theme(&mut self, name: &str) {
         // Theme and color mode are global; reapplying an unchanged theme would
         // force a flickering full clear on every config save.
-        let palette_mode = crate::session::config::resolve_theme_palette_mode();
+        let palette_mode = aoe_core::session::config::resolve_theme_palette_mode();
         if !theme_apply_needed(
             (&self.theme_name, self.theme_palette_mode),
             (name, palette_mode),
@@ -780,7 +780,7 @@ impl App {
         self.home.connect_runtime_prepared(prepared);
         // Display snapshots are refreshed off the paint thread. Don't warm the
         // cache here: startup must paint before any tmux deadline.
-        crate::tmux::spawn_snapshot_poller();
+        aoe_core::tmux::spawn_snapshot_poller();
 
         crate::tui::clear_terminal(terminal)?;
         self.needs_redraw = false;
@@ -847,14 +847,14 @@ impl App {
         // Wider than the heartbeat so missed beats do not drop an instance.
         const PRESENCE_FRESH_WINDOW: Duration = Duration::from_secs(30);
 
-        crate::session::write_tui_heartbeat();
-        crate::session::write_tui_activity();
-        self.home.active_tui_count = crate::session::count_active_tuis(PRESENCE_FRESH_WINDOW);
+        aoe_core::session::write_tui_heartbeat();
+        aoe_core::session::write_tui_activity();
+        self.home.active_tui_count = aoe_core::session::count_active_tuis(PRESENCE_FRESH_WINDOW);
         self.home.request_serve_probe();
 
         // Telemetry is opt-in; sends are detached and swallow errors.
-        let telemetry_seen_interval = crate::telemetry::snapshot_interval();
-        crate::telemetry::spawn_process_start(crate::telemetry::Surface::Tui);
+        let telemetry_seen_interval = aoe_core::telemetry::snapshot_interval();
+        aoe_core::telemetry::spawn_process_start(aoe_core::telemetry::Surface::Tui);
         crate::tui::telemetry::report_seen();
         let mut last_telemetry_seen = std::time::Instant::now();
         // Previous iteration's deadline; a `continue` path can skip its repaint.
@@ -932,7 +932,7 @@ impl App {
                             if !matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
                                 continue;
                             }
-                            crate::session::write_tui_activity();
+                            aoe_core::session::write_tui_activity();
                             // Mosh strips bracketed-paste markers, so pasted text
                             // arrives as individual keys that would fire shortcuts.
                             // Only for surfaces that accept pastes; others would
@@ -1066,7 +1066,7 @@ impl App {
                         }
                         Some(Ok(Event::Mouse(mouse))) => {
                             if !matches!(mouse.kind, MouseEventKind::Moved) {
-                                crate::session::write_tui_activity();
+                                aoe_core::session::write_tui_activity();
                             }
                             // Only the wheel and clicks that enter or leave the
                             // pane are claimed; drags and double-clicks go through
@@ -1330,7 +1330,7 @@ impl App {
                             continue;
                         }
                         Some(Ok(Event::Paste(text))) => {
-                            crate::session::write_tui_activity();
+                            aoe_core::session::write_tui_activity();
                             self.route_pasted_text(&text).await;
 
                             self.draw(terminal)?;
@@ -1558,7 +1558,7 @@ impl App {
                 DiskRefreshDecision::FullHeartbeat => {
                     self.home.reload();
                     let profile = self.home.active_profile.as_deref().unwrap_or("default");
-                    let mouse_capture_allowed = crate::session::resolve_config(profile)
+                    let mouse_capture_allowed = aoe_core::session::resolve_config(profile)
                         .map(|c| crate::tui::mouse_capture_requested(&c.session))
                         .unwrap_or(self.mouse_capture_allowed);
                     if mouse_capture_allowed != self.mouse_capture_allowed {
@@ -1584,7 +1584,7 @@ impl App {
             needs_full_refresh |= self.home.try_present_shortcut_bar_tip();
 
             if last_heartbeat.elapsed() >= HEARTBEAT_INTERVAL {
-                crate::session::write_tui_heartbeat();
+                aoe_core::session::write_tui_heartbeat();
                 last_heartbeat = std::time::Instant::now();
             }
 
@@ -1618,7 +1618,7 @@ impl App {
 
             if last_presence_refresh.elapsed() >= PRESENCE_REFRESH_INTERVAL {
                 last_presence_refresh = std::time::Instant::now();
-                let count = crate::session::count_active_tuis(PRESENCE_FRESH_WINDOW);
+                let count = aoe_core::session::count_active_tuis(PRESENCE_FRESH_WINDOW);
                 if count != self.home.active_tui_count {
                     self.home.active_tui_count = count;
                     refresh_needed = true;
@@ -1755,7 +1755,7 @@ impl App {
                 if info.available {
                     let target = info.latest_version.clone();
                     let actionable = tokio::task::spawn_blocking(move || {
-                        crate::update::install::install_method_supports_target(&target)
+                        aoe_core::update::install::install_method_supports_target(&target)
                     })
                     .await
                     .unwrap_or(true);
@@ -1802,7 +1802,7 @@ impl App {
         }
 
         // Auto mode installs in the background; the new binary runs on next launch.
-        if crate::session::get_update_settings()
+        if aoe_core::session::get_update_settings()
             .update_check_mode
             .auto_installs()
         {
@@ -2072,7 +2072,7 @@ impl App {
     /// Only a writable tarball install can update unattended: Homebrew wants
     /// `brew upgrade` and sudo can't prompt without a TTY.
     fn maybe_kick_off_auto_install(&mut self, version: String) {
-        use crate::update::install::{detect_install_method, perform_update, InstallMethod};
+        use aoe_core::update::install::{detect_install_method, perform_update, InstallMethod};
 
         if self.update_status_rx.is_some() {
             tracing::info!(
@@ -2095,7 +2095,7 @@ impl App {
         };
         let writable = match &method {
             InstallMethod::Tarball { binary_path } => {
-                crate::update::install::parent_is_writable(binary_path)
+                aoe_core::update::install::parent_is_writable(binary_path)
             }
             _ => false,
         };
@@ -2151,16 +2151,16 @@ impl App {
     /// Homebrew and sudo installs suspend the TUI so prompts can use the terminal.
     fn spawn_update(
         &mut self,
-        method: crate::update::install::InstallMethod,
+        method: aoe_core::update::install::InstallMethod,
         version: String,
         terminal: &mut Terminal<TuiBackend>,
     ) -> Result<()> {
-        use crate::update::install::InstallMethod;
+        use aoe_core::update::install::InstallMethod;
 
         let needs_sudo = matches!(
             &method,
             InstallMethod::Tarball { binary_path }
-                if !crate::update::install::parent_is_writable(binary_path)
+                if !aoe_core::update::install::parent_is_writable(binary_path)
         );
 
         if matches!(method, InstallMethod::Homebrew { .. }) || needs_sudo {
@@ -2170,8 +2170,12 @@ impl App {
             let result = self.with_raw_mode_disabled(terminal, move || {
                 tokio::task::block_in_place(|| {
                     tokio::runtime::Handle::current().block_on(async {
-                        crate::update::install::perform_update(&method_clone, &version_clone, None)
-                            .await
+                        aoe_core::update::install::perform_update(
+                            &method_clone,
+                            &version_clone,
+                            None,
+                        )
+                        .await
                     })
                 })
             })?;
@@ -2195,7 +2199,7 @@ impl App {
             self.update_status_rx = Some(rx);
             let handle = tokio::runtime::Handle::current();
             std::thread::spawn(move || {
-                let result = handle.block_on(crate::update::install::perform_update(
+                let result = handle.block_on(aoe_core::update::install::perform_update(
                     &method, &version, None,
                 ));
                 let _ = tx.send(result);
@@ -2349,8 +2353,8 @@ struct DaemonRestart {
     stage: tokio::sync::watch::Receiver<String>,
 }
 
-fn restart_stage_line(event: crate::migrations::progress::Event) -> Option<String> {
-    use crate::migrations::progress::Event;
+fn restart_stage_line(event: aoe_core::migrations::progress::Event) -> Option<String> {
+    use aoe_core::migrations::progress::Event;
     match event {
         Event::Started {
             name,
@@ -2606,7 +2610,7 @@ impl App {
 
     /// Switch views against the located runtime without changing daemon exposure.
     async fn perform_view_switch(&mut self, session_id: &str, terminal: &mut Terminal<TuiBackend>) {
-        use crate::acp::client::{locate_daemon, HttpClient};
+        use aoe_core::acp::client::{locate_daemon, HttpClient};
 
         let Some(inst) = self.home.get_instance(session_id) else {
             return;
@@ -2651,7 +2655,7 @@ impl App {
 
     /// Enter the structured view against the located runtime.
     async fn open_structured_view(&mut self, session_id: &str) -> Result<()> {
-        use crate::acp::client::locate_daemon;
+        use aoe_core::acp::client::locate_daemon;
 
         // Archived rows render a placeholder; an active view would capture keys invisibly.
         if self
@@ -2866,7 +2870,7 @@ impl App {
     /// Mount in preview state; the caller activates it when entering.
     async fn connect_embedded_structured(
         &mut self,
-        endpoint: crate::daemon::DaemonEndpoint,
+        endpoint: aoe_core::daemon::DaemonEndpoint,
         session_id: &str,
     ) {
         use crate::tui::structured_view::embedded::EmbeddedView;
@@ -2898,7 +2902,7 @@ impl App {
     /// long enough that awaiting it here freezes both render and input.
     fn start_structured_mount(
         &mut self,
-        endpoint: crate::daemon::DaemonEndpoint,
+        endpoint: aoe_core::daemon::DaemonEndpoint,
         session_id: &str,
     ) {
         use crate::tui::structured_view::embedded::EmbeddedView;
@@ -3035,7 +3039,7 @@ impl App {
                 .is_some_and(|view| view.matches(inst));
             if !matches {
                 let view = crate::tui::structured_view::embedded::RetainedView::new(
-                    crate::acp::client::discover().ok(),
+                    aoe_core::acp::client::discover().ok(),
                     inst,
                 );
                 if self.home.retained_preview.is_some() && !self.home.retained_reader_focused() {
@@ -3111,7 +3115,7 @@ impl App {
         }
         // Cheap discovery only: a down daemon keeps the "press Enter"
         // placeholder, and a stale mount is dropped.
-        let Ok(endpoint) = crate::acp::client::discover() else {
+        let Ok(endpoint) = aoe_core::acp::client::discover() else {
             self.clear_preview_mount_pending();
             return self.home.close_structured_preview();
         };
@@ -3300,16 +3304,16 @@ impl App {
     }
 
     /// Stops the feed first, so the restart's disconnect doesn't replace its takeover.
-    fn restart_connected_daemon(&mut self, daemon: crate::daemon::DaemonIncarnation) {
+    fn restart_connected_daemon(&mut self, daemon: aoe_core::daemon::DaemonIncarnation) {
         self.home.session_feed.suspend_for_dashboard();
         self.start_daemon_restart(daemon);
     }
 
-    fn start_daemon_restart(&mut self, daemon: crate::daemon::DaemonIncarnation) {
+    fn start_daemon_restart(&mut self, daemon: aoe_core::daemon::DaemonIncarnation) {
         let (stage_sender, stage) = tokio::sync::watch::channel("Starting restart".to_owned());
         let (done, result) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
-            let progress: crate::migrations::progress::Reporter =
+            let progress: aoe_core::migrations::progress::Reporter =
                 std::sync::Arc::new(move |event| {
                     if let Some(line) = restart_stage_line(event) {
                         stage_sender.send_replace(line);
@@ -3597,10 +3601,10 @@ impl App {
             "new session created; dispatching attach mode"
         );
         match mode {
-            Some(crate::session::AttachMode::LiveSend) => {
+            Some(aoe_core::session::AttachMode::LiveSend) => {
                 self.execute_action(Action::EnterLiveSend(session_id.to_string()), terminal)
             }
-            Some(crate::session::AttachMode::Tmux) | None => {
+            Some(aoe_core::session::AttachMode::Tmux) | None => {
                 self.attach_session(session_id, terminal)
             }
         }
@@ -3629,7 +3633,7 @@ impl App {
         let pane_dead = exists && tmux_session.is_pane_dead();
         let needs_restart = if !exists || pane_dead {
             true
-        } else if crate::hooks::read_hook_status(&instance.id).is_some()
+        } else if aoe_core::hooks::read_hook_status(&instance.id).is_some()
             || instance.has_command_override()
         {
             false
@@ -3648,7 +3652,7 @@ impl App {
         // the restore key instead of letting the runtime reject the start
         // (#4118). The predicate is this branch's own, so the Stopped case the
         // thin-client rework added to it is refused the same way.
-        let starts_agent = needs_restart || instance.status == crate::session::Status::Stopped;
+        let starts_agent = needs_restart || instance.status == aoe_core::session::Status::Stopped;
         if starts_agent && self.home.refuse_start_if_shelved(session_id) {
             return Ok(());
         }
@@ -3662,7 +3666,7 @@ impl App {
                     .is_some_and(|i| !i.is_empty());
 
                 if has_instruction
-                    && crate::agents::get_agent(&instance.tool)
+                    && aoe_core::agents::get_agent(&instance.tool)
                         .is_none_or(|a| a.instruction_flag.is_none())
                 {
                     let config = Config::load_or_warn();
@@ -3694,8 +3698,8 @@ impl App {
                 }
             }
 
-            let size = crate::terminal::get_size();
-            if instance.status == crate::session::Status::Stopped {
+            let size = aoe_core::terminal::get_size();
+            if instance.status == aoe_core::session::Status::Stopped {
                 self.home.start_then_attach(session_id, size);
             } else {
                 self.home.restart_then_attach(session_id, size, false);
@@ -3726,7 +3730,7 @@ impl App {
         let attach_result = self.with_raw_mode_disabled(terminal, || tmux_session.attach())?;
 
         self.needs_redraw = true;
-        crate::tmux::refresh_session_cache();
+        aoe_core::tmux::refresh_session_cache();
         self.home.apply_session_feed_before_input();
         self.home.reload();
         self.home.try_present_reload_failure_dialog();
@@ -3747,9 +3751,9 @@ impl App {
             .get_instance(session_id)
             .is_some_and(|row| row.is_sandboxed());
         let target = if mode == TerminalMode::Container && sandboxed {
-            crate::session::AuxiliaryTarget::Container { index: 0 }
+            aoe_core::session::AuxiliaryTarget::Container { index: 0 }
         } else {
-            crate::session::AuxiliaryTarget::Host { index: 0 }
+            aoe_core::session::AuxiliaryTarget::Host { index: 0 }
         };
         self.prepare_native_attachment(
             session_id,
@@ -3760,9 +3764,11 @@ impl App {
     fn attach_tool_session(&mut self, session_id: &str, tool_name: &str) {
         self.prepare_native_attachment(
             session_id,
-            crate::tui::home::panes::NativePane::Auxiliary(crate::session::AuxiliaryTarget::Tool {
-                tool_name: tool_name.into(),
-            }),
+            crate::tui::home::panes::NativePane::Auxiliary(
+                aoe_core::session::AuxiliaryTarget::Tool {
+                    tool_name: tool_name.into(),
+                },
+            ),
         );
     }
 
@@ -3771,7 +3777,7 @@ impl App {
         if let Err(error) = self.home.prepare_native_attachment(
             id,
             pane,
-            crate::terminal::get_size(),
+            aoe_core::terminal::get_size(),
             PaneIntent::Attach,
         ) {
             self.home.info_dialog = Some(crate::tui::dialogs::InfoDialog::new(
@@ -3789,7 +3795,7 @@ impl App {
         if !ready.lease.is_valid() {
             return Ok(());
         }
-        let target = crate::tmux::Session::from_name(&ready.tmux_name);
+        let target = aoe_core::tmux::Session::from_name(&ready.tmux_name);
         let lease = ready.lease;
         self.home.clear_preview_pane_sync(&ready.id);
         let attach_result = self.with_raw_mode_disabled(
@@ -3864,7 +3870,7 @@ impl App {
             cmd.arg(&path);
             // SIG_IGN from `IgnoreSignalsGuard` would survive exec.
             #[cfg(unix)]
-            crate::process::reset_signals_on_exec(&mut cmd);
+            aoe_core::process::reset_signals_on_exec(&mut cmd);
             cmd.status()
         })?;
 
@@ -3894,7 +3900,7 @@ fn spawn_background_tool(
         anyhow::bail!("Tool '{}' has no command configured", tool_name);
     }
 
-    let shell = crate::session::environment::user_shell();
+    let shell = aoe_core::session::environment::user_shell();
     let mut child_command = std::process::Command::new(&shell);
     child_command
         .arg("-c")
@@ -3973,7 +3979,7 @@ pub(super) enum DashboardStopRequest {
 pub enum Action {
     StopDashboard,
     /// Restart the connected, older Daemon from Connections.
-    RestartDaemon(crate::daemon::DaemonIncarnation),
+    RestartDaemon(aoe_core::daemon::DaemonIncarnation),
     Quit,
     RecheckAgents,
     AttachSession(String),
@@ -3981,7 +3987,7 @@ pub enum Action {
     EditFile(PathBuf),
     StopSession(String),
     SetTheme(String),
-    SpawnUpdate(crate::update::install::InstallMethod, String),
+    SpawnUpdate(aoe_core::update::install::InstallMethod, String),
     SetTransientStatus(String),
     /// Deferred so the loop can show "pulling…" first.
     SpawnImagePull(String),
@@ -4002,23 +4008,26 @@ pub enum Action {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::containers::image_pull::PullState;
     use crate::tui::home::update_bar::PullLine;
     use crate::tui::home::PendingStructuredInput;
+    use aoe_core::containers::image_pull::PullState;
 
     /// An app whose selected row is a previewable structured session, with the
     /// row's id so a mount can name it.
-    fn app_on_a_structured_row() -> (App, crate::session::test_support::AppDirGuard, String) {
+    fn app_on_a_structured_row() -> (App, aoe_core::session::test_support::AppDirGuard, String) {
         let (app, guard, ids) = app_on_two_structured_rows();
         (app, guard, ids[0].clone())
     }
 
     /// Two structured rows, with the first selected.
-    fn app_on_two_structured_rows() -> (App, crate::session::test_support::AppDirGuard, Vec<String>)
-    {
-        use crate::session::{GroupTree, Instance, Storage, View};
-        let guard = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+    fn app_on_two_structured_rows() -> (
+        App,
+        aoe_core::session::test_support::AppDirGuard,
+        Vec<String>,
+    ) {
+        use aoe_core::session::{GroupTree, Instance, Storage, View};
+        let guard = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let mut rows = Vec::new();
         for title in ["first", "second"] {
             let cwd = std::env::temp_dir().join(title);
@@ -4040,7 +4049,7 @@ mod tests {
             AvailableTools::with_tools(&[]),
             false,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
 
@@ -5038,7 +5047,7 @@ mod tests {
             AvailableTools::with_tools(&[]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         // No test reaches a real Daemon; a dismissal stays unanswered unless a test answers it.
@@ -5104,8 +5113,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_daemon_poll_sets_the_image_update_on_the_bar() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let (mut app, _terminal) = key_app();
         let answer = |pull, offer| PullAnswer {
             report: PullReport::State(pull),
@@ -5174,8 +5183,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn dismiss_during_a_pull_hides_only_the_pull_line() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let (mut app, mut terminal) = key_app();
         app.update_info = Some(app_update());
         app.image_update = Some(image_update());
@@ -5294,8 +5303,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_cancel_names_the_pull_shown_and_not_one_that_replaced_it() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         const IMAGE: &str = "ghcr.io/example/watched:latest";
         let (mut app, mut terminal) = key_app();
         type Sent = Vec<(
@@ -5362,8 +5371,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_pull_records_the_install_its_done_reports() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let a = image_update();
         let at = |digest: &str| ImageUpdate {
             image: a.image.clone(),
@@ -5509,7 +5518,7 @@ mod tests {
                     Run(offer) => (PullState::Running(Default::default()), offer),
                     Fail => (
                         PullState::Failed {
-                            reason: crate::containers::image_pull::PullFailureReason::Network,
+                            reason: aoe_core::containers::image_pull::PullFailureReason::Network,
                             message: String::new(),
                             error: String::new(),
                         },
@@ -5589,13 +5598,13 @@ mod tests {
     }
 
     /// One trashed row, selected, for its retained reader.
-    fn retained_app() -> (App, crate::session::test_support::AppDirGuard, String) {
-        let guard = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
-        let mut inst = crate::session::Instance::new("retained", "/tmp");
+    fn retained_app() -> (App, aoe_core::session::test_support::AppDirGuard, String) {
+        let guard = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
+        let mut inst = aoe_core::session::Instance::new("retained", "/tmp");
         inst.trash();
         inst.source_profile = "test".into();
-        crate::session::Storage::new_unwatched("test")
+        aoe_core::session::Storage::new_unwatched("test")
             .unwrap()
             .update(|rows, _| {
                 *rows = vec![inst.clone()];
@@ -5607,7 +5616,7 @@ mod tests {
             AvailableTools::with_tools(&["claude"]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         app.home.selected_session = Some(inst.id.clone());
@@ -5696,8 +5705,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn image_dismissal_goes_to_the_daemon() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let update = image_update();
         let offer = || ImageOffer::Update(image_update());
 
@@ -5757,8 +5766,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_terminal_too_small_for_the_update_bar_records_no_line() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let (mut app, _terminal) = key_app();
         app.image_update = Some(image_update());
         for (width, height) in [(100, 1), (100, 0), (0, 30)] {
@@ -5775,8 +5784,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn image_pull_key_follows_strict_hotkeys() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let bare_u = KeyEvent::from(KeyCode::Char('u'));
         let ctrl_u = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
         for (strict, key, opens) in [
@@ -5801,8 +5810,8 @@ mod tests {
     #[serial_test::serial]
     async fn startup_onboarding_preserves_saved_state_during_config_edits() {
         for readable_state in [true, false] {
-            let _home = crate::session::test_support::isolate_app_dir();
-            crate::session::get_profile_dir("test").unwrap();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
+            aoe_core::session::get_profile_dir("test").unwrap();
             update_app_state(|state| {
                 state.has_seen_welcome = true;
                 state.has_responded_to_telemetry = true;
@@ -5814,10 +5823,10 @@ mod tests {
                 AvailableTools::with_tools(&[]),
                 false,
                 false,
-                crate::file_watch::FileWatchService::noop(),
+                aoe_core::file_watch::FileWatchService::noop(),
             )
             .unwrap();
-            let state_path = crate::session::config::state_path().unwrap();
+            let state_path = aoe_core::session::config::state_path().unwrap();
             let saved = if readable_state {
                 format!(
                     "{}\n# preserve this state file\n",
@@ -5831,7 +5840,11 @@ mod tests {
             app.available_tools_rx = Some(rx);
             assert!(!app.poll_tool_detection(), "detection is still pending");
 
-            std::fs::write(crate::session::config::config_path().unwrap(), "[session\n").unwrap();
+            std::fs::write(
+                aoe_core::session::config::config_path().unwrap(),
+                "[session\n",
+            )
+            .unwrap();
             assert!(Config::load().is_err());
             let saved_state = AppStateConfig::load();
             assert_eq!(saved_state.is_ok(), readable_state);
@@ -5864,10 +5877,10 @@ mod tests {
     async fn startup_detection_shutdown_reaps_an_in_flight_probe() {
         use std::os::unix::fs::PermissionsExt;
         let temp = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(temp.path());
-        crate::session::get_profile_dir("test").unwrap();
-        let _memo = crate::tmux::AgentAvailabilityGuard::capture();
-        crate::tmux::invalidate_agent_availability();
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+        aoe_core::session::get_profile_dir("test").unwrap();
+        let _memo = aoe_core::tmux::AgentAvailabilityGuard::capture();
+        aoe_core::tmux::invalidate_agent_availability();
         let bin = temp.path().join("bin");
         std::fs::create_dir(&bin).unwrap();
         let gate = temp.path().join("gate");
@@ -5888,7 +5901,7 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(probe, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let _path = crate::session::test_support::EnvGuard::set(&[(
+        let _path = aoe_core::session::test_support::EnvGuard::set(&[(
             "PATH",
             format!("{}:/usr/bin:/bin", bin.display()),
         )]);
@@ -5897,7 +5910,7 @@ mod tests {
             AvailableTools::with_tools(&["claude"]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         app.spawn_tool_detection(false);
@@ -5953,10 +5966,10 @@ mod tests {
     async fn startup_declares_no_agents_only_when_structured_view_is_off() {
         for tools in [&[][..], &["claude"][..]] {
             let temp = tempfile::tempdir().unwrap();
-            let _guard = crate::session::test_support::isolate_app_dir_at(temp.path());
-            crate::session::get_profile_dir("test").unwrap();
-            crate::session::config::update_config(|config| {
-                config.acp.structured_view = crate::session::config::StructuredView::Off;
+            let _guard = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+            aoe_core::session::get_profile_dir("test").unwrap();
+            aoe_core::session::config::update_config(|config| {
+                config.acp.structured_view = aoe_core::session::config::StructuredView::Off;
             })
             .unwrap();
             let mut app = App::new(
@@ -5964,7 +5977,7 @@ mod tests {
                 AvailableTools::with_tools(&[]),
                 false,
                 false,
-                crate::file_watch::FileWatchService::noop(),
+                aoe_core::file_watch::FileWatchService::noop(),
             )
             .unwrap();
             let (tx, rx) = tokio::sync::oneshot::channel();
@@ -5995,13 +6008,13 @@ mod tests {
             (true, false, false, false),
             (false, true, false, false),
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let _env = if dnt {
-                crate::session::test_support::EnvGuard::set(&[("DO_NOT_TRACK", "1")])
+                aoe_core::session::test_support::EnvGuard::set(&[("DO_NOT_TRACK", "1")])
             } else {
-                crate::session::test_support::EnvGuard::unset(&["DO_NOT_TRACK"])
+                aoe_core::session::test_support::EnvGuard::unset(&["DO_NOT_TRACK"])
             };
-            crate::session::get_profile_dir("test").unwrap();
+            aoe_core::session::get_profile_dir("test").unwrap();
             update_app_state(|state| {
                 state.has_seen_welcome = true;
                 state.has_responded_to_telemetry = answered;
@@ -6017,7 +6030,7 @@ mod tests {
                 AvailableTools::with_tools(&["claude"]),
                 false,
                 false,
-                crate::file_watch::FileWatchService::noop(),
+                aoe_core::file_watch::FileWatchService::noop(),
             )
             .unwrap();
             let (tx, rx) = tokio::sync::oneshot::channel();
@@ -6041,7 +6054,7 @@ mod tests {
             AvailableTools::with_tools(&["claude"]),
             false,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -6059,9 +6072,11 @@ mod tests {
         draw_at(app, 200)
     }
 
-    fn seed_pending_notice(last_seen_version: &str) -> crate::session::test_support::AppDirGuard {
-        let home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+    fn seed_pending_notice(
+        last_seen_version: &str,
+    ) -> aoe_core::session::test_support::AppDirGuard {
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         update_app_state(|state| {
             state.has_seen_welcome = true;
             state.has_responded_to_telemetry = true;
@@ -6072,8 +6087,8 @@ mod tests {
         home
     }
 
-    fn pending_attach_mode_notice() -> crate::session::config::SettingNotice {
-        crate::session::config::SettingNotice {
+    fn pending_attach_mode_notice() -> aoe_core::session::config::SettingNotice {
+        aoe_core::session::config::SettingNotice {
             key: "session.default_attach_mode".to_string(),
             from: "tmux".to_string(),
             to: "live_send".to_string(),
@@ -6134,12 +6149,12 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn retained_reader_ctrl_c_quits_or_confirms_pending_creation() {
-        let _guard = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
-        let mut inst = crate::session::Instance::new("retained quit", "/tmp");
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
+        let mut inst = aoe_core::session::Instance::new("retained quit", "/tmp");
         inst.trash();
         inst.source_profile = "test".into();
-        crate::session::Storage::new_unwatched("test")
+        aoe_core::session::Storage::new_unwatched("test")
             .unwrap()
             .update(|rows, _| {
                 *rows = vec![inst.clone()];
@@ -6151,7 +6166,7 @@ mod tests {
             AvailableTools::with_tools(&["claude"]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         app.home.selected_session = Some(inst.id.clone());
@@ -6195,19 +6210,19 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn retained_refresh_discards_captured_selection_without_resetting_reader() {
-        use crate::acp::state::Event as AcpEvent;
+        use aoe_core::acp::state::Event as AcpEvent;
         use axum::{routing::get, Router};
         let temp = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(temp.path());
-        crate::session::get_profile_dir("test").unwrap();
-        let mut inst = crate::session::Instance::new("retained selection", "/tmp");
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+        aoe_core::session::get_profile_dir("test").unwrap();
+        let mut inst = aoe_core::session::Instance::new("retained selection", "/tmp");
         inst.trash();
         inst.source_profile = "test".into();
-        crate::session::Storage::new_unwatched("test")
+        aoe_core::session::Storage::new_unwatched("test")
             .unwrap()
             .update(|rows, groups| {
                 *rows = vec![inst.clone()];
-                *groups = crate::session::GroupTree::new_with_groups(rows, &[]).get_all_groups();
+                *groups = aoe_core::session::GroupTree::new_with_groups(rows, &[]).get_all_groups();
                 Ok(())
             })
             .unwrap();
@@ -6231,10 +6246,10 @@ mod tests {
             )
             .with_state(state.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = crate::daemon::DaemonEndpoint::new(
+        let endpoint = aoe_core::daemon::DaemonEndpoint::new(
             format!("http://{}", listener.local_addr().unwrap()),
             None,
-            crate::daemon::Source::Env,
+            aoe_core::daemon::Source::Env,
         );
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let mut app = App::new(
@@ -6242,7 +6257,7 @@ mod tests {
             AvailableTools::with_tools(&["claude"]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
@@ -6419,14 +6434,14 @@ mod tests {
     #[serial_test::serial]
     async fn drain_paste_forwards_to_the_mounted_view_and_keeps_other_targets() {
         let temp = tempfile::TempDir::new().unwrap();
-        let _guard = crate::session::test_support::isolate_app_dir_at(temp.path());
-        crate::session::get_profile_dir("test").unwrap();
+        let _guard = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+        aoe_core::session::get_profile_dir("test").unwrap();
         let mut app = App::new(
             "test",
-            crate::tmux::AvailableTools::with_tools(&["claude"]),
+            aoe_core::tmux::AvailableTools::with_tools(&["claude"]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .expect("app");
         app.home.pending_paste_for_structured_view.insert(
@@ -6619,8 +6634,8 @@ mod tests {
     async fn the_serve_key_in_connections_opens_the_web_dashboard_except_on_a_takeover() {
         use crate::tui::dialogs::{ConnectionsView, DaemonAttention as A, DialogResult, WebState};
         use crate::tui::session_feed::SidebarSource;
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         for (strict, key) in [
             (
                 false,
@@ -6636,7 +6651,7 @@ mod tests {
                 AvailableTools::with_tools(&[]),
                 true,
                 false,
-                crate::file_watch::FileWatchService::noop(),
+                aoe_core::file_watch::FileWatchService::noop(),
             )
             .unwrap();
             app.home.strict_hotkeys = strict;
@@ -6676,7 +6691,7 @@ mod tests {
 
             for attention in [
                 A::Offline,
-                A::Outdated(crate::daemon::DaemonIncarnation::sample("old")),
+                A::Outdated(aoe_core::daemon::DaemonIncarnation::sample("old")),
             ] {
                 let case = format!("strict={strict} {attention:?}");
                 app.home.serve_view = None;
@@ -6709,17 +6724,17 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn r_restarts_only_a_restartable_daemon_and_reports_the_outcome() {
-        use crate::migrations::progress::Event;
         use crate::tui::dialogs::{test_render, DaemonAttention as A};
         use crate::tui::session_feed::{SessionFeed, SessionFeedResult, SidebarSource};
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        use aoe_core::migrations::progress::Event;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let mut app = App::new(
             "test",
             AvailableTools::with_tools(&[]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         let r = KeyEvent::from(KeyCode::Char('r'));
@@ -6744,7 +6759,7 @@ mod tests {
             app.home.session_feed = SessionFeed::new();
         };
 
-        let outdated = A::Outdated(crate::daemon::DaemonIncarnation::sample("old"));
+        let outdated = A::Outdated(aoe_core::daemon::DaemonIncarnation::sample("old"));
         // A feed mismatch reaches the takeover, and r runs the real restart path. This isolated
         // home has no Daemon, so the one classified is gone and r reconnects instead of failing.
         mismatched(&mut app, outdated);
@@ -6831,17 +6846,17 @@ mod tests {
     async fn r_in_connections_restarts_a_connected_daemon_on_another_version() {
         use crate::tui::dialogs::{DaemonAttention as A, SkewRemedy};
         use crate::tui::session_feed::{SidebarSource, VersionMismatch};
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let mut app = App::new(
             "test",
             AvailableTools::with_tools(&[]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
-        let daemon = crate::daemon::DaemonIncarnation::sample("old");
+        let daemon = aoe_core::daemon::DaemonIncarnation::sample("old");
         app.home
             .session_feed
             .set_version_mismatch_for_test(Some(VersionMismatch {
@@ -6889,14 +6904,14 @@ mod tests {
     #[serial_test::serial]
     async fn a_launch_hidden_with_esc_stays_visible_and_its_failure_is_shown_once() {
         use crate::tui::dialogs::{test_render, DashboardLaunch};
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let mut app = App::new(
             "test",
             AvailableTools::with_tools(&[]),
             true,
             false,
-            crate::file_watch::FileWatchService::noop(),
+            aoe_core::file_watch::FileWatchService::noop(),
         )
         .unwrap();
         use crate::tui::session_feed::SidebarSource;
@@ -6997,8 +7012,8 @@ mod tests {
             }
         }
 
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         let fixture = tempfile::tempdir().unwrap();
         nix::unistd::mkfifo(
             &fixture.path().join("serve"),
@@ -7032,7 +7047,7 @@ mod tests {
             "owned-unverified-unchanged",
         ] {
             let mut original = spawn();
-            let pid = crate::session::get_app_dir().unwrap().join("serve.pid");
+            let pid = aoe_core::session::get_app_dir().unwrap().join("serve.pid");
             std::fs::write(&pid, original.0.id().to_string()).unwrap();
             let observed = crate::cli::serve::wait_for_test_daemon(&mut original.0);
             let mut app = App::new(
@@ -7040,7 +7055,7 @@ mod tests {
                 AvailableTools::with_tools(&[]),
                 true,
                 false,
-                crate::file_watch::FileWatchService::noop(),
+                aoe_core::file_watch::FileWatchService::noop(),
             )
             .unwrap();
             use crate::tui::dialogs::{DashboardLaunch, ServeLaunchFailure, ServeView};
@@ -7049,7 +7064,7 @@ mod tests {
             else {
                 unreachable!();
             };
-            let app_dir = crate::session::get_app_dir().unwrap();
+            let app_dir = aoe_core::session::get_app_dir().unwrap();
             std::fs::write(app_dir.join("serve.mode"), "local").unwrap();
             let _ = std::fs::remove_file(app_dir.join("serve.url"));
             let owned = state.starts_with("owned-");
@@ -7089,7 +7104,7 @@ mod tests {
                 app.dashboard_launch = Some(receiver);
                 sender
             });
-            let transaction = crate::daemon::lifecycle::Transaction::acquire()
+            let transaction = aoe_core::daemon::lifecycle::Transaction::acquire()
                 .await
                 .unwrap();
             if state.starts_with("retry") {
@@ -7179,8 +7194,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn unowned_stop_refusal_preserves_connected_feed() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::get_profile_dir("test").unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::get_profile_dir("test").unwrap();
         for (context, stale_owner) in [
             ("pending", false),
             ("closed", false),
@@ -7194,7 +7209,7 @@ mod tests {
                 AvailableTools::with_tools(&[]),
                 true,
                 false,
-                crate::file_watch::FileWatchService::noop(),
+                aoe_core::file_watch::FileWatchService::noop(),
             )
             .unwrap();
             let _commands = app.home.session_feed.request_driver_for_test();
@@ -7210,7 +7225,7 @@ mod tests {
                 None
             } else {
                 Some(
-                    crate::daemon::lifecycle::Transaction::acquire()
+                    aoe_core::daemon::lifecycle::Transaction::acquire()
                         .await
                         .unwrap(),
                 )

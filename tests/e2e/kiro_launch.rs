@@ -49,12 +49,7 @@ fn launched_tmux_name(h: &TuiTestHarness, title: &str) -> String {
         .and_then(|s| s["id"].as_str())
         .unwrap_or_else(|| panic!("no session titled '{title}' in {}", path.display()));
     let truncated = &id[..8.min(id.len())];
-    format!(
-        "{}{}_{}",
-        agent_of_empires::tmux::SESSION_PREFIX,
-        title,
-        truncated
-    )
+    format!("{}{}_{}", aoe_core::tmux::SESSION_PREFIX, title, truncated)
 }
 
 /// Launch Kiro and observe the argv recorded by its live agent process.

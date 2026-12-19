@@ -11,10 +11,10 @@
 
 use std::time::Duration;
 
-use agent_of_empires::acp::acp_client::{AcpClient, SpawnConfig};
-use agent_of_empires::acp::agent_registry::AgentSpec;
-use agent_of_empires::acp::approvals::{ApprovalDecision, ApprovalOption};
-use agent_of_empires::acp::state::{AcpSessionId, Event};
+use aoe_core::acp::acp_client::{AcpClient, SpawnConfig};
+use aoe_core::acp::agent_registry::AgentSpec;
+use aoe_core::acp::approvals::{ApprovalDecision, ApprovalOption};
+use aoe_core::acp::state::{AcpSessionId, Event};
 
 use crate::common::{shim_path, shim_ready};
 /// Permission round-trip: shim asks for permission, structured view resolves

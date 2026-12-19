@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio_util::sync::CancellationToken;
 
-use crate::session::sandbox_login::code::LoginCode;
-use crate::session::sandbox_login::helper::{LoginError, LoginHelper};
+use aoe_core::session::sandbox_login::code::LoginCode;
+use aoe_core::session::sandbox_login::helper::{LoginError, LoginHelper};
 
 /// How long quitting waits for a cancelled helper to be cleaned up.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
@@ -258,7 +258,7 @@ impl SandboxLoginPoller {
     pub(in crate::tui) fn wait_done_for_test(&self) {
         assert!(matches!(
             self.done
-                .recv_timeout(crate::session::sandbox_login::test_fake::DEADLINE),
+                .recv_timeout(aoe_core::session::sandbox_login::test_fake::DEADLINE),
             Err(mpsc::RecvTimeoutError::Disconnected)
         ));
     }
@@ -266,7 +266,7 @@ impl SandboxLoginPoller {
     #[cfg(test)]
     pub(crate) fn recv_for_test(&self) -> LoginEvent {
         self.events
-            .recv_timeout(crate::session::sandbox_login::test_fake::DEADLINE)
+            .recv_timeout(aoe_core::session::sandbox_login::test_fake::DEADLINE)
             .expect("no login event before the deadline")
     }
 }
@@ -420,9 +420,9 @@ async fn drive(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::sandbox_login::claude::LOGIN;
-    use crate::session::sandbox_login::helper::HelperTimeouts;
-    use crate::session::sandbox_login::test_fake::{Fake, MEASURED_URL};
+    use aoe_core::session::sandbox_login::claude::LOGIN;
+    use aoe_core::session::sandbox_login::helper::HelperTimeouts;
+    use aoe_core::session::sandbox_login::test_fake::{Fake, MEASURED_URL};
 
     fn code(raw: &str) -> LoginCode {
         LoginCode::parse(raw.to_string()).unwrap()
@@ -501,7 +501,7 @@ mod tests {
         assert!(matches!(
             poller
                 .done
-                .recv_timeout(crate::session::sandbox_login::test_fake::DEADLINE),
+                .recv_timeout(aoe_core::session::sandbox_login::test_fake::DEADLINE),
             Err(mpsc::RecvTimeoutError::Disconnected)
         ));
         assert!(matches!(poller.try_recv(), Err(TryRecvError::Disconnected)));
@@ -530,7 +530,7 @@ mod tests {
             .await
         });
         started
-            .recv_timeout(crate::session::sandbox_login::test_fake::DEADLINE)
+            .recv_timeout(aoe_core::session::sandbox_login::test_fake::DEADLINE)
             .expect("the helper started");
 
         poller.request_cancel();
@@ -539,7 +539,7 @@ mod tests {
         assert!(matches!(
             poller
                 .done
-                .recv_timeout(crate::session::sandbox_login::test_fake::DEADLINE),
+                .recv_timeout(aoe_core::session::sandbox_login::test_fake::DEADLINE),
             Err(mpsc::RecvTimeoutError::Disconnected)
         ));
         assert!(matches!(poller.try_recv(), Err(TryRecvError::Disconnected)));
@@ -584,7 +584,7 @@ mod tests {
         assert!(matches!(
             poller
                 .done
-                .recv_timeout(crate::session::sandbox_login::test_fake::DEADLINE),
+                .recv_timeout(aoe_core::session::sandbox_login::test_fake::DEADLINE),
             Err(mpsc::RecvTimeoutError::Disconnected)
         ));
         assert!(spawned.try_recv().is_err(), "no helper was spawned");

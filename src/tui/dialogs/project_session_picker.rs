@@ -8,9 +8,9 @@ use ratatui::prelude::*;
 
 use super::project_picker_label;
 use super::DialogResult;
-use crate::session::Project;
 use crate::tui::components::{ListPicker, ListPickerResult};
 use crate::tui::styles::Theme;
+use aoe_core::session::Project;
 
 pub struct ProjectSessionPickerDialog {
     picker: ListPicker,
@@ -68,7 +68,7 @@ impl ProjectSessionPickerDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::projects::ProjectScope;
+    use aoe_core::session::projects::ProjectScope;
     use crossterm::event::{KeyCode, KeyModifiers};
 
     fn key(code: KeyCode) -> KeyEvent {

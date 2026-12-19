@@ -8,7 +8,7 @@
 use anyhow::Result;
 use clap::Subcommand;
 
-use crate::session::{
+use aoe_core::session::{
     host_hook_agent, host_hook_declared_agent, host_hook_disclosure, update_app_state, Config,
     HostHookDisclosure,
 };
@@ -66,10 +66,10 @@ fn approve(profile: &str) -> Result<()> {
 
 /// Built-in, custom and plugin-declared agents, once each.
 fn tool_names<'a>(
-    config: &'a crate::session::config::Config,
+    config: &'a aoe_core::session::config::Config,
     declared_tools: &'a [String],
 ) -> Vec<&'a str> {
-    let mut names = crate::agents::agent_names();
+    let mut names = aoe_core::agents::agent_names();
     names.extend(config.session.custom_agents.keys().map(String::as_str));
     names.extend(declared_tools.iter().map(String::as_str));
     names.sort_unstable();
@@ -79,10 +79,10 @@ fn tool_names<'a>(
 
 /// Whether any agent this profile can launch would get hooks written.
 fn installs_hooks(profile: &str) -> bool {
-    let profile = crate::session::config::effective_profile(profile);
-    let config = crate::session::config::profile_config::resolve_config_or_warn(&profile);
+    let profile = aoe_core::session::config::effective_profile(profile);
+    let config = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
     let declared_tools =
-        crate::plugin::agent_integration::hook_declaring_tools(&crate::plugin::registry());
+        aoe_core::plugin::agent_integration::hook_declaring_tools(&aoe_core::plugin::registry());
     collect_disclosures(&config, tool_names(&config, &declared_tools))
         .0
         .iter()
@@ -104,7 +104,7 @@ pub fn offer_approval(profile: &str) -> Result<bool> {
     use std::io::{IsTerminal, Write};
     if !std::io::stdin().is_terminal()
         || !std::io::stderr().is_terminal()
-        || !crate::process::stdin_terminal_is_foreground()
+        || !aoe_core::process::stdin_terminal_is_foreground()
         || approved().unwrap_or(true)
         || !installs_hooks(profile)
     {
@@ -116,8 +116,8 @@ pub fn offer_approval(profile: &str) -> Result<bool> {
     );
     std::io::stderr().flush()?;
     let answer = await_answer(
-        crate::process::stdin_readable_within,
-        crate::process::read_stdin_chunk,
+        aoe_core::process::stdin_readable_within,
+        aoe_core::process::read_stdin_chunk,
         PROMPT_TIMEOUT,
     )?;
     match answer {
@@ -184,7 +184,7 @@ fn await_answer(
 /// is kept by name: the user cannot otherwise tell "no extra agent" from "an agent I
 /// could not name".
 fn collect_disclosures<'a>(
-    config: &crate::session::config::Config,
+    config: &aoe_core::session::config::Config,
     tool_names: Vec<&'a str>,
 ) -> (Vec<(&'a str, HostHookDisclosure)>, Vec<&'a str>) {
     let agent_hooks = config.session.agent_hooks;
@@ -193,9 +193,9 @@ fn collect_disclosures<'a>(
         .into_iter()
         .filter_map(|tool_name| {
             let command = config.session.launch_command_for(tool_name);
-            let describe = |agent: &crate::agents::AgentDef| {
+            let describe = |agent: &aoe_core::agents::AgentDef| {
                 let mut disclosure = host_hook_disclosure(tool_name, agent, config);
-                if !crate::agents::hook_install_required(agent, agent_hooks) {
+                if !aoe_core::agents::hook_install_required(agent, agent_hooks) {
                     disclosure.settings_paths.clear();
                     disclosure.extra_settings_paths.clear();
                     disclosure.hook_commands.clear();
@@ -222,10 +222,10 @@ fn collect_disclosures<'a>(
 /// Print the files and hook commands this profile resolves, for every tool it
 /// installs hooks for. The printed caveat is the bound on that list.
 fn print_disclosure(profile: &str) {
-    let profile = crate::session::config::effective_profile(profile);
-    let config = crate::session::config::profile_config::resolve_config_or_warn(&profile);
+    let profile = aoe_core::session::config::effective_profile(profile);
+    let config = aoe_core::session::config::profile_config::resolve_config_or_warn(&profile);
     let declared_tools =
-        crate::plugin::agent_integration::hook_declaring_tools(&crate::plugin::registry());
+        aoe_core::plugin::agent_integration::hook_declaring_tools(&aoe_core::plugin::registry());
     let (disclosures, unresolved) =
         collect_disclosures(&config, tool_names(&config, &declared_tools));
 
@@ -300,7 +300,7 @@ fn print_disclosure(profile: &str) {
         .iter()
         .filter(|(_, disclosure)| !disclosure.hook_commands.is_empty())
         .collect();
-    let notes = crate::session::host_hook_post_install_notes();
+    let notes = aoe_core::session::host_hook_post_install_notes();
     if !notes.is_empty() {
         println!();
         println!("This approval covers every agent and profile. Besides the files");
@@ -325,7 +325,7 @@ fn print_disclosure(profile: &str) {
         println!("A status event writes under the session's own directory, named by");
         println!(
             "  printf {{status}} > {}/$AOE_INSTANCE_ID/status",
-            crate::hooks::hook_base_path().display()
+            aoe_core::hooks::hook_base_path().display()
         );
     }
     println!();
@@ -357,7 +357,7 @@ fn print_disclosure(profile: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::test_support::EnvGuard;
+    use aoe_core::session::test_support::EnvGuard;
 
     #[test]
     fn the_serve_question_reads_an_answer_and_gives_up_after_its_timeout() {
@@ -398,12 +398,12 @@ mod tests {
     #[test]
     #[serial_test::serial(shell_env)]
     fn status_lists_a_trust_only_declaration_and_its_trust_file() {
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
         let tmp = tempfile::TempDir::new().unwrap();
-        let _home = crate::session::test_support::isolate_home(tmp.path());
-        let _app = crate::session::test_support::isolate_app_dir_at(tmp.path());
+        let _home = aoe_core::session::test_support::isolate_home(tmp.path());
+        let _app = aoe_core::session::test_support::isolate_app_dir_at(tmp.path());
         let _env = EnvGuard::unset(&["EXAMPLE_CONFIG_DIR"]);
-        crate::session::test_support::install_agent_plugin(
+        aoe_core::session::test_support::install_agent_plugin(
             "acme.trust-only",
             "id = \"acme.trust-only\"\nname = \"Trust only\"\nversion = \"1.0.0\"\n\
              api_version = 28\n[[agent_integrations]]\ntool = \"example-helper\"\n\
@@ -411,7 +411,7 @@ mod tests {
              file = \".example.json\"\nlocation = \"config_dir_or_home\"\n\
              pointer = \"/projects/{path}/trusted\"\nvalue = true\nsandbox = \"always\"\n",
         );
-        let config = crate::session::config::profile_config::resolve_config_or_warn("");
+        let config = aoe_core::session::config::profile_config::resolve_config_or_warn("");
 
         let (disclosures, unresolved) = collect_disclosures(&config, vec!["example-helper"]);
 

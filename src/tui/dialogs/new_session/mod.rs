@@ -13,17 +13,19 @@ use tui_input::backend::crossterm::EventHandler;
 use tui_input::Input;
 
 use super::{cycle_focus, DialogResult};
-use crate::containers;
-use crate::session::config::profile_config::resolve_config_or_warn;
-use crate::session::config::{load_config, update_app_state, DefaultTerminalMode, SandboxConfig};
-#[cfg(test)]
-use crate::session::Config;
-use crate::session::Instance;
-use crate::tmux::AvailableTools;
 use crate::tui::components::hover::HoverState;
 use crate::tui::components::{
     DirPicker, DirPickerResult, GroupGhostCompletion, ListPicker, ListPickerResult,
 };
+use aoe_core::containers;
+use aoe_core::session::config::profile_config::resolve_config_or_warn;
+use aoe_core::session::config::{
+    load_config, update_app_state, DefaultTerminalMode, SandboxConfig,
+};
+#[cfg(test)]
+use aoe_core::session::Config;
+use aoe_core::session::Instance;
+use aoe_core::tmux::AvailableTools;
 use path_input::PathGhostCompletion;
 
 pub(super) struct FieldHelp {
@@ -126,7 +128,7 @@ pub struct PromptOrigin {
     /// Untrusted provider text behind the prompt, shown in the Ctrl+O editor.
     pub source_text: Option<String>,
     /// Links the created Session to the suggestion; `None` for "Start another".
-    pub suggestion: Option<crate::session::SuggestionOrigin>,
+    pub suggestion: Option<aoe_core::session::SuggestionOrigin>,
 }
 
 #[derive(Clone)]
@@ -159,7 +161,7 @@ pub struct NewSessionData {
     /// Provision a fresh `<app_dir>/scratch/<id>/` directory. Mutually
     /// exclusive with worktree mode.
     pub scratch: bool,
-    pub fork_seed: Option<crate::session::ForkSeed>,
+    pub fork_seed: Option<aoe_core::session::ForkSeed>,
     /// The user typed `title` rather than leaving it empty or as suggested.
     pub title_typed: bool,
     /// Create in the structured (ACP) view instead of a tmux terminal. Only
@@ -169,7 +171,7 @@ pub struct NewSessionData {
     pub initial_prompt: Option<String>,
     /// The prompt origin's source text, set only when the user ticked "Issue text".
     pub issue_text: Option<String>,
-    pub suggestion: Option<crate::session::SuggestionOrigin>,
+    pub suggestion: Option<aoe_core::session::SuggestionOrigin>,
 }
 
 /// The one conversion from wizard output to builder input, so a new field
@@ -177,7 +179,7 @@ pub struct NewSessionData {
 /// `profile` is not carried: builders take it as a separate argument. Nor is
 /// `structured`: both paths read it off `NewSessionData` and apply it after
 /// the build via `builder::structured::apply_structured_choice`.
-impl From<NewSessionData> for crate::session::builder::InstanceParams {
+impl From<NewSessionData> for aoe_core::session::builder::InstanceParams {
     fn from(data: NewSessionData) -> Self {
         Self {
             title: data.title,
@@ -315,7 +317,7 @@ pub struct NewSessionDialog {
     pub(super) projects_picker: ListPicker,
     /// Projects as of picker activation, parallel to its display list, to map
     /// the chosen name back to a path.
-    pub(super) available_projects: Vec<crate::session::Project>,
+    pub(super) available_projects: Vec<aoe_core::session::Project>,
     /// Ctrl+P on Path: recent session paths, then registered projects; Tab browses instead.
     pub(super) recent_picker: ListPicker,
     /// Project paths of the existing sessions, most recently used first.
@@ -340,7 +342,7 @@ pub struct NewSessionDialog {
     /// Skips the path canonicalize/exists checks on submit: the server
     /// provisions the scratch directory. Mutually exclusive with worktree mode.
     pub(super) scratch: bool,
-    pub(super) fork_seed: Option<crate::session::ForkSeed>,
+    pub(super) fork_seed: Option<aoe_core::session::ForkSeed>,
     /// The title the dialog was opened with, which the user did not type.
     pub(super) suggested_title: String,
     /// First turn for the agent; `prompt_origin` is set only for a suggestion.
@@ -467,9 +469,9 @@ fn handle_editable_list_key(
 fn project_overrides(
     profile: &str,
     path: &str,
-) -> anyhow::Result<Option<crate::session::ProjectOverrides>> {
+) -> anyhow::Result<Option<aoe_core::session::ProjectOverrides>> {
     let expanded = path_input::expand_tilde(path.trim());
-    Ok(crate::session::projects::find_by_canonical_path_strict(
+    Ok(aoe_core::session::projects::find_by_canonical_path_strict(
         profile,
         std::path::Path::new(&expanded),
     )?
@@ -478,12 +480,12 @@ fn project_overrides(
 
 /// Key identifying a typed path the way the registry lookup does.
 fn path_key(path: &str) -> String {
-    crate::session::projects::canonical_key(path_input::expand_tilde(path.trim()))
+    aoe_core::session::projects::canonical_key(path_input::expand_tilde(path.trim()))
 }
 
 /// What the registry says about the form's project.
 enum ProjectOverridesLookup {
-    Known(Option<crate::session::ProjectOverrides>),
+    Known(Option<aoe_core::session::ProjectOverrides>),
     /// The registry could not be read, so the project's overrides are not known.
     Unknown,
 }
@@ -492,17 +494,17 @@ const OVERRIDES_UNRESOLVED_ERROR: &str = "Could not load this project's settings
 
 /// The view the TUI dialog opens on, where `acp.structured_view = auto` means
 /// terminal view.
-fn starts_structured_in_tui(config: &crate::session::Config, tool: &str) -> bool {
-    use crate::session::config::AutoView;
+fn starts_structured_in_tui(config: &aoe_core::session::Config, tool: &str) -> bool {
+    use aoe_core::session::config::AutoView;
     config.acp.starts_structured_for(tool, AutoView::Terminal)
 }
 
 /// Whether `tool` can back a structured-view (ACP) session, judged against
 /// the resolved config.
-fn compute_structured_capable(tool: &str, config: &crate::session::Config) -> bool {
+fn compute_structured_capable(tool: &str, config: &aoe_core::session::Config) -> bool {
     // Shared with `session_switch_view_target`.
     config.acp.structured_view.is_offered()
-        && crate::session::builder::structured::tool_acp_capable(tool, config)
+        && aoe_core::session::builder::structured::tool_acp_capable(tool, config)
 }
 
 /// Build label/value pairs for non-default inherited sandbox settings.
@@ -553,7 +555,7 @@ pub fn remember_launch(tool: &str, path: &str) {
 }
 
 fn profile_default_tool(profile: &str) -> Option<String> {
-    crate::session::load_profile_config(profile)
+    aoe_core::session::load_profile_config(profile)
         .ok()?
         .default_tool()
         .map(str::to_string)
@@ -624,7 +626,7 @@ impl NewSessionDialog {
         available_profiles: Vec<String>,
     ) -> Self {
         // state.toml alone, so a broken config.toml does not drop the remembered choices.
-        let app_state = crate::session::config::AppStateConfig::load().unwrap_or_default();
+        let app_state = aoe_core::session::config::AppStateConfig::load().unwrap_or_default();
         let cwd = std::env::current_dir().unwrap_or_default();
         let last_path = app_state
             .new_session_last_path
@@ -632,7 +634,7 @@ impl NewSessionDialog {
             .map(|p| p.to_string_lossy().to_string());
         let seeded = seed_path(
             cwd.to_string_lossy().to_string(),
-            crate::git::is_in_work_tree(&cwd),
+            aoe_core::git::is_in_work_tree(&cwd),
             last_path,
         );
         let path_required = seeded.is_none();
@@ -643,7 +645,7 @@ impl NewSessionDialog {
         let config = if path_required {
             resolve_config_or_warn(profile)
         } else {
-            crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+            aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
                 profile,
                 std::path::Path::new(&current_dir),
             )
@@ -716,7 +718,7 @@ impl NewSessionDialog {
         let profile_descriptions = available_profiles
             .iter()
             .map(|name| {
-                crate::session::load_profile_config(name)
+                aoe_core::session::load_profile_config(name)
                     .ok()
                     .and_then(|c| c.description)
             })
@@ -900,7 +902,7 @@ impl NewSessionDialog {
         }
     }
 
-    pub fn set_fork_from(&mut self, seed: crate::session::ForkSeed) {
+    pub fn set_fork_from(&mut self, seed: aoe_core::session::ForkSeed) {
         self.fork_seed = Some(seed);
         if self.terminal_fork() {
             self.structured_capable = false;
@@ -913,7 +915,7 @@ impl NewSessionDialog {
     fn terminal_fork(&self) -> bool {
         matches!(
             self.fork_seed,
-            Some(crate::session::ForkSeed::Terminal { .. })
+            Some(aoe_core::session::ForkSeed::Terminal { .. })
         )
     }
 
@@ -923,7 +925,7 @@ impl NewSessionDialog {
     fn structured_fork(&self) -> bool {
         matches!(
             self.fork_seed,
-            Some(crate::session::ForkSeed::Structured { .. })
+            Some(aoe_core::session::ForkSeed::Structured { .. })
         )
     }
 
@@ -1012,7 +1014,7 @@ impl NewSessionDialog {
 
     /// Carry a session's agent, view and sandbox, each only as far as this form allows.
     /// Yolo stays a choice made for each new session.
-    pub fn inherit_session(&mut self, source: &crate::session::Instance) {
+    pub fn inherit_session(&mut self, source: &aoe_core::session::Instance) {
         if !self.available_tools.contains(&source.tool) {
             return;
         }
@@ -1076,7 +1078,7 @@ impl NewSessionDialog {
     }
 
     #[cfg(test)]
-    pub fn fork_seed(&self) -> Option<&crate::session::ForkSeed> {
+    pub fn fork_seed(&self) -> Option<&aoe_core::session::ForkSeed> {
         self.fork_seed.as_ref()
     }
 
@@ -1095,7 +1097,7 @@ impl NewSessionDialog {
     fn structured_is_forced(&self) -> bool {
         self.available_tools
             .get(self.tool_index)
-            .is_some_and(|tool| tool == crate::acp::quickstart::BUNDLED_AGENT)
+            .is_some_and(|tool| tool == aoe_core::acp::quickstart::BUNDLED_AGENT)
     }
 
     /// The test constructors skip config resolution, so capability is opted
@@ -1119,12 +1121,12 @@ impl NewSessionDialog {
             return false;
         }
         // The dialog's config for its profile and path, not the probe's: no disk read per frame.
-        let config = crate::session::config::SessionConfig {
+        let config = aoe_core::session::config::SessionConfig {
             custom_agents: self.custom_agents.clone(),
             agent_command_override: self.agent_command_override.clone(),
             ..Default::default()
         };
-        let mut probe = crate::session::Instance::new("", "/");
+        let mut probe = aoe_core::session::Instance::new("", "/");
         probe.tool = self.selected_tool().to_string();
         // An empty field launches the configured command, as `apply_agent_launch_config` does.
         probe.command = match self.command_override.value().trim() {
@@ -1254,7 +1256,7 @@ impl NewSessionDialog {
 
     /// Seeds the sandbox toggle unless the user, or an inherited session, already chose it. A scratch
     /// session belongs to no project, so it passes no override and takes the resolved default.
-    fn seed_sandbox(&mut self, config: &crate::session::Config, overridden: Option<bool>) {
+    fn seed_sandbox(&mut self, config: &aoe_core::session::Config, overridden: Option<bool>) {
         if self.sandbox_dirty {
             return;
         }
@@ -1266,7 +1268,7 @@ impl NewSessionDialog {
         }
     }
 
-    fn resolve_config_for_path(&self, profile: &str) -> crate::session::Config {
+    fn resolve_config_for_path(&self, profile: &str) -> aoe_core::session::Config {
         let path = if self.scratch {
             String::new()
         } else {
@@ -1275,7 +1277,7 @@ impl NewSessionDialog {
         if path.is_empty() {
             resolve_config_or_warn(profile)
         } else {
-            crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+            aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
                 profile,
                 std::path::Path::new(&path),
             )
@@ -1284,7 +1286,7 @@ impl NewSessionDialog {
 
     /// A path's repo config changes the agent only through `agent_detect_as`. When it does,
     /// re-read whether the agent can run structured and re-check the Yolo lock.
-    fn refresh_path_agent_config(&mut self, config: &crate::session::Config) {
+    fn refresh_path_agent_config(&mut self, config: &aoe_core::session::Config) {
         if config.session.agent_detect_as == self.agent_detect_as
             && config.session.custom_agents == self.custom_agents
             && config.session.agent_command_override == self.agent_command_override
@@ -1324,11 +1326,11 @@ impl NewSessionDialog {
 
     fn selected_tool_always_yolo(&self) -> bool {
         let view = if self.structured_enabled {
-            crate::session::View::Structured
+            aoe_core::session::View::Structured
         } else {
-            crate::session::View::Terminal
+            aoe_core::session::View::Terminal
         };
-        if view == crate::session::View::Terminal {
+        if view == aoe_core::session::View::Terminal {
             if let Some(agent) = self.selected_declared_agent() {
                 return agent
                     .contribution()
@@ -1343,7 +1345,7 @@ impl NewSessionDialog {
                     });
             }
         }
-        crate::acp::runs_always_yolo(
+        aoe_core::acp::runs_always_yolo(
             self.selected_tool(),
             view,
             &self.agent_acp_cmd,
@@ -1353,7 +1355,7 @@ impl NewSessionDialog {
 
     fn selected_tool_host_only(&self) -> bool {
         let tool_name = self.selected_tool();
-        crate::agents::get_agent(tool_name).is_some_and(|a| a.host_only)
+        aoe_core::agents::get_agent(tool_name).is_some_and(|a| a.host_only)
             || self.selected_declared_agent().is_some_and(|agent| {
                 agent
                     .contribution()
@@ -1363,7 +1365,9 @@ impl NewSessionDialog {
             })
     }
 
-    fn selected_declared_agent(&self) -> Option<crate::plugin::agent_integration::DeclaredAgent> {
+    fn selected_declared_agent(
+        &self,
+    ) -> Option<aoe_core::plugin::agent_integration::DeclaredAgent> {
         let tool = self.selected_tool();
         if self
             .agent_command_override
@@ -1372,8 +1376,8 @@ impl NewSessionDialog {
         {
             return None;
         }
-        crate::plugin::agent_integration::declared_agent(
-            crate::plugin::registry(),
+        aoe_core::plugin::agent_integration::declared_agent(
+            aoe_core::plugin::registry(),
             tool,
             self.custom_agents
                 .iter()
@@ -1423,7 +1427,7 @@ impl NewSessionDialog {
         &self,
         project_tool: Option<&str>,
         profile_tool: Option<&str>,
-        config: &crate::session::Config,
+        config: &aoe_core::session::Config,
     ) -> usize {
         first_available(
             &self.available_tools,
@@ -1809,7 +1813,7 @@ impl NewSessionDialog {
 
 /// Picker label for a registered project. Carries the scope, since the merger
 /// dedupes by path and the same name can exist in two scopes.
-pub(crate) fn project_picker_label(p: &crate::session::Project) -> String {
+pub(crate) fn project_picker_label(p: &aoe_core::session::Project) -> String {
     format!("{} [{}]  {}", p.name, p.scope.as_str(), p.path)
 }
 
@@ -2502,12 +2506,12 @@ impl NewSessionDialog {
             && self.workspace_repos.is_empty()
             && self.worktree_config_focused_field != WT_BASE_BRANCH_FIELD;
         let (what, listed) = if attach_name {
-            let worktrees = crate::git::GitWorktree::list_branch_worktrees_at(resolved)
+            let worktrees = aoe_core::git::GitWorktree::list_branch_worktrees_at(resolved)
                 .map(|wts| wts.into_iter().filter_map(|wt| wt.branch).collect())
                 .map_err(|e| e.to_string());
             ("worktrees", worktrees)
         } else {
-            let branches = crate::git::diff::list_branches(resolved).map_err(|e| e.to_string());
+            let branches = aoe_core::git::diff::list_branches(resolved).map_err(|e| e.to_string());
             ("branches", branches)
         };
         match listed {
@@ -2529,7 +2533,7 @@ impl NewSessionDialog {
     fn open_recent_picker(&mut self) {
         // A registry that cannot be read must not pass for one with no
         // projects; the picker still opens over the recent sessions, or browse.
-        let projects = match crate::session::projects::load_merged(&self.profile) {
+        let projects = match aoe_core::session::projects::load_merged(&self.profile) {
             Ok(projects) => {
                 if let Some(shown) = self.registry_error.take() {
                     if self.error_message.as_ref() == Some(&shown) {
@@ -2587,7 +2591,7 @@ impl NewSessionDialog {
     /// and paths already listed, to stay clear of the builder's duplicate guard.
     fn open_projects_picker(&mut self) {
         let primary = self.path.value().trim().to_string();
-        let merged = crate::session::projects::load_merged(&self.profile).unwrap_or_default();
+        let merged = aoe_core::session::projects::load_merged(&self.profile).unwrap_or_default();
         self.available_projects = merged
             .into_iter()
             .filter(|p| p.path != primary && !self.workspace_repos.contains(&p.path))
@@ -2737,7 +2741,7 @@ impl NewSessionDialog {
             self.error_message = self
                 .extra_env
                 .get(self.env_selected_index)
-                .and_then(|entry| crate::session::validate_env_entry(entry));
+                .and_then(|entry| aoe_core::session::validate_env_entry(entry));
         }
 
         result
@@ -2761,7 +2765,7 @@ impl NewSessionDialog {
             self.error_message = list
                 .entries
                 .get(list.selected_index)
-                .and_then(|entry| crate::session::validate_env_entry(entry))
+                .and_then(|entry| aoe_core::session::validate_env_entry(entry))
                 .map(|w| w.replace("empty in the container", "skipped by the host hook"));
         }
         result
@@ -2824,7 +2828,7 @@ impl NewSessionDialog {
         {
             let cwd = std::env::current_dir()
                 .map(|p| {
-                    let mut s = crate::util::collapse_tilde(&p.to_string_lossy());
+                    let mut s = aoe_core::util::collapse_tilde(&p.to_string_lossy());
                     if !s.ends_with('/') {
                         s.push('/');
                     }
@@ -2982,7 +2986,7 @@ impl NewSessionDialog {
         let profile = self.selected_profile().to_string();
         let config = self.resolve_config_for_path(&profile);
         let path = path_input::expand_tilde(self.path.value().trim());
-        let choice = crate::session::builder::structured::StructuredChoice {
+        let choice = aoe_core::session::builder::structured::StructuredChoice {
             tool: self.selected_tool(),
             agent_name: None,
             command_override: self.command_override.value(),
@@ -2992,8 +2996,9 @@ impl NewSessionDialog {
                 .then(|| std::path::Path::new(&path)),
             // The dialog asks for hook trust itself, so an unapproved hook still counts here.
             preparation_hooks: &|| {
-                crate::session::builder::structured::preparation_hooks_apply(
-                    &crate::session::config::profile_config::resolve_config_or_warn(&profile).hooks,
+                aoe_core::session::builder::structured::preparation_hooks_apply(
+                    &aoe_core::session::config::profile_config::resolve_config_or_warn(&profile)
+                        .hooks,
                     std::path::Path::new(&path),
                     self.scratch,
                     None,
@@ -3002,7 +3007,7 @@ impl NewSessionDialog {
             },
         };
         if let Err(e) =
-            crate::session::builder::structured::validate_structured_choice(&choice, &config)
+            aoe_core::session::builder::structured::validate_structured_choice(&choice, &config)
         {
             self.error_message = Some(e.to_string());
             self.reveal(|fields| fields.structured);
@@ -3181,7 +3186,10 @@ fn recent_session_paths<'a>(sessions: impl IntoIterator<Item = &'a Instance>) ->
 }
 
 /// Recent session paths, then registered projects not already listed.
-fn recent_projects(session_paths: &[String], projects: &[crate::session::Project]) -> Vec<String> {
+fn recent_projects(
+    session_paths: &[String],
+    projects: &[aoe_core::session::Project],
+) -> Vec<String> {
     let mut items = session_paths.to_vec();
     for project in projects {
         if !items.contains(&project.path) {

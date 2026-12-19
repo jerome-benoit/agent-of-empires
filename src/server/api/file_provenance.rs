@@ -18,7 +18,7 @@ use axum::http::StatusCode;
 use cap_std::ambient_authority;
 use cap_std::fs::{Dir, OpenOptions, OpenOptionsExt};
 
-use crate::acp::state::Event;
+use aoe_core::acp::state::Event;
 
 /// Keys under which the various agents stash a file path in a tool call's
 /// `args_preview` JSON. Mirrors `pickStr` in `web/src/components/acp/ToolCards.tsx`.

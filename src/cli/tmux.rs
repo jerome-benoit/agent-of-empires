@@ -21,7 +21,7 @@ pub struct TmuxStatusArgs {
 
 #[tracing::instrument(target = "tmux.status", skip_all)]
 pub fn run_status(args: TmuxStatusArgs) -> Result<()> {
-    use crate::tmux::status_bar::get_session_info_for_current;
+    use aoe_core::tmux::status_bar::get_session_info_for_current;
 
     match get_session_info_for_current() {
         Some(info) => {

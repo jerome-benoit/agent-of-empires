@@ -1,0 +1,48 @@
+name: 4504 core proof
+on:
+  push:
+    branches: [ci/4504-core-proof]
+permissions:
+  contents: read
+concurrency:
+  group: 4504-core-proof
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.100.1 --profile minimal --component clippy
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            target/debug
+          key: 4504-check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            4504-check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-
+      - name: Check changed build surfaces
+        run: |
+          set -o pipefail
+          mkdir -p target/placeholder "$RUNNER_TEMP/proof"
+          printf '<!doctype html><title>AoE cargo check</title>\n' > target/placeholder/index.html
+          export AOE_WEB_DIST="$PWD/target/placeholder"
+          cargo check --locked -j 4 -p agent-of-empires -p aoe-core -p xtask --all-features --lib --bins --tests --message-format=json > "$RUNNER_TEMP/proof/check.jsonl"
+      - uses: actions/cache/save@v6.1.0
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            target/debug
+          key: 4504-check-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: core-proof-check
+          path: ${{ runner.temp }}/proof/
+          retention-days: 14

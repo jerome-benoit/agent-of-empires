@@ -8,8 +8,8 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 
 use super::DialogResult;
-use crate::session::Project;
 use crate::tui::styles::Theme;
+use aoe_core::session::Project;
 
 pub struct AttachProjectDialog {
     /// Registered projects, minus the ones this session already has.

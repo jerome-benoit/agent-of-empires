@@ -2,13 +2,13 @@
 
 use serde::Serialize;
 
-use crate::acp::protocol::{
+use crate::server::api::{find_instance, instance_exists};
+use aoe_core::acp::protocol::{
     ContainerState, TerminalCheckResponse, TerminalContext, TerminalConversation, TerminalExpected,
     TerminalSwitchReason, TerminalSwitchRequest,
 };
-use crate::acp::state::StartupCause;
-use crate::server::api::{find_instance, instance_exists};
-use crate::session::{
+use aoe_core::acp::state::StartupCause;
+use aoe_core::session::{
     Held, Instance, ResumeIntent, SessionStore, Status, TerminalContextResume, Unserved, View,
 };
 
@@ -72,7 +72,8 @@ fn resolve_structured_seed(
             import_terminal: false,
         };
     }
-    if crate::agents::acp_transcript_cli_resumable(execution_agent, acp_agent) && transcript_present
+    if aoe_core::agents::acp_transcript_cli_resumable(execution_agent, acp_agent)
+        && transcript_present
     {
         if let Some(id) = agent_session_id.filter(|s| !s.trim().is_empty()) {
             return StructuredSeed {
@@ -217,7 +218,7 @@ async fn commit_structured_view(
     state: &Arc<AppState>,
     instance: &mut Instance,
     agent_name: &str,
-    selected_binding: Option<&crate::session::ConversationBinding>,
+    selected_binding: Option<&aoe_core::session::ConversationBinding>,
     namespace: tokio::sync::OwnedRwLockReadGuard<()>,
 ) -> Result<(), Response> {
     let inst_for_transition = instance.clone();
@@ -227,7 +228,7 @@ async fn commit_structured_view(
     let acp_agent = agent_name.to_owned();
     let transition = tokio::task::spawn_blocking(move || -> anyhow::Result<u64> {
         let _namespace = namespace;
-        use crate::session::SessionStore;
+        use aoe_core::session::SessionStore;
         let storage = crate::server::session_store::NativeSessionStore::open(
             commit_state, &profile, Some(inst_for_transition.id.clone()),
         )?;
@@ -238,16 +239,16 @@ async fn commit_structured_view(
             })?;
         let current = storage.load()?.into_iter()
             .find(|row| row.id == inst_for_transition.id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         current.ensure_startable()?;
         anyhow::ensure!(
             current.lifecycle_generation == inst_for_transition.lifecycle_generation
                 && current.view == inst_for_transition.view
                 && current.terminal_handoff.is_none(),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         let generation = current.lifecycle_generation.checked_add(1)
-            .ok_or(crate::session::LifecycleReservationError::GenerationOverflow)?;
+            .ok_or(aoe_core::session::LifecycleReservationError::GenerationOverflow)?;
         if let Err(e) = inst_for_transition.kill_locked() {
             tracing::warn!(target: "acp.switch", session = %inst_for_transition.id, "kill tmux failed: {e}");
         }
@@ -265,7 +266,7 @@ async fn commit_structured_view(
                 .map(|binding| binding.session_id.as_str())
                 .or(current.agent_session_id.as_deref()),
         );
-        (&storage as &dyn crate::session::SessionStore).update(|all, _groups| {
+        (&storage as &dyn aoe_core::session::SessionStore).update(|all, _groups| {
             let Some(slot) = all
                 .iter_mut()
                 .find(|candidate| candidate.id == inst_for_transition.id)
@@ -276,7 +277,7 @@ async fn commit_structured_view(
                 slot.lifecycle_generation == inst_for_transition.lifecycle_generation
                     && slot.view == inst_for_transition.view
                     && slot.terminal_handoff.is_none(),
-                crate::session::LifecycleReservationError::Superseded
+                aoe_core::session::LifecycleReservationError::Superseded
             );
             slot.ensure_startable()?;
             slot.view = View::Structured;
@@ -341,7 +342,7 @@ fn spawn_enabled_worker(
 
     expected: Instance,
     agent_name: String,
-    selected_conversation: Option<(String, crate::session::ExecutionBinding)>,
+    selected_conversation: Option<(String, aoe_core::session::ExecutionBinding)>,
 ) {
     let session_id = expected.id.clone();
     let work = state.runtime.work.clone();
@@ -402,7 +403,7 @@ fn spawn_enabled_worker(
 /// or another failure with its diagnosed cause, if any.
 #[derive(Debug)]
 enum EnableFailure {
-    LoginRequired(crate::session::SandboxLoginRequired),
+    LoginRequired(aoe_core::session::SandboxLoginRequired),
     Other {
         message: String,
         cause: Option<StartupCause>,
@@ -416,9 +417,9 @@ async fn deferred_enable_request(
     state: &Arc<AppState>,
     expected: &Instance,
     agent_name: String,
-    selected_conversation: Option<(String, crate::session::ExecutionBinding)>,
+    selected_conversation: Option<(String, aoe_core::session::ExecutionBinding)>,
     exclusion: crate::server::acp_sandbox::LaunchExclusion,
-) -> Option<Result<(SpawnRequest, crate::acp::supervisor::ResumeReservation), EnableFailure>> {
+) -> Option<Result<(SpawnRequest, aoe_core::acp::supervisor::ResumeReservation), EnableFailure>> {
     let session_id = expected.id.as_str();
     let instance = find_instance(state, session_id).await.filter(|row| {
         row.is_structured()
@@ -468,7 +469,7 @@ async fn deferred_enable_request(
         Ok(info) => info,
         Err(e) => {
             tracing::warn!(target: "acp.switch", session = %session_id, "container ensure failed: {e}");
-            if let Some(login) = e.downcast_ref::<crate::session::SandboxLoginRequired>() {
+            if let Some(login) = e.downcast_ref::<aoe_core::session::SandboxLoginRequired>() {
                 // The user switched the view, so no push.
                 state.session_service.sandbox_login.hold(
                     session_id,
@@ -479,7 +480,7 @@ async fn deferred_enable_request(
             }
             return Some(Err(EnableFailure::Other {
                 message: format!("container start failed: {e}"),
-                cause: crate::session::SandboxLoginUnsupported::cause_of(&e),
+                cause: aoe_core::session::SandboxLoginUnsupported::cause_of(&e),
             }));
         }
     };
@@ -487,8 +488,8 @@ async fn deferred_enable_request(
         .acp_supervisor
         .reserve_spawn(
             session_id,
-            crate::acp::supervisor::ResumeKind::spawn(seed.stored_acp_session_id.is_some()),
-            crate::process::worker_registry::ResumeAuthority::Explicit,
+            aoe_core::acp::supervisor::ResumeKind::spawn(seed.stored_acp_session_id.is_some()),
+            aoe_core::process::worker_registry::ResumeAuthority::Explicit,
         )
         .await
     {
@@ -505,7 +506,7 @@ async fn deferred_enable_request(
     drop(exclusion);
     Some(Ok((
         SpawnRequest {
-            launch_admission: Some(crate::acp::supervisor::LaunchAdmission {
+            launch_admission: Some(aoe_core::acp::supervisor::LaunchAdmission {
                 store: native,
                 generation: expected.lifecycle_generation,
                 namespace: Some(state.profile_namespace.clone()),
@@ -517,9 +518,9 @@ async fn deferred_enable_request(
                 || instance.pi_session_path.is_some()
                 || selected_conversation.is_some(),
             sandbox_continuation: if seed.import_terminal {
-                crate::acp::supervisor::SandboxContinuation::ImportTerminal
+                aoe_core::acp::supervisor::SandboxContinuation::ImportTerminal
             } else {
-                crate::acp::supervisor::SandboxContinuation::Persisted
+                aoe_core::acp::supervisor::SandboxContinuation::Persisted
             },
             claude_store_pin,
             ..spawn_request_for(&instance, agent_name, sandbox_info)
@@ -528,10 +529,10 @@ async fn deferred_enable_request(
     )))
 }
 
-type HandoffKey = crate::session::TerminalHandoffKey;
-type HandoffIntent = crate::session::TerminalHandoffIntent;
-type HandoffStage = crate::session::TerminalHandoffStage;
-type HandoffContext = crate::session::TerminalHandoffContext;
+type HandoffKey = aoe_core::session::TerminalHandoffKey;
+type HandoffIntent = aoe_core::session::TerminalHandoffIntent;
+type HandoffStage = aoe_core::session::TerminalHandoffStage;
+type HandoffContext = aoe_core::session::TerminalHandoffContext;
 type NativeHandoffStore = crate::server::session_store::NativeSessionStore;
 
 pub(crate) enum HandoffRecovery {
@@ -552,7 +553,7 @@ impl HandoffExclusion {
             .session_service
             .prompt_submission_for_session(id)
             .await
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         let instance = state.instance_lock(id).await.lock_owned().await;
         Ok(Self {
             _namespace: namespace,
@@ -566,14 +567,14 @@ struct TerminalHandoff {
     native: Option<NativeHandoffStore>,
     session_id: String,
     key: Option<HandoffKey>,
-    driver: Arc<crate::session::TerminalHandoffDriver>,
+    driver: Arc<aoe_core::session::TerminalHandoffDriver>,
 }
 
 impl TerminalHandoff {
     fn new(
         native: NativeHandoffStore,
         session_id: String,
-        driver: Arc<crate::session::TerminalHandoffDriver>,
+        driver: Arc<aoe_core::session::TerminalHandoffDriver>,
     ) -> Self {
         Self {
             native: Some(native),
@@ -599,7 +600,7 @@ impl TerminalHandoff {
         });
         let landed = match &result {
             Ok(()) => true,
-            Err(error) if error.is::<crate::session::SessionCommitApplied>() => true,
+            Err(error) if error.is::<aoe_core::session::SessionCommitApplied>() => true,
             Err(_) => candidate.is_some_and(|key| self.owns_on_disk(key)),
         };
         if landed {
@@ -610,7 +611,7 @@ impl TerminalHandoff {
     }
 
     fn owns_on_disk(&self, key: HandoffKey) -> bool {
-        if crate::migrations::ensure_schema_supported().is_err() {
+        if aoe_core::migrations::ensure_schema_supported().is_err() {
             return false;
         }
         let storage = self.store().storage();
@@ -621,7 +622,7 @@ impl TerminalHandoff {
             rows.iter().any(|row| {
                 row.id == self.session_id
                     && row.lifecycle_reservation_is_owned(
-                        crate::session::LifecycleOperation::Launch,
+                        aoe_core::session::LifecycleOperation::Launch,
                         key.generation,
                     )
                     && row.terminal_handoff.as_ref().is_some_and(|intent| {
@@ -641,8 +642,8 @@ impl Drop for TerminalHandoff {
             SessionStore::defer_lifecycle_release(
                 native,
                 self.session_id.clone(),
-                crate::session::LifecycleRelease::Reservation(
-                    crate::session::LifecycleOperation::Launch,
+                aoe_core::session::LifecycleRelease::Reservation(
+                    aoe_core::session::LifecycleOperation::Launch,
                 ),
                 key.generation,
                 None,
@@ -652,7 +653,7 @@ impl Drop for TerminalHandoff {
 }
 
 fn handoff_unavailable(error: &anyhow::Error) -> Response {
-    if let Some(refusal) = error.downcast_ref::<crate::session::UnreceiptedTerminalPane>() {
+    if let Some(refusal) = error.downcast_ref::<aoe_core::session::UnreceiptedTerminalPane>() {
         return (StatusCode::CONFLICT, refusal.to_string()).into_response();
     }
     tracing::warn!(target: "acp.switch", %error, "terminal handoff remains pending");
@@ -688,7 +689,7 @@ fn terminal_refusal(reason: TerminalSwitchReason, agent: &str) -> Response {
         }
         ConversationNotBound => format!(
             "This Session's conversation can't be carried into Terminal view: {}",
-            crate::session::UNBOUND_STORE_HINT
+            aoe_core::session::UNBOUND_STORE_HINT
         ),
         Sandboxed => "This Session runs in a sandbox, so its conversation can't be carried into Terminal view. If the container is stopped, start it with `aoe acp restart <session>` and switch again".into(),
         HandoffPending => "A view switch is still finishing; retry shortly".into(),
@@ -707,7 +708,7 @@ fn terminal_refusal(reason: TerminalSwitchReason, agent: &str) -> Response {
         ResumeUnverifiable => "Terminal view cannot verify this Session's earlier conversation; restore its agent store, or clear it with `aoe session set-session-id <session> \"\"`".into(),
     };
     crate::server::api::text_error_with_code_header(
-        crate::daemon::ApiErrorCode::TerminalSwitchRefused(reason),
+        aoe_core::daemon::ApiErrorCode::TerminalSwitchRefused(reason),
         message,
     )
 }
@@ -715,7 +716,7 @@ fn terminal_refusal(reason: TerminalSwitchReason, agent: &str) -> Response {
 /// The refusal for a sandbox container that did not come up before a switch to Terminal view
 /// reserved anything. Errors with their own coded response keep it.
 fn sandbox_preflight_refusal(error: &anyhow::Error) -> Response {
-    use crate::session::{
+    use aoe_core::session::{
         BeforeStartHookError, LifecycleReservationError, NativeStoreUnavailable,
         SandboxLoginRequired, SandboxLoginUnsupported, SessionGone,
     };
@@ -730,7 +731,7 @@ fn sandbox_preflight_refusal(error: &anyhow::Error) -> Response {
     }
     tracing::warn!(target: "acp.switch", %error, "sandbox container did not start before the switch");
     crate::server::api::text_error_with_code_header(
-        crate::daemon::ApiErrorCode::TerminalSwitchRefused(
+        aoe_core::daemon::ApiErrorCode::TerminalSwitchRefused(
             TerminalSwitchReason::SandboxStartFailed,
         ),
         format!("The sandbox container did not start: {error:#}"),
@@ -742,7 +743,7 @@ fn sandbox_preflight_refusal(error: &anyhow::Error) -> Response {
 #[derive(Debug)]
 enum TerminalPlan {
     Continues {
-        native_store: crate::session::ExecutionBinding,
+        native_store: aoe_core::session::ExecutionBinding,
     },
     /// No ACP conversation yet, but the row's stored target resumes; the switch keeps the row as is.
     ResumesEarlier,
@@ -804,15 +805,6 @@ fn recorded_outcome(
         (_, Some(TerminalConversation::Fresh)) => Some(TerminalConversation::Fresh),
         (TerminalPlan::ResumesEarlier, _) => Some(TerminalConversation::Continue),
         _ => None,
-    }
-}
-
-impl From<crate::session::TerminalHandoffOutcome> for TerminalConversation {
-    fn from(outcome: crate::session::TerminalHandoffOutcome) -> Self {
-        match outcome {
-            crate::session::TerminalHandoffOutcome::Continue => Self::Continue,
-            crate::session::TerminalHandoffOutcome::Fresh => Self::Fresh,
-        }
     }
 }
 
@@ -881,7 +873,7 @@ async fn terminal_plan(
                 if instance.is_sandboxed() {
                     // A stopped container's store is unreadable until it starts, so the switch
                     // attests it after the pre-flight.
-                    if !crate::containers::DockerContainer::from_session_id(&instance.id)
+                    if !aoe_core::containers::DockerContainer::from_session_id(&instance.id)
                         .is_running()
                         .unwrap_or(false)
                     {
@@ -926,7 +918,7 @@ async fn agent_terminal_plan(
         // The switch rebinds the row to the destination agent's tool first, so this case alone
         // resolves from the agent rather than from the row's own command.
         return Ok(
-            if crate::agents::terminal_tool_for_acp_agent(agent).is_none() {
+            if aoe_core::agents::terminal_tool_for_acp_agent(agent).is_none() {
                 TerminalPlan::Blocked(NoTerminalTool)
             } else {
                 TerminalPlan::StartsFresh(AgentNotResumable)
@@ -942,7 +934,7 @@ async fn agent_terminal_plan(
     let resumes_earlier = instance.conversation_target().is_some()
         && matches!(
             instance.terminal_context_resume_cached_with(|| {
-                resolved.insert(crate::session::resume_profile_config(
+                resolved.insert(aoe_core::session::resume_profile_config(
                     &instance.source_profile,
                 ))
             }),
@@ -975,7 +967,7 @@ async fn agent_terminal_plan(
         && matches!(instance.conversation_target(), Some((target, _, false)) if target == sid)
         && (instance.import_pending == Some(true) || (instance.is_sandboxed() && latest.is_none()));
     match latest {
-        Some((_, crate::acp::Event::AcpSessionAssigned { acp_session_id }))
+        Some((_, aoe_core::acp::Event::AcpSessionAssigned { acp_session_id }))
             if acp_session_id == sid => {}
         Some(_) if !unloaded => return Ok(TerminalPlan::Blocked(ContextUnconfirmed)),
         _ => {}
@@ -1075,19 +1067,19 @@ fn matching_handoff<'a>(
 ) -> anyhow::Result<&'a mut HandoffIntent> {
     anyhow::ensure!(
         row.lifecycle_generation == key.generation,
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     let intent = row
         .terminal_handoff
         .as_mut()
-        .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+        .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
     anyhow::ensure!(
         intent.id == key.id
             && intent.generation == key.generation
             && intent.target_generation <= key.generation
             && intent.profile == profile
             && intent.profile_identity == profile_identity,
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     Ok(intent)
 }
@@ -1106,7 +1098,7 @@ async fn load_handoff_row(
             .load()?
             .into_iter()
             .find(|row| row.id == load_id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         row.source_profile = load_profile;
         if row
             .terminal_handoff
@@ -1135,10 +1127,10 @@ fn handoff_key(row: &Instance) -> anyhow::Result<HandoffKey> {
     let intent = row
         .terminal_handoff
         .as_ref()
-        .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+        .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
     anyhow::ensure!(
         intent.generation == row.lifecycle_generation,
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     Ok(HandoffKey {
         id: intent.id,
@@ -1150,7 +1142,7 @@ fn claim_handoff_in(
     mut owner: TerminalHandoff,
     expected: HandoffKey,
 ) -> anyhow::Result<TerminalHandoff> {
-    use crate::session::{LifecycleOperation, LifecycleReservation, LifecycleReservationError};
+    use aoe_core::session::{LifecycleOperation, LifecycleReservation, LifecycleReservationError};
     let profile = owner.store().storage().profile().to_owned();
     let identity = owner.store().storage().bound_profile_identity()?;
     let id = owner.session_id.clone();
@@ -1158,7 +1150,7 @@ fn claim_handoff_in(
         owner.driver.session_id() == id.as_str(),
         LifecycleReservationError::Superseded
     );
-    let _title = crate::session::acquire_session_title_lock(&id)?;
+    let _title = aoe_core::session::acquire_session_title_lock(&id)?;
     let _lifecycle = owner
         .store()
         .storage()
@@ -1167,7 +1159,7 @@ fn claim_handoff_in(
         let row = rows
             .iter_mut()
             .find(|row| row.id == id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         matching_handoff(row, &profile, identity, expected)?;
         let generation = row
             .lifecycle_generation
@@ -1177,7 +1169,7 @@ fn claim_handoff_in(
         row.lifecycle_reservation = Some(LifecycleReservation {
             op: LifecycleOperation::Launch,
             generation,
-            at: crate::time::Timestamp::now(),
+            at: aoe_core::time::Timestamp::now(),
             owner: None,
         });
         row.terminal_handoff
@@ -1199,9 +1191,9 @@ fn reserve_handoff_in(
     recorded: Option<TerminalConversation>,
     source_event_seq: u64,
     state: Arc<AppState>,
-    driver: Arc<crate::session::TerminalHandoffDriver>,
+    driver: Arc<aoe_core::session::TerminalHandoffDriver>,
 ) -> anyhow::Result<TerminalHandoff> {
-    use crate::session::{LifecycleOperation, LifecycleReservationError};
+    use aoe_core::session::{LifecycleOperation, LifecycleReservationError};
     anyhow::ensure!(
         driver.session_id() == expected.id.as_str(),
         LifecycleReservationError::Superseded
@@ -1209,7 +1201,7 @@ fn reserve_handoff_in(
     let mut owner = TerminalHandoff::new(native, expected.id.clone(), driver);
     let profile = owner.store().storage().profile().to_owned();
     let identity = owner.store().storage().bound_profile_identity()?;
-    let _title = crate::session::acquire_session_title_lock(&expected.id)?;
+    let _title = aoe_core::session::acquire_session_title_lock(&expected.id)?;
     let _lifecycle = owner
         .store()
         .storage()
@@ -1220,9 +1212,9 @@ fn reserve_handoff_in(
         identity,
         expected.lifecycle_generation,
     )?;
-    let mut runner = crate::session::purge_owners::capture_runner(&expected.id);
+    let mut runner = aoe_core::session::purge_owners::capture_runner(&expected.id);
     runner.bind_retirement(&target)?;
-    if let crate::session::purge_owners::RunnerCapture::Captured {
+    if let aoe_core::session::purge_owners::RunnerCapture::Captured {
         generation,
         birth_fingerprint,
         prime,
@@ -1230,7 +1222,7 @@ fn reserve_handoff_in(
     } = &runner
     {
         anyhow::ensure!(*generation != 0 && birth_fingerprint.is_some()
-            && !matches!(prime, crate::acp::runner_lifecycle::PrimeOwnership::Unresolved),
+            && !matches!(prime, aoe_core::acp::runner_lifecycle::PrimeOwnership::Unresolved),
             "original physical producer lacks complete birth/generation/Prime authority; no handoff reserved");
     }
     if target
@@ -1241,7 +1233,7 @@ fn reserve_handoff_in(
         runner = runner.completed(&target)?;
     }
     let unborn_producer = match &runner {
-        crate::session::purge_owners::RunnerCapture::Uncaptured {
+        aoe_core::session::purge_owners::RunnerCapture::Uncaptured {
             producer_epoch: Some(epoch),
             producer_id: Some(id),
             scopes,
@@ -1266,7 +1258,7 @@ fn reserve_handoff_in(
         let row = rows
             .iter_mut()
             .find(|row| row.id == expected.id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         anyhow::ensure!(
             row.terminal_handoff.is_none()
                 && row.view == View::Structured
@@ -1279,22 +1271,22 @@ fn reserve_handoff_in(
             LifecycleReservationError::Superseded
         );
         match revival?.map(|target| target.state) {
-            None | Some(crate::tmux::utils::PaneProbe::Dead) => {}
-            Some(crate::tmux::utils::PaneProbe::Alive) => {
-                return Err(crate::session::UnreceiptedTerminalPane.into());
+            None | Some(aoe_core::tmux::utils::PaneProbe::Dead) => {}
+            Some(aoe_core::tmux::utils::PaneProbe::Alive) => {
+                return Err(aoe_core::session::UnreceiptedTerminalPane.into());
             }
             Some(_) => {
-                return Err(crate::session::LaunchIndeterminateCause::ObservationFailed.into());
+                return Err(aoe_core::session::LaunchIndeterminateCause::ObservationFailed.into());
             }
         }
         let source_generation = row.lifecycle_generation;
         let generation = row.try_acquire_lifecycle_reservation(
             LifecycleOperation::Launch,
             Instance::LIFECYCLE_RESERVATION_TTL,
-            crate::time::Timestamp::now(),
+            aoe_core::time::Timestamp::now(),
         )?;
         let unborn_fence = unborn_producer.map(|(producer_epoch, producer_id)| {
-            crate::session::TerminalHandoffUnbornFence {
+            aoe_core::session::TerminalHandoffUnbornFence {
                 producer_epoch,
                 producer_id,
                 source_generation,
@@ -1305,7 +1297,7 @@ fn reserve_handoff_in(
             TerminalConversation::Fresh => fresh_terminal_target(row.conversation_state()),
             TerminalConversation::Continue => row.conversation_state(),
         });
-        let outcome = crate::session::TerminalHandoffOutcome::of(&context, terminal.as_ref());
+        let outcome = aoe_core::session::TerminalHandoffOutcome::of(&context, terminal.as_ref());
         row.terminal_handoff = Some(Box::new(HandoffIntent {
             id: intent_id,
             profile,
@@ -1351,8 +1343,8 @@ impl std::fmt::Display for HandoffReserved {
 
 /// A chosen fresh start keeps the row and resumes nothing, like `set-session-id SESSION ""`.
 fn fresh_terminal_target(
-    mut state: crate::session::ConversationState,
-) -> crate::session::ConversationState {
+    mut state: aoe_core::session::ConversationState,
+) -> aoe_core::session::ConversationState {
     state.intent = ResumeIntent::Cleared;
     state.resume_binding = None;
     state
@@ -1362,11 +1354,11 @@ fn record_retired_handoff_in(
     native: &crate::server::session_store::NativeSessionStore,
     session_id: &str,
     key: HandoffKey,
-    completed_runner: crate::session::purge_owners::RunnerCapture,
+    completed_runner: aoe_core::session::purge_owners::RunnerCapture,
     final_event_seq: u64,
-    final_context_event: Option<crate::acp::Event>,
+    final_context_event: Option<aoe_core::acp::Event>,
 ) -> anyhow::Result<()> {
-    use crate::session::{
+    use aoe_core::session::{
         LifecycleOperation, LifecycleReservationError, TerminalHandoffContext, TerminalHandoffStage,
     };
     let profile = native.storage().profile();
@@ -1376,7 +1368,7 @@ fn record_retired_handoff_in(
         let row = rows
             .iter_mut()
             .find(|row| row.id == session_id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         let intent = matching_handoff(row, profile, profile_identity, key)?.clone();
         anyhow::ensure!(
             intent.stage == TerminalHandoffStage::RetirementPending
@@ -1449,12 +1441,12 @@ fn commit_terminal_in(
     session_id: &str,
     key: HandoffKey,
 ) -> anyhow::Result<()> {
-    use crate::session::{LifecycleOperation, LifecycleReservationError, TerminalHandoffStage};
+    use aoe_core::session::{LifecycleOperation, LifecycleReservationError, TerminalHandoffStage};
     let profile = native.storage().profile();
     let profile_identity = native.storage().bound_profile_identity()?;
     (native as &dyn SessionStore).update(|rows, _| {
         let row = rows.iter_mut().find(|row| row.id == session_id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         let intent = matching_handoff(row, profile, profile_identity, key)?.clone();
         anyhow::ensure!(intent.stage == TerminalHandoffStage::TerminalCommitOwed
             && row.view == View::Structured
@@ -1465,10 +1457,10 @@ fn commit_terminal_in(
         let terminal = match intent.terminal {
             Some(terminal) => terminal,
             None => match &intent.context {
-                crate::session::TerminalHandoffContext::Keep { native_store } =>
+                aoe_core::session::TerminalHandoffContext::Keep { native_store } =>
                     row.terminal_keep_context_state(Some(native_store)).map_err(|error|
                         error.context("kept target is unavailable; restore its native store or explicitly choose a target with aoe session set-session-id"))?,
-                crate::session::TerminalHandoffContext::Discard => row.conversation_state(),
+                aoe_core::session::TerminalHandoffContext::Discard => row.conversation_state(),
             },
         };
         row.adopt_conversation_state(terminal);
@@ -1495,14 +1487,14 @@ fn ensure_handoff_launch_receipt(row: &Instance, key: HandoffKey) -> anyhow::Res
     let intent = row
         .terminal_handoff
         .as_ref()
-        .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+        .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
     anyhow::ensure!(
         row.view == View::Terminal
             && row.lifecycle_generation == key.generation
             && intent.id == key.id
             && intent.generation == key.generation
             && intent.target_generation <= key.generation,
-        crate::session::LifecycleReservationError::Superseded
+        aoe_core::session::LifecycleReservationError::Superseded
     );
     if intent.selector_ended && intent.launch.is_none() {
         return Ok(());
@@ -1510,19 +1502,19 @@ fn ensure_handoff_launch_receipt(row: &Instance, key: HandoffKey) -> anyhow::Res
     if !intent.launch_required && !intent.launch_started && intent.launch.is_none() {
         anyhow::ensure!(
             row.ensure_startable().is_err(),
-            crate::session::LaunchIndeterminateCause::OwnershipUnproven
+            aoe_core::session::LaunchIndeterminateCause::OwnershipUnproven
         );
         return Ok(());
     }
     let launch = intent
         .launch
         .as_ref()
-        .ok_or(crate::session::LaunchIndeterminateCause::OwnershipUnproven)?;
+        .ok_or(aoe_core::session::LaunchIndeterminateCause::OwnershipUnproven)?;
     anyhow::ensure!(
         launch.receipt.is_some()
             && launch.generation >= intent.target_generation
             && launch.generation <= key.generation,
-        crate::session::LaunchIndeterminateCause::OwnershipUnproven
+        aoe_core::session::LaunchIndeterminateCause::OwnershipUnproven
     );
     Ok(())
 }
@@ -1546,14 +1538,14 @@ fn finish_handoff_in(
             crate::server::session_store::before_next_adoption_for_test(hook);
         }
     }
-    use crate::session::{LifecycleOperation, LifecycleReservationError, TerminalHandoffStage};
+    use aoe_core::session::{LifecycleOperation, LifecycleReservationError, TerminalHandoffStage};
     let profile = native.storage().profile();
     let profile_identity = native.storage().bound_profile_identity()?;
     let result = (native as &dyn SessionStore).update(|rows, _| {
         let row = rows
             .iter_mut()
             .find(|row| row.id == session_id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         anyhow::ensure!(
             row.view == View::Terminal,
             LifecycleReservationError::Superseded
@@ -1571,7 +1563,7 @@ fn finish_handoff_in(
     if result.is_ok()
         || result
             .as_ref()
-            .is_err_and(|error| error.is::<crate::session::SessionCommitApplied>())
+            .is_err_and(|error| error.is::<aoe_core::session::SessionCommitApplied>())
     {
         handoff_backoff::clear(key.id);
     }
@@ -1634,7 +1626,7 @@ async fn terminal_handoff_request(
     if let Some(response) = cityhall_block(&state) {
         return response;
     }
-    let driver = match crate::session::try_acquire_terminal_handoff_driver(&id) {
+    let driver = match aoe_core::session::try_acquire_terminal_handoff_driver(&id) {
         Ok(Some(driver)) => Arc::new(driver),
         Ok(None) => {
             return handoff_unavailable(&anyhow::anyhow!("terminal handoff driver is active"))
@@ -1643,7 +1635,7 @@ async fn terminal_handoff_request(
     };
     let mut exclusion = match HandoffExclusion::acquire(&state, &id).await {
         Ok(exclusion) => exclusion,
-        Err(error) if error.is::<crate::session::SessionGone>() => return session_not_found(),
+        Err(error) if error.is::<aoe_core::session::SessionGone>() => return session_not_found(),
         Err(error) => return switch_unavailable(&error, SWITCH_UNAVAILABLE),
     };
     let Some(cached) = find_instance(&state, &id).await else {
@@ -1653,7 +1645,7 @@ async fn terminal_handoff_request(
     let source_event_seq = state.acp_event_store.highest_seq_checked(&id);
     let (native, durable) = match load_handoff_row(&state, &profile, &id).await {
         Ok(loaded) => loaded,
-        Err(error) if error.is::<crate::session::SessionGone>() => return session_not_found(),
+        Err(error) if error.is::<aoe_core::session::SessionGone>() => return session_not_found(),
         Err(error) => return switch_unavailable(&error, SWITCH_UNAVAILABLE),
     };
     let Some(cached) = find_instance(&state, &id).await else {
@@ -1684,7 +1676,7 @@ async fn terminal_handoff_request(
                 TerminalConversation::Fresh => "starts a new conversation",
             };
             return crate::server::api::text_error_with_code_header(
-                crate::daemon::ApiErrorCode::TerminalSwitchRefused(
+                aoe_core::daemon::ApiErrorCode::TerminalSwitchRefused(
                     TerminalSwitchReason::HandoffPending,
                 ),
                 format!("A switch that {in_flight} is already finishing; it completes on its own"),
@@ -1761,7 +1753,7 @@ async fn terminal_handoff_request(
             .await
             {
                 Ok(launch) => launch,
-                Err(error) if error.is::<crate::session::SessionGone>() => {
+                Err(error) if error.is::<aoe_core::session::SessionGone>() => {
                     return session_not_found()
                 }
                 Err(error) => return switch_unavailable(&error, SWITCH_UNAVAILABLE),
@@ -1792,12 +1784,12 @@ async fn terminal_handoff_request(
                         return terminal_refusal(TerminalSwitchReason::ResumeUnverifiable, &agent);
                     }
                 }
-                Err(error) if error.is::<crate::session::DestinationContainerDeferred>() => {}
+                Err(error) if error.is::<aoe_core::session::DestinationContainerDeferred>() => {}
                 Err(error) => return sandbox_preflight_refusal(&error),
             }
             exclusion = match HandoffExclusion::acquire(&state, &id).await {
                 Ok(exclusion) => exclusion,
-                Err(error) if error.is::<crate::session::SessionGone>() => {
+                Err(error) if error.is::<aoe_core::session::SessionGone>() => {
                     return session_not_found()
                 }
                 Err(error) => return switch_unavailable(&error, SWITCH_UNAVAILABLE),
@@ -1820,10 +1812,10 @@ async fn terminal_handoff_request(
         let owner = match reserved {
             Ok(Ok(owner)) => owner,
             Ok(Err(error)) if error.is::<HandoffReserved>() => return handoff_unavailable(&error),
-            Ok(Err(error)) if error.is::<crate::session::UnreceiptedTerminalPane>() => {
+            Ok(Err(error)) if error.is::<aoe_core::session::UnreceiptedTerminalPane>() => {
                 return (StatusCode::CONFLICT, error.to_string()).into_response()
             }
-            Ok(Err(error)) if error.is::<crate::session::LifecycleReservationError>() => {
+            Ok(Err(error)) if error.is::<aoe_core::session::LifecycleReservationError>() => {
                 return (StatusCode::CONFLICT, format!("{error:#}")).into_response()
             }
             Ok(Err(error)) => return switch_unavailable(&error, SWITCH_UNAVAILABLE),
@@ -1852,7 +1844,7 @@ async fn terminal_handoff_request(
         }
         Err(error) => match error.downcast_ref::<CommandSelectorEnded>() {
             Some(ended) => crate::server::api::text_error_with_code_header(
-                crate::daemon::ApiErrorCode::TerminalSwitchRefused(
+                aoe_core::daemon::ApiErrorCode::TerminalSwitchRefused(
                     TerminalSwitchReason::CommandSelectorConflict,
                 ),
                 ended.to_string(),
@@ -1873,7 +1865,7 @@ fn drive_terminal_handoff(
     target: HandoffTarget,
     mut exclusion: Option<HandoffExclusion>,
     mut owner: Option<TerminalHandoff>,
-    driver: Arc<crate::session::TerminalHandoffDriver>,
+    driver: Arc<aoe_core::session::TerminalHandoffDriver>,
     allow_retry: bool,
 ) -> impl std::future::Future<Output = anyhow::Result<()>> + Send {
     // Keep staged handoff state off the tracked-task admission stack.
@@ -1885,7 +1877,7 @@ fn drive_terminal_handoff(
         } = target;
         anyhow::ensure!(
             driver.session_id() == id.as_str(),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         let mut claimed = owner.is_some();
         loop {
@@ -1897,7 +1889,7 @@ fn drive_terminal_handoff(
                 handoff_backoff::clear(intent_id);
                 anyhow::ensure!(
                     row.view == View::Terminal,
-                    crate::session::LifecycleReservationError::Superseded
+                    aoe_core::session::LifecycleReservationError::Superseded
                 );
                 return Ok(());
             }
@@ -1906,7 +1898,7 @@ fn drive_terminal_handoff(
             let intent = matching_handoff(&mut row, &profile, identity, key)?.clone();
             anyhow::ensure!(
                 intent.id == intent_id,
-                crate::session::LifecycleReservationError::Superseded
+                aoe_core::session::LifecycleReservationError::Superseded
             );
             match intent.stage {
                 _ if !claimed => {
@@ -1926,7 +1918,7 @@ fn drive_terminal_handoff(
                     let mut held = owner.take().expect("claimed handoff");
                     anyhow::ensure!(
                         held.key == Some(key),
-                        crate::session::LifecycleReservationError::Superseded
+                        aoe_core::session::LifecycleReservationError::Superseded
                     );
                     let mut target = state.acp_supervisor.capture_retirement(&id)?;
                     intent.ensure_retirement_target(&id, &mut target)?;
@@ -1969,7 +1961,7 @@ fn drive_terminal_handoff(
                     let save_id = id.clone();
                     owner = Some(
                         tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
-                            let _title = crate::session::acquire_session_title_lock(&save_id)?;
+                            let _title = aoe_core::session::acquire_session_title_lock(&save_id)?;
                             let _lifecycle = held
                                 .store()
                                 .storage()
@@ -1992,7 +1984,7 @@ fn drive_terminal_handoff(
                     let held = owner.take().expect("claimed handoff");
                     anyhow::ensure!(
                         held.key == Some(key),
-                        crate::session::LifecycleReservationError::Superseded
+                        aoe_core::session::LifecycleReservationError::Superseded
                     );
                     intent.ensure_original_stopped(&id)?;
                     let mut target = state.acp_supervisor.capture_retirement(&id)?;
@@ -2000,7 +1992,7 @@ fn drive_terminal_handoff(
                     state.acp_supervisor.acknowledge_retirement(&target)?;
                     let save_id = id.clone();
                     tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-                        let _title = crate::session::acquire_session_title_lock(&save_id)?;
+                        let _title = aoe_core::session::acquire_session_title_lock(&save_id)?;
                         let _lifecycle = held
                             .store()
                             .storage()
@@ -2022,11 +2014,11 @@ fn drive_terminal_handoff(
                         // remains and tmux can confirm that observation.
                         let ended = command_selector_conflicts(&row, false)
                             && match row.tmux_session() {
-                                Ok(pane) => match crate::tmux::utils::probe_pane(pane.name()) {
-                                    crate::tmux::utils::PaneProbe::Alive => false,
-                                    crate::tmux::utils::PaneProbe::Dead
-                                    | crate::tmux::utils::PaneProbe::Missing => true,
-                                    crate::tmux::utils::PaneProbe::Unknown => anyhow::bail!(
+                                Ok(pane) => match aoe_core::tmux::utils::probe_pane(pane.name()) {
+                                    aoe_core::tmux::utils::PaneProbe::Alive => false,
+                                    aoe_core::tmux::utils::PaneProbe::Dead
+                                    | aoe_core::tmux::utils::PaneProbe::Missing => true,
+                                    aoe_core::tmux::utils::PaneProbe::Unknown => anyhow::bail!(
                                         "tmux couldn't tell whether the kept pane is live"
                                     ),
                                 },
@@ -2052,7 +2044,7 @@ fn drive_terminal_handoff(
                         result?;
                         let _exclusion = tokio::runtime::Handle::current()
                             .block_on(HandoffExclusion::acquire(&launch_state, &launch_id))?;
-                        let _title = crate::session::acquire_session_title_lock(&launch_id)?;
+                        let _title = aoe_core::session::acquire_session_title_lock(&launch_id)?;
                         let _lifecycle = held
                             .store()
                             .storage()
@@ -2064,7 +2056,7 @@ fn drive_terminal_handoff(
                                 .as_ref()
                                 .and_then(|intent| intent.launch.as_ref())
                                 .ok_or(
-                                    crate::session::LaunchIndeterminateCause::OwnershipUnproven,
+                                    aoe_core::session::LaunchIndeterminateCause::OwnershipUnproven,
                                 )?;
                             let terminal = row.tmux_session()?;
                             Instance::ensure_terminal_handoff_pane_matches(
@@ -2081,19 +2073,19 @@ fn drive_terminal_handoff(
                             let row = rows
                                 .iter_mut()
                                 .find(|row| row.id == launch_id)
-                                .ok_or(crate::session::SessionGone)?;
+                                .ok_or(aoe_core::session::SessionGone)?;
                             anyhow::ensure!(
                                 row.view == View::Terminal,
-                                crate::session::LifecycleReservationError::Superseded
+                                aoe_core::session::LifecycleReservationError::Superseded
                             );
                             let intent = matching_handoff(row, profile, identity, attempt)?;
                             anyhow::ensure!(
                                 intent.stage == HandoffStage::TerminalLaunchOwed,
-                                crate::session::LifecycleReservationError::Superseded
+                                aoe_core::session::LifecycleReservationError::Superseded
                             );
                             anyhow::ensure!(
                                 !ended || intent.launch.is_none(),
-                                crate::session::LaunchIndeterminateCause::OwnershipUnproven
+                                aoe_core::session::LaunchIndeterminateCause::OwnershipUnproven
                             );
                             intent.stage = HandoffStage::ProjectionCleanupOwed;
                             if ended {
@@ -2113,7 +2105,7 @@ fn drive_terminal_handoff(
                     let cleanup_driver = driver.clone();
                     let ended = tokio::task::spawn_blocking(move || -> anyhow::Result<bool> {
                         let _driver = cleanup_driver;
-                        let _title = crate::session::acquire_session_title_lock(&cleanup_id)?;
+                        let _title = aoe_core::session::acquire_session_title_lock(&cleanup_id)?;
                         let _lifecycle = native
                             .storage()
                             .acquire_instance_lifecycle_lock(&cleanup_id)?;
@@ -2121,7 +2113,7 @@ fn drive_terminal_handoff(
                             .load()?
                             .into_iter()
                             .find(|row| row.id == cleanup_id)
-                            .ok_or(crate::session::SessionGone)?;
+                            .ok_or(aoe_core::session::SessionGone)?;
                         ensure_handoff_launch_receipt(&current, key)?;
                         if let Some(launch) = current
                             .terminal_handoff
@@ -2144,7 +2136,7 @@ fn drive_terminal_handoff(
                         )?;
                         anyhow::ensure!(
                             recorded.stage == HandoffStage::ProjectionCleanupOwed,
-                            crate::session::LifecycleReservationError::Superseded
+                            aoe_core::session::LifecycleReservationError::Superseded
                         );
                         // Read from disk, so a cleanup resumed after a failure or a restart still
                         // reports the ending.
@@ -2168,7 +2160,7 @@ fn drive_terminal_handoff(
                             // `update_owned` also counts as landed. A retry finds no handoff, so
                             // this is the last chance to report the ending.
                             Err(error)
-                                if ended && error.is::<crate::session::SessionCommitApplied>() =>
+                                if ended && error.is::<aoe_core::session::SessionCommitApplied>() =>
                             {
                                 tracing::warn!(target: "acp.switch", session = %cleanup_id, %error, "ended handoff removed before canonical adoption failed");
                             }
@@ -2209,9 +2201,9 @@ enum SupersededHandoff {
 /// superseded, or an archived or trashed row refuses its launch.
 fn handoff_may_have_ended(error: &anyhow::Error) -> bool {
     matches!(
-        error.downcast_ref::<crate::session::LifecycleReservationError>(),
-        Some(crate::session::LifecycleReservationError::Superseded)
-    ) || error.is::<crate::session::StartBlocked>()
+        error.downcast_ref::<aoe_core::session::LifecycleReservationError>(),
+        Some(aoe_core::session::LifecycleReservationError::Superseded)
+    ) || error.is::<aoe_core::session::StartBlocked>()
 }
 
 /// End a handoff that can no longer finish: one whose generation the row has moved past, or
@@ -2223,9 +2215,9 @@ fn discard_superseded_handoff_in(
     session_id: &str,
     intent_id: uuid::Uuid,
 ) -> anyhow::Result<SupersededHandoff> {
-    use crate::session::{LifecycleOperation, LifecycleReservationError};
+    use aoe_core::session::{LifecycleOperation, LifecycleReservationError};
 
-    let _title = crate::session::acquire_session_title_lock(session_id)?;
+    let _title = aoe_core::session::acquire_session_title_lock(session_id)?;
     let _lifecycle = native
         .storage()
         .acquire_instance_lifecycle_lock(session_id)?;
@@ -2263,7 +2255,7 @@ fn discard_superseded_handoff_in(
         let row = rows
             .iter_mut()
             .find(|row| row.id == session_id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         anyhow::ensure!(
             row.lifecycle_generation == current.lifecycle_generation
                 && row.lifecycle_reservation == current.lifecycle_reservation
@@ -2344,7 +2336,7 @@ pub(crate) async fn recover_pending_terminal_handoffs(
 ) {
     if state.read_only
         || state.cityhall_mode
-        || *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy
+        || *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy
     {
         return;
     }
@@ -2370,7 +2362,7 @@ pub(crate) async fn recover_pending_terminal_handoffs(
         if !startup && !handoff_backoff::due(intent_id, std::time::Instant::now()) {
             continue;
         }
-        let driver = match crate::session::try_acquire_terminal_handoff_driver(&id) {
+        let driver = match aoe_core::session::try_acquire_terminal_handoff_driver(&id) {
             Ok(Some(driver)) => Arc::new(driver),
             Ok(None) => continue,
             Err(error) => {
@@ -2425,7 +2417,7 @@ pub(crate) async fn recover_pending_terminal_handoffs(
                         tracing::warn!(target: "acp.switch", session = %log_id, %error,
                             "terminal handoff dropped");
                     }
-                    Ok(Err(error)) if error.is::<crate::session::SessionCommitApplied>() => {
+                    Ok(Err(error)) if error.is::<aoe_core::session::SessionCommitApplied>() => {
                         handoff_backoff::clear(intent_id);
                         tracing::warn!(target: "acp.switch", session = %log_id, %error,
                             "terminal handoff dropped before canonical adoption failed");
@@ -2438,11 +2430,11 @@ pub(crate) async fn recover_pending_terminal_handoffs(
                     }
                 }
             }
-            Ok(Err(error)) if error.is::<crate::session::SessionGone>() => {
+            Ok(Err(error)) if error.is::<aoe_core::session::SessionGone>() => {
                 handoff_backoff::clear(intent_id);
             }
             Ok(Err(error)) => {
-                if !error.is::<crate::session::SessionCommitApplied>() {
+                if !error.is::<aoe_core::session::SessionCommitApplied>() {
                     handoff_backoff::record_failure(intent_id, std::time::Instant::now());
                 }
                 tracing::warn!(target: "acp.switch", session = %log_id, %error,
@@ -2477,7 +2469,7 @@ pub(crate) async fn publish_startup_error_with_cause_if_current(
 ) -> bool {
     let _namespace = state.profile_namespace.read().await;
     let _instance = state.instance_lock(session_id).await.lock_owned().await;
-    if *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy {
+    if *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy {
         return false;
     }
     let current = state.instances.read().await.iter().any(|row| {
@@ -2502,7 +2494,7 @@ pub(crate) async fn publish_login_required_if_current(
     session_id: &str,
     profile: &str,
     generation: u64,
-    blocked: &crate::session::SandboxLoginRequired,
+    blocked: &aoe_core::session::SandboxLoginRequired,
 ) -> bool {
     publish_startup_error_with_cause_if_current(
         state,
@@ -2519,11 +2511,11 @@ pub(crate) async fn publish_login_required_if_current(
 mod tests {
     use super::*;
 
-    fn handoff_test_event_store(session_id: &str) -> Arc<crate::acp::event_store::EventStore> {
-        let db_path = crate::session::get_app_dir()
+    fn handoff_test_event_store(session_id: &str) -> Arc<aoe_core::acp::event_store::EventStore> {
+        let db_path = aoe_core::session::get_app_dir()
             .expect("isolated app directory")
             .join(format!("acp-events-{session_id}.db"));
-        Arc::new(crate::acp::event_store::EventStore::open(&db_path, 100).expect("event store"))
+        Arc::new(aoe_core::acp::event_store::EventStore::open(&db_path, 100).expect("event store"))
     }
 
     fn handoff_test_app_state(prior: Vec<Instance>) -> Arc<AppState> {
@@ -2542,13 +2534,13 @@ mod tests {
     async fn pending_handoff(
         row: &Instance,
         pid: u32,
-        control: Arc<crate::acp::runner_lifecycle::test_support::FakeProcessControl>,
-        original_birth: Option<crate::process::ProcessBirthIdentity>,
+        control: Arc<aoe_core::acp::runner_lifecycle::test_support::FakeProcessControl>,
+        original_birth: Option<aoe_core::process::ProcessBirthIdentity>,
     ) -> (
         Arc<AppState>,
-        crate::acp::supervisor::test_support::Gate,
+        aoe_core::acp::supervisor::test_support::Gate,
         tokio::task::JoinHandle<Result<(), SupervisorError>>,
-        crate::acp::runner_lifecycle::Lease,
+        aoe_core::acp::runner_lifecycle::Lease,
         Arc<std::sync::atomic::AtomicBool>,
     ) {
         pending_handoff_with_event_store(row, pid, control, original_birth, None).await
@@ -2557,17 +2549,17 @@ mod tests {
     async fn pending_handoff_with_event_store(
         row: &Instance,
         pid: u32,
-        control: Arc<crate::acp::runner_lifecycle::test_support::FakeProcessControl>,
-        original_birth: Option<crate::process::ProcessBirthIdentity>,
-        event_store: Option<Arc<crate::acp::event_store::EventStore>>,
+        control: Arc<aoe_core::acp::runner_lifecycle::test_support::FakeProcessControl>,
+        original_birth: Option<aoe_core::process::ProcessBirthIdentity>,
+        event_store: Option<Arc<aoe_core::acp::event_store::EventStore>>,
     ) -> (
         Arc<AppState>,
-        crate::acp::supervisor::test_support::Gate,
+        aoe_core::acp::supervisor::test_support::Gate,
         tokio::task::JoinHandle<Result<(), SupervisorError>>,
-        crate::acp::runner_lifecycle::Lease,
+        aoe_core::acp::runner_lifecycle::Lease,
         Arc<std::sync::atomic::AtomicBool>,
     ) {
-        use crate::acp::supervisor::test_support::{recording_gated_launcher, Gate};
+        use aoe_core::acp::supervisor::test_support::{recording_gated_launcher, Gate};
         let gate = Gate::default();
         let (launcher, deleted) =
             recording_gated_launcher(&gate, pid, &row.id, "gated-native-session", original_birth);
@@ -2581,15 +2573,15 @@ mod tests {
 
     async fn handoff_producer_with_launcher(
         row: &Instance,
-        control: Arc<crate::acp::runner_lifecycle::test_support::FakeProcessControl>,
-        event_store: Option<Arc<crate::acp::event_store::EventStore>>,
-        launcher: crate::acp::supervisor::Launcher,
+        control: Arc<aoe_core::acp::runner_lifecycle::test_support::FakeProcessControl>,
+        event_store: Option<Arc<aoe_core::acp::event_store::EventStore>>,
+        launcher: aoe_core::acp::supervisor::Launcher,
     ) -> (
         Arc<AppState>,
         tokio::task::JoinHandle<Result<(), SupervisorError>>,
-        crate::acp::runner_lifecycle::Lease,
+        aoe_core::acp::runner_lifecycle::Lease,
     ) {
-        use crate::acp::supervisor::test_support::spawn_request;
+        use aoe_core::acp::supervisor::test_support::spawn_request;
         crate::server::test_support::seed_instances_on_disk_for_test(
             &row.source_profile,
             vec![row.clone()],
@@ -2613,8 +2605,8 @@ mod tests {
             .acp_supervisor
             .reserve_spawn(
                 &row.id,
-                crate::acp::supervisor::ResumeKind::SpawnFirst,
-                crate::process::worker_registry::ResumeAuthority::Explicit,
+                aoe_core::acp::supervisor::ResumeKind::SpawnFirst,
+                aoe_core::process::worker_registry::ResumeAuthority::Explicit,
             )
             .await
             .unwrap();
@@ -2622,8 +2614,10 @@ mod tests {
         let mut request = spawn_request(&row.id);
         request.source_profile = Some(row.source_profile.clone());
         request.expected_lifecycle_generation = row.lifecycle_generation;
-        request.launch_admission = Some(crate::acp::supervisor::LaunchAdmission {
-            store: Arc::new(crate::session::Storage::open_unwatched(&row.source_profile).unwrap()),
+        request.launch_admission = Some(aoe_core::acp::supervisor::LaunchAdmission {
+            store: Arc::new(
+                aoe_core::session::Storage::open_unwatched(&row.source_profile).unwrap(),
+            ),
             generation: row.lifecycle_generation,
             namespace: Some(state.profile_namespace.clone()),
         });
@@ -2637,8 +2631,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn disable_after_agent_switch_rebinds_the_terminal_tool() -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_app_state(|state| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true
         })?;
         let project = tempfile::tempdir()?;
@@ -2664,7 +2658,7 @@ mod tests {
                 Some("sid-old"),
             ),
         ];
-        crate::session::config::update_config(|config| {
+        aoe_core::session::config::update_config(|config| {
             config
                 .session
                 .agent_command_override
@@ -2677,8 +2671,8 @@ mod tests {
         let _panes: Vec<_> = rows
             .iter()
             .map(|row| {
-                crate::tmux::test_helpers::TmuxTestSession::from_name(
-                    crate::tmux::Session::generate_name(&row.id, &row.title),
+                aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+                    aoe_core::tmux::Session::generate_name(&row.id, &row.title),
                 )
             })
             .collect();
@@ -2704,7 +2698,7 @@ mod tests {
             .into_response();
             let (status, json) = response_json(response).await?;
             assert_eq!(status, StatusCode::OK, "{}: {json}", row.title);
-            let stored = crate::session::Storage::open_unwatched("default")?.load()?;
+            let stored = aoe_core::session::Storage::open_unwatched("default")?.load()?;
             let stored = stored.iter().find(|r| r.id == row.id).unwrap();
             assert_eq!(stored.view, View::Terminal, "{}", row.title);
             assert_eq!(stored.tool, "codex");
@@ -2720,8 +2714,8 @@ mod tests {
     #[serial_test::serial]
     async fn disable_without_context_retires_an_unborn_producer_without_journal_debt(
     ) -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_app_state(|state| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true
         })?;
         let project = tempfile::tempdir()?;
@@ -2733,8 +2727,8 @@ mod tests {
             row.acp_session_id.is_none(),
             "this transition has no context to keep"
         );
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(
-            crate::tmux::Session::generate_name(&row.id, &row.title),
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+            aoe_core::tmux::Session::generate_name(&row.id, &row.title),
         );
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
         let state = handoff_test_app_state(vec![row.clone()]);
@@ -2743,13 +2737,13 @@ mod tests {
             .acp_supervisor
             .reserve_spawn(
                 &row.id,
-                crate::acp::supervisor::ResumeKind::SpawnFirst,
-                crate::process::worker_registry::ResumeAuthority::Explicit,
+                aoe_core::acp::supervisor::ResumeKind::SpawnFirst,
+                aoe_core::process::worker_registry::ResumeAuthority::Explicit,
             )
             .await?;
         let lease = producer.lease().clone();
-        lease.set_admission(Some(crate::acp::supervisor::LaunchAdmission {
-            store: Arc::new(crate::session::Storage::open_unwatched(
+        lease.set_admission(Some(aoe_core::acp::supervisor::LaunchAdmission {
+            store: Arc::new(aoe_core::session::Storage::open_unwatched(
                 &row.source_profile,
             )?),
             generation: row.lifecycle_generation,
@@ -2774,7 +2768,7 @@ mod tests {
         assert!(lease.spawned_runner().is_none());
         assert_eq!(
             lease.prime(),
-            crate::acp::runner_lifecycle::PrimeOwnership::NotPrime
+            aoe_core::acp::runner_lifecycle::PrimeOwnership::NotPrime
         );
         state.acp_supervisor.retry_pending_teardowns().await;
         let response = tokio::time::timeout(std::time::Duration::from_secs(10), disabling)
@@ -2790,8 +2784,8 @@ mod tests {
         }
         assert!(response
             .headers()
-            .contains_key(crate::daemon::RUNTIME_REVISION_HEADER));
-        let storage = crate::session::Storage::open_unwatched("default")?;
+            .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
+        let storage = aoe_core::session::Storage::open_unwatched("default")?;
         let stored = storage.load()?;
         let terminal = stored
             .iter()
@@ -2811,7 +2805,7 @@ mod tests {
         assert_eq!(terminal.view, View::Terminal);
         assert_eq!(
             terminal.agent_pane.state,
-            crate::session::PanePresence::Alive
+            aoe_core::session::PanePresence::Alive
         );
         state.acp_supervisor.forget_session(&row.id)?;
         assert!(state
@@ -2823,8 +2817,8 @@ mod tests {
             .acp_supervisor
             .reserve_spawn(
                 &row.id,
-                crate::acp::supervisor::ResumeKind::SpawnFirst,
-                crate::process::worker_registry::ResumeAuthority::Explicit,
+                aoe_core::acp::supervisor::ResumeKind::SpawnFirst,
+                aoe_core::process::worker_registry::ResumeAuthority::Explicit,
             )
             .await?;
         drop(next);
@@ -2853,12 +2847,12 @@ mod tests {
 
     #[cfg(unix)]
     async fn pending_handshake_handoff(create_external_pane: bool) -> anyhow::Result<()> {
-        use crate::acp::runner_lifecycle::{test_support::FakeProcessControl, ProcessControl};
-        use crate::process::worker_registry;
+        use aoe_core::acp::runner_lifecycle::{test_support::FakeProcessControl, ProcessControl};
+        use aoe_core::process::worker_registry;
         use std::sync::atomic::Ordering;
         use std::time::Duration;
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_app_state(|state| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true;
         })?;
         let mut child = tokio::process::Command::new("sleep")
@@ -2867,9 +2861,9 @@ mod tests {
             .kill_on_drop(true)
             .spawn()?;
         let pid = child.id().unwrap();
-        let original_birth = crate::process::process_birth_identity(pid)?
+        let original_birth = aoe_core::process::process_birth_identity(pid)?
             .expect("owned child has a live process birth identity");
-        let fingerprint = crate::process::process_birth_fingerprint(&original_birth);
+        let fingerprint = aoe_core::process::process_birth_fingerprint(&original_birth);
         let control = Arc::new(FakeProcessControl::default());
         control.immortal(pid);
         let project = tempfile::tempdir()?;
@@ -2877,8 +2871,8 @@ mod tests {
         row.view = View::Structured;
         row.source_profile = "default".into();
         row.command = "sleep 60".into();
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(
-            crate::tmux::Session::generate_name(&row.id, &row.title),
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+            aoe_core::tmux::Session::generate_name(&row.id, &row.title),
         );
         let (state, gate, spawner, lease, deleted) =
             pending_handoff(&row, pid, control.clone(), Some(original_birth)).await;
@@ -2889,7 +2883,7 @@ mod tests {
         assert_eq!(original.generation, lease.epoch());
         assert_eq!(original.birth_fingerprint, Some(fingerprint));
         assert_eq!(
-            crate::acp::runner_lifecycle::RunnerIdentity::from_record(
+            aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(
                 &worker_registry::load_strict(&row.id)?.unwrap(),
             ),
             original,
@@ -2900,7 +2894,7 @@ mod tests {
         assert_eq!(enabled.status(), StatusCode::OK);
         assert!(enabled
             .headers()
-            .contains_key(crate::daemon::RUNTIME_REVISION_HEADER));
+            .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
         let sampled = worker_registry::load(&row.id)?.unwrap();
         assert!(
             worker_registry::is_record_live(&sampled),
@@ -2910,7 +2904,7 @@ mod tests {
             "peer committed during startup",
             project.path().to_str().unwrap(),
         );
-        let storage = crate::session::Storage::new_unwatched(&row.source_profile)?;
+        let storage = aoe_core::session::Storage::new_unwatched(&row.source_profile)?;
         storage.update(|rows, _| {
             rows.push(peer.clone());
             Ok(())
@@ -2990,13 +2984,16 @@ mod tests {
         );
         assert!(futures_util::poll!(&mut disabling).is_pending());
         let external_pane = if create_external_pane {
-            let name = crate::tmux::Session::generate_name(&row.id, &row.title);
+            let name = aoe_core::tmux::Session::generate_name(&row.id, &row.title);
             let mut args: Vec<String> = ["new-session", "-d", "-s", &name, "sleep 600"]
                 .map(String::from)
                 .into();
-            crate::tmux::utils::append_pane_base_index_args(&mut args, &name);
-            assert!(crate::tmux::tmux_command().args(&args).status()?.success());
-            let pane = crate::tmux::first_pane_id(&name).expect("external pane exists");
+            aoe_core::tmux::utils::append_pane_base_index_args(&mut args, &name);
+            assert!(aoe_core::tmux::tmux_command()
+                .args(&args)
+                .status()?
+                .success());
+            let pane = aoe_core::tmux::first_pane_id(&name).expect("external pane exists");
             Some((name, pane))
         } else {
             None
@@ -3033,7 +3030,7 @@ mod tests {
             assert_eq!(handoff.stage, HandoffStage::TerminalLaunchOwed);
             assert!(handoff.launch.is_none());
             assert_eq!(
-                crate::tmux::first_pane_id(&name).as_deref(),
+                aoe_core::tmux::first_pane_id(&name).as_deref(),
                 Some(pane.as_str())
             );
             return Ok(());
@@ -3046,10 +3043,10 @@ mod tests {
                 String::from_utf8_lossy(&body)
             );
         }
-        let epoch = response.headers()[crate::daemon::RUNTIME_EPOCH_HEADER]
+        let epoch = response.headers()[aoe_core::daemon::RUNTIME_EPOCH_HEADER]
             .to_str()?
             .to_owned();
-        let revision = response.headers()[crate::daemon::RUNTIME_REVISION_HEADER]
+        let revision = response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER]
             .to_str()?
             .parse::<u64>()?;
         let body: serde_json::Value =
@@ -3064,11 +3061,8 @@ mod tests {
             "permanent cancellation deletes the late native transcript"
         );
         assert!(control.signals().contains(&(pid, "TERM")));
-        assert!(
-            !control.is_alive(crate::acp::runner_lifecycle::RunnerIdentity::from_record(
-                &sampled,
-            ))
-        );
+        assert!(!control
+            .is_alive(aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(&sampled,)));
         assert!(worker_registry::load(&row.id)?.is_none());
         assert!(!state.acp_supervisor.is_owned(&row.id).await);
         let snapshot = state.runtime.snapshot(&state).await?;
@@ -3090,11 +3084,11 @@ mod tests {
         assert!(terminal.lifecycle_reservation.is_none());
         assert_eq!(
             terminal.agent_pane.state,
-            crate::session::PanePresence::Alive
+            aoe_core::session::PanePresence::Alive
         );
         assert_eq!(
             terminal.agent_pane.tmux_session.as_deref(),
-            Some(crate::tmux::Session::generate_name(&row.id, &row.title).as_str())
+            Some(aoe_core::tmux::Session::generate_name(&row.id, &row.title).as_str())
         );
         assert!(
             snapshot
@@ -3158,7 +3152,7 @@ mod tests {
         assert_eq!(idempotent.status(), StatusCode::OK);
         assert!(idempotent
             .headers()
-            .contains_key(crate::daemon::RUNTIME_REVISION_HEADER));
+            .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
         assert_eq!(
             storage
                 .load()?
@@ -3176,12 +3170,12 @@ mod tests {
     #[serial_test::serial]
     #[cfg(unix)]
     async fn disable_request_cancellation_preserves_runtime_owned_handoff() -> anyhow::Result<()> {
-        use crate::acp::runner_lifecycle::test_support::FakeProcessControl;
-        use crate::process::worker_registry;
+        use aoe_core::acp::runner_lifecycle::test_support::FakeProcessControl;
+        use aoe_core::process::worker_registry;
         use std::sync::atomic::Ordering;
         use std::time::Duration;
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_app_state(|state| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true;
         })?;
         let project = tempfile::tempdir()?;
@@ -3192,8 +3186,8 @@ mod tests {
         row.view = View::Structured;
         row.source_profile = "default".into();
         row.command = "sleep 60".into();
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(
-            crate::tmux::Session::generate_name(&row.id, &row.title),
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+            aoe_core::tmux::Session::generate_name(&row.id, &row.title),
         );
         let mut child = tokio::process::Command::new("sleep")
             .arg("60")
@@ -3202,15 +3196,15 @@ mod tests {
             .spawn()?;
         let pid = child.id().expect("owned original runner");
         let birth =
-            crate::process::process_birth_identity(pid)?.expect("owned original runner birth");
-        let fingerprint = crate::process::process_birth_fingerprint(&birth);
+            aoe_core::process::process_birth_identity(pid)?.expect("owned original runner birth");
+        let fingerprint = aoe_core::process::process_birth_fingerprint(&birth);
         let mut control_child = tokio::process::Command::new("sleep")
             .arg("60")
             .process_group(0)
             .kill_on_drop(true)
             .spawn()?;
         let control_pid = control_child.id().expect("independent control process");
-        let control_birth = crate::process::process_birth_identity(control_pid)?
+        let control_birth = aoe_core::process::process_birth_identity(control_pid)?
             .expect("independent control process birth");
         let control = Arc::new(FakeProcessControl::default());
         control.immortal(pid);
@@ -3223,12 +3217,12 @@ mod tests {
         assert_eq!(original.generation, lease.epoch());
         assert_eq!(original.birth_fingerprint, Some(fingerprint));
         assert_eq!(
-            crate::acp::runner_lifecycle::RunnerIdentity::from_record(
+            aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(
                 &worker_registry::load_strict(&row.id)?.unwrap(),
             ),
             original,
         );
-        let storage = crate::session::Storage::open_unwatched("default")?;
+        let storage = aoe_core::session::Storage::open_unwatched("default")?;
         let mut peer = Instance::new("independent handoff row", project.path().to_str().unwrap());
         peer.source_profile = "default".into();
         storage.update(|rows, _| {
@@ -3264,7 +3258,7 @@ mod tests {
         assert!(reserved.is_structured());
         let key = handoff_key(&reserved)?;
         assert!(reserved.lifecycle_reservation_is_owned(
-            crate::session::LifecycleOperation::Launch,
+            aoe_core::session::LifecycleOperation::Launch,
             key.generation
         ));
         assert_eq!(
@@ -3285,10 +3279,10 @@ mod tests {
         assert!(durable.is_structured());
         assert_eq!(handoff_key(&durable)?, key);
         assert!(durable.lifecycle_reservation_is_owned(
-            crate::session::LifecycleOperation::Launch,
+            aoe_core::session::LifecycleOperation::Launch,
             key.generation
         ));
-        assert!(crate::session::try_acquire_terminal_handoff_driver(&row.id)?.is_none());
+        assert!(aoe_core::session::try_acquire_terminal_handoff_driver(&row.id)?.is_none());
         let pending = tokio::time::timeout(
             Duration::from_secs(5),
             acp_disable(
@@ -3302,7 +3296,7 @@ mod tests {
         assert_eq!(pending.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(!pending
             .headers()
-            .contains_key(crate::daemon::RUNTIME_REVISION_HEADER));
+            .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
         let snapshot = state.runtime.snapshot(&state).await?;
         assert_eq!(
             snapshot
@@ -3334,7 +3328,7 @@ mod tests {
         assert!(durable.is_structured());
         assert_eq!(handoff_key(&durable)?, key);
         assert!(durable.lifecycle_reservation_is_owned(
-            crate::session::LifecycleOperation::Launch,
+            aoe_core::session::LifecycleOperation::Launch,
             key.generation
         ));
         child.start_kill()?;
@@ -3376,7 +3370,7 @@ mod tests {
             "the independent process must remain alive"
         );
         assert_eq!(
-            crate::process::process_birth_identity(control_pid)?,
+            aoe_core::process::process_birth_identity(control_pid)?,
             Some(control_birth)
         );
 
@@ -3391,10 +3385,10 @@ mod tests {
         .await?
         .into_response();
         assert_eq!(response.status(), StatusCode::OK);
-        let epoch = response.headers()[crate::daemon::RUNTIME_EPOCH_HEADER]
+        let epoch = response.headers()[aoe_core::daemon::RUNTIME_EPOCH_HEADER]
             .to_str()?
             .to_owned();
-        let revision = response.headers()[crate::daemon::RUNTIME_REVISION_HEADER]
+        let revision = response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER]
             .to_str()?
             .parse::<u64>()?;
         let body: serde_json::Value =
@@ -3413,7 +3407,7 @@ mod tests {
         assert_eq!(terminal.view, View::Terminal);
         assert_eq!(
             terminal.agent_pane.state,
-            crate::session::PanePresence::Alive
+            aoe_core::session::PanePresence::Alive
         );
         assert!(snapshot
             .value
@@ -3433,24 +3427,24 @@ mod tests {
     #[cfg(unix)]
     async fn keep_handoff_resumes_late_original_native_sid_from_its_verified_store(
     ) -> anyhow::Result<()> {
-        use crate::acp::acp_client::AcpClient;
-        use crate::acp::runner_lifecycle::{test_support::FakeProcessControl, ProcessControl};
-        use crate::acp::state::{AcpSessionId, Event};
-        use crate::process::worker_registry::{self, ScopeOwnership, WorkerRecord};
-        use crate::session::{ConversationBinding, ConversationProvenance, ResumeIntent};
+        use aoe_core::acp::acp_client::AcpClient;
+        use aoe_core::acp::runner_lifecycle::{test_support::FakeProcessControl, ProcessControl};
+        use aoe_core::acp::state::{AcpSessionId, Event};
+        use aoe_core::process::worker_registry::{self, ScopeOwnership, WorkerRecord};
+        use aoe_core::session::{ConversationBinding, ConversationProvenance, ResumeIntent};
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::{Duration, SystemTime};
 
         let home = tempfile::tempdir()?;
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
-        let _ambient = crate::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
-        crate::session::config::update_app_state(|s| s.has_acknowledged_agent_hooks = true)?;
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
+        let _ambient = aoe_core::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
+        aoe_core::session::config::update_app_state(|s| s.has_acknowledged_agent_hooks = true)?;
         let project = home.path().join("project");
         std::fs::create_dir_all(&project)?;
         let project = project.canonicalize()?;
         let selected = home.path().join("selected-claude");
         let encoded =
-            crate::session::capture::encode_claude_project_path(project.to_str().unwrap());
+            aoe_core::session::capture::encode_claude_project_path(project.to_str().unwrap());
         let transcripts = selected.join("projects").join(&encoded);
         std::fs::create_dir_all(&transcripts)?;
         let selected = selected.canonicalize()?;
@@ -3476,7 +3470,7 @@ mod tests {
         let resumed = home.path().join("resumed-native-transcript");
         let resumed_sid = home.path().join("resumed-native-sid");
         let quote = |path: &std::path::Path| {
-            crate::session::environment::shell_escape(path.to_str().unwrap())
+            aoe_core::session::environment::shell_escape(path.to_str().unwrap())
         };
         // This native fixture consumes the launch's actual selector and store.
         // It cannot succeed on a fresh launch or by echoing the expected test ID.
@@ -3486,7 +3480,7 @@ mod tests {
             quote(&resumed),
             quote(&resumed_sid),
         );
-        let _claude = crate::session::test_support::install_login_shell_path_command(
+        let _claude = aoe_core::session::test_support::install_login_shell_path_command(
             home.path(),
             "claude",
             &script,
@@ -3499,7 +3493,7 @@ mod tests {
         let capture_floor = SystemTime::UNIX_EPOCH + Duration::from_secs(42);
         row.capture_started_at = Some(capture_floor);
         let native_store = {
-            let _selected_environment = crate::session::test_support::EnvGuard::set(&[(
+            let _selected_environment = aoe_core::session::test_support::EnvGuard::set(&[(
                 "CLAUDE_CONFIG_DIR",
                 selected.as_os_str(),
             )]);
@@ -3518,8 +3512,8 @@ mod tests {
         row.agent_session_binding = Some(observed.clone());
         row.resume_intent = ResumeIntent::Use(initial_sid.into());
         row.resume_binding = Some(observed.clone());
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(
-            crate::tmux::Session::generate_name(&row.id, &row.title),
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+            aoe_core::tmux::Session::generate_name(&row.id, &row.title),
         );
         let mut child = tokio::process::Command::new("sleep")
             .arg("60")
@@ -3527,9 +3521,9 @@ mod tests {
             .kill_on_drop(true)
             .spawn()?;
         let pid = child.id().expect("owned original producer");
-        let birth = crate::process::process_birth_identity(pid)?
+        let birth = aoe_core::process::process_birth_identity(pid)?
             .expect("the original producer is physically alive");
-        let fingerprint = crate::process::process_birth_fingerprint(&birth);
+        let fingerprint = aoe_core::process::process_birth_fingerprint(&birth);
         let control = Arc::new(FakeProcessControl::default());
         control.immortal(pid);
         let (mut client, producer_events, commands) =
@@ -3538,7 +3532,7 @@ mod tests {
         let client = Arc::new(std::sync::Mutex::new(Some(client)));
         let launches = Arc::new(AtomicUsize::new(0));
         let launched = launches.clone();
-        let launcher: crate::acp::supervisor::Launcher = Arc::new(move |config, session_id| {
+        let launcher: aoe_core::acp::supervisor::Launcher = Arc::new(move |config, session_id| {
             launched.fetch_add(1, Ordering::SeqCst);
             let client = client
                 .lock()
@@ -3570,7 +3564,7 @@ mod tests {
                     .expect("original producer lease");
                 lease.record_scope(record.scope.clone());
                 assert!(lease.record_runner(
-                    crate::acp::runner_lifecycle::RunnerIdentity::from_record(&record),
+                    aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(&record),
                 ));
                 worker_registry::save(&record).unwrap();
                 worker_registry::touch_live_socket(&socket);
@@ -3602,7 +3596,7 @@ mod tests {
                 .await,
             Some(native_store.clone()),
         );
-        let storage = crate::session::Storage::open_unwatched("default")?;
+        let storage = aoe_core::session::Storage::open_unwatched("default")?;
         let disabling = acp_disable(
             State(state.clone()),
             Path(row.id.clone()),
@@ -3639,7 +3633,7 @@ mod tests {
         let custody = intent.runner.clone();
         assert_eq!(
             custody,
-            crate::session::purge_owners::RunnerCapture::Captured {
+            aoe_core::session::purge_owners::RunnerCapture::Captured {
                 pid,
                 generation: original.generation,
                 birth_fingerprint: original.birth_fingerprint,
@@ -3760,19 +3754,19 @@ mod tests {
         assert!(terminal
             .capture_started_at
             .is_some_and(|floor| floor > capture_floor));
-        let pane = crate::tmux::test_helpers::only_pane_id(&crate::tmux::Session::generate_name(
-            &row.id, &row.title,
-        ));
+        let pane = aoe_core::tmux::test_helpers::only_pane_id(
+            &aoe_core::tmux::Session::generate_name(&row.id, &row.title),
+        );
         let terminal_pid =
-            crate::tmux::test_helpers::pane_field(&pane, "#{pane_pid}").parse::<u32>()?;
-        let terminal_birth = crate::process::process_birth_identity(terminal_pid)?
+            aoe_core::tmux::test_helpers::pane_field(&pane, "#{pane_pid}").parse::<u32>()?;
+        let terminal_birth = aoe_core::process::process_birth_identity(terminal_pid)?
             .expect("the resumed native terminal has a real live process birth");
         assert_ne!(
-            crate::process::process_birth_fingerprint(&terminal_birth),
+            aoe_core::process::process_birth_fingerprint(&terminal_birth),
             fingerprint
         );
         assert!(
-            !crate::session::capture::claude_host_transcript_confirmed_absent(
+            !aoe_core::session::capture::claude_host_transcript_confirmed_absent(
                 &selected_execution.cwd.to_string_lossy(),
                 selected_sid,
                 &[],
@@ -3808,9 +3802,9 @@ mod tests {
     #[cfg(unix)]
     async fn retired_native_handoff_with_event_store(
         row: &Instance,
-        event_store: Arc<crate::acp::event_store::EventStore>,
+        event_store: Arc<aoe_core::acp::event_store::EventStore>,
     ) -> anyhow::Result<(Arc<AppState>, [TerminalConversation; 2])> {
-        use crate::acp::runner_lifecycle::test_support::FakeProcessControl;
+        use aoe_core::acp::runner_lifecycle::test_support::FakeProcessControl;
         use std::sync::atomic::Ordering;
         use std::time::Duration;
         let mut child = tokio::process::Command::new("sleep")
@@ -3819,8 +3813,9 @@ mod tests {
             .kill_on_drop(true)
             .spawn()?;
         let pid = child.id().expect("owned original producer");
-        let birth = crate::process::process_birth_identity(pid)?.expect("original producer birth");
-        let fingerprint = crate::process::process_birth_fingerprint(&birth);
+        let birth =
+            aoe_core::process::process_birth_identity(pid)?.expect("original producer birth");
+        let fingerprint = aoe_core::process::process_birth_fingerprint(&birth);
         let control = Arc::new(FakeProcessControl::default());
         control.immortal(pid);
         let (state, gate, spawner, lease, deleted) = pending_handoff_with_event_store(
@@ -3838,8 +3833,8 @@ mod tests {
         assert_eq!(original.generation, lease.epoch());
         assert_eq!(original.birth_fingerprint, Some(fingerprint));
         assert_eq!(
-            crate::acp::runner_lifecycle::RunnerIdentity::from_record(
-                &crate::process::worker_registry::load_strict(&row.id)?.unwrap(),
+            aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(
+                &aoe_core::process::worker_registry::load_strict(&row.id)?.unwrap(),
             ),
             original
         );
@@ -3849,7 +3844,7 @@ mod tests {
             .expect("gated producer installs");
         let (native, expected) = load_handoff_row(&state, &row.source_profile, &row.id).await?;
         let driver =
-            Arc::new(crate::session::try_acquire_terminal_handoff_driver(&row.id)?.unwrap());
+            Arc::new(aoe_core::session::try_acquire_terminal_handoff_driver(&row.id)?.unwrap());
         let reserve_state = state.clone();
         let floor = state.acp_event_store.highest_seq_checked(&row.id)?;
         let owner = tokio::task::spawn_blocking(move || {
@@ -3865,7 +3860,7 @@ mod tests {
         })
         .await??;
         let key = owner.key.unwrap();
-        let intent = crate::session::Storage::open_unwatched(&row.source_profile)?
+        let intent = aoe_core::session::Storage::open_unwatched(&row.source_profile)?
             .load()?
             .into_iter()
             .find(|r| r.id == row.id)
@@ -3910,7 +3905,7 @@ mod tests {
             .map(|(_, event)| event);
         let save_id = row.id.clone();
         tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-            let _title = crate::session::acquire_session_title_lock(&save_id)?;
+            let _title = aoe_core::session::acquire_session_title_lock(&save_id)?;
             let _lifecycle = owner
                 .store()
                 .storage()
@@ -3933,13 +3928,13 @@ mod tests {
         .await??;
         state.acp_supervisor.acknowledge_retirement(&target)?;
         tokio::time::timeout(Duration::from_secs(5), state.runtime.work.drain()).await?;
-        assert!(crate::process::worker_registry::load_strict(&row.id)?.is_none());
+        assert!(aoe_core::process::worker_registry::load_strict(&row.id)?.is_none());
         assert!(state
             .acp_supervisor
             .capture_retirement(&row.id)?
             .lease
             .is_none());
-        let retired = crate::session::Storage::open_unwatched(&row.source_profile)?
+        let retired = aoe_core::session::Storage::open_unwatched(&row.source_profile)?
             .load()?
             .into_iter()
             .find(|r| r.id == row.id)
@@ -3962,13 +3957,13 @@ mod tests {
     ) -> anyhow::Result<()> {
         use std::os::unix::fs::PermissionsExt;
         anyhow::ensure!(
-            crate::tmux::test_helpers::tmux_available(),
+            aoe_core::tmux::test_helpers::tmux_available(),
             "tmux is required"
         );
         let real_tmux = which::which("tmux")?;
         let root = tempfile::TempDir::with_prefix_in("aoe-", "/tmp")?;
-        let _home = crate::session::test_support::isolate_app_dir_at(root.path());
-        let _environment = crate::session::test_support::EnvGuard::unset(&[
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(root.path());
+        let _environment = aoe_core::session::test_support::EnvGuard::unset(&[
             "HOME",
             "XDG_CONFIG_HOME",
             "CLAUDE_CONFIG_DIR",
@@ -3977,17 +3972,17 @@ mod tests {
         .and_set("XDG_CONFIG_HOME", root.path().join(".config"))
         .and_set("CLAUDE_CONFIG_DIR", root.path().join(".claude"));
         let agent_pid_file = root.path().join("actual-host-agent.pid");
-        let _agent = crate::session::test_support::install_login_shell_path_command(
+        let _agent = aoe_core::session::test_support::install_login_shell_path_command(
             root.path(), "claude",
             &format!(
                 "#!/bin/sh\ncase \"$1\" in --help|--version) exit 1 ;; esac\nprintf '%s\\n' \"$$\" > {}\nexec sleep 60\n",
-                crate::session::environment::shell_escape_script_word(&agent_pid_file.to_string_lossy()),
+                aoe_core::session::environment::shell_escape_script_word(&agent_pid_file.to_string_lossy()),
             ),
         );
-        crate::session::config::update_app_state(|state| {
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true
         })?;
-        crate::session::config::update_config(|config| {
+        aoe_core::session::config::update_config(|config| {
             config.systemd.enabled = false;
             config.session.agent_hooks = false;
             config.session.smart_rename = false;
@@ -3995,35 +3990,35 @@ mod tests {
         let bin = root.path().join("tmux-bin");
         std::fs::create_dir(&bin)?;
         let shim = bin.join("tmux");
-        let quote = crate::session::environment::shell_escape_script_word;
+        let quote = aoe_core::session::environment::shell_escape_script_word;
         std::fs::write(&shim, format!(
             "#!/bin/sh\nfor arg do\nif [ \"$arg\" = new-session ]; then {} \"$@\" >/dev/null; exit $?; fi\ndone\nexec {} \"$@\"\n",
             quote(&real_tmux.to_string_lossy()), quote(&real_tmux.to_string_lossy()),
         ))?;
         std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))?;
-        let _path = crate::session::test_support::path_prepended(&bin);
+        let _path = aoe_core::session::test_support::path_prepended(&bin);
         let mut source = Instance::new("unproven-terminal-handoff", root.path().to_str().unwrap());
         source.source_profile = "default".into();
         source.view = View::Structured;
         source.command = "claude".into();
-        let name = crate::tmux::Session::generate_name(&source.id, &source.title);
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(&name);
+        let name = aoe_core::tmux::Session::generate_name(&source.id, &source.title);
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(&name);
         let peer =
-            crate::tmux::test_helpers::TmuxTestSession::new("unrelated-preexisting-birth-peer");
+            aoe_core::tmux::test_helpers::TmuxTestSession::new("unrelated-preexisting-birth-peer");
         anyhow::ensure!(
-            crate::tmux::tmux_command()
+            aoe_core::tmux::tmux_command()
                 .args(["new-session", "-d", "-s", peer.name(), "exec sleep 60"])
                 .output()?
                 .status
                 .success(),
             "create a genuine unrelated pane before the launch"
         );
-        let peer_pane = crate::tmux::test_helpers::only_pane_id(peer.name());
-        crate::tmux::test_helpers::wait_for_pane_command(&peer_pane, "sleep");
+        let peer_pane = aoe_core::tmux::test_helpers::only_pane_id(peer.name());
+        aoe_core::tmux::test_helpers::wait_for_pane_command(&peer_pane, "sleep");
         let peer_pid =
-            crate::tmux::test_helpers::pane_field(&peer_pane, "#{pane_pid}").parse::<u32>()?;
-        let peer_birth = crate::process::process_birth_identity(peer_pid)?.unwrap();
-        let events = Arc::new(crate::acp::event_store::EventStore::open(
+            aoe_core::tmux::test_helpers::pane_field(&peer_pane, "#{pane_pid}").parse::<u32>()?;
+        let peer_birth = aoe_core::process::process_birth_identity(peer_pid)?.unwrap();
+        let events = Arc::new(aoe_core::acp::event_store::EventStore::open(
             &root.path().join("events.db"),
             100,
         )?);
@@ -4032,7 +4027,7 @@ mod tests {
         events.record(
             &source.id,
             sentinel,
-            &crate::acp::Event::Stopped {
+            &aoe_core::acp::Event::Stopped {
                 reason: "projection sentinel".into(),
                 initiator: None,
             },
@@ -4043,13 +4038,13 @@ mod tests {
             TerminalSwitchRequest::default(),
         )
         .await;
-        let durable = crate::session::Storage::open_unwatched("default")?
+        let durable = aoe_core::session::Storage::open_unwatched("default")?
             .load()?
             .into_iter()
             .find(|row| row.id == source.id)
             .unwrap();
         assert!(
-            crate::tmux::Session::from_name(&name).exists_live(),
+            aoe_core::tmux::Session::from_name(&name).exists_live(),
             "unproven birth must preserve the actual terminal"
         );
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -4069,13 +4064,17 @@ mod tests {
             "the persisted pre-birth launch checkpoint is part of the recovery precondition"
         );
         if let Some(mode) = recovery {
-            use crate::tmux::test_helpers::{only_pane_id, pane_field};
+            use aoe_core::tmux::test_helpers::{only_pane_id, pane_field};
             let pane = only_pane_id(&name);
-            crate::tmux::test_helpers::wait_for_pane_agent_command(&pane, &agent_pid_file, "sleep");
+            aoe_core::tmux::test_helpers::wait_for_pane_agent_command(
+                &pane,
+                &agent_pid_file,
+                "sleep",
+            );
             let pid = pane_field(&pane, "#{pane_pid}").parse::<u32>()?;
-            let birth = crate::process::process_birth_identity(pid)?
+            let birth = aoe_core::process::process_birth_identity(pid)?
                 .expect("the unproven terminal nevertheless has a real process birth");
-            let storage = crate::session::Storage::open_unwatched("default")?;
+            let storage = aoe_core::session::Storage::open_unwatched("default")?;
             let recovered = if matches!(mode, HandoffRecovery::Startup) {
                 let recovered =
                     crate::server::test_support::build_test_app_state_impl_with_event_store(
@@ -4119,7 +4118,7 @@ mod tests {
                 pane,
                 "recovery must not replay the launch"
             );
-            assert_eq!(crate::process::process_birth_identity(pid)?, Some(birth));
+            assert_eq!(aoe_core::process::process_birth_identity(pid)?, Some(birth));
             recovered.runtime.work.drain().await;
         } else {
             use clap::Parser;
@@ -4129,23 +4128,23 @@ mod tests {
                 command: crate::cli::session::SessionCommands,
             }
             state.runtime.work.drain().await;
-            let storage = crate::session::Storage::open_unwatched("default")?;
+            let storage = aoe_core::session::Storage::open_unwatched("default")?;
             let old_key = handoff_key(&durable)?;
-            let old_pane = crate::tmux::test_helpers::only_pane_id(&name);
-            crate::tmux::test_helpers::wait_for_pane_agent_command(
+            let old_pane = aoe_core::tmux::test_helpers::only_pane_id(&name);
+            aoe_core::tmux::test_helpers::wait_for_pane_agent_command(
                 &old_pane,
                 &agent_pid_file,
                 "sleep",
             );
-            let old_pid =
-                crate::tmux::test_helpers::pane_field(&old_pane, "#{pane_pid}").parse::<u32>()?;
-            let old_birth = crate::process::process_birth_identity(old_pid)?
+            let old_pid = aoe_core::tmux::test_helpers::pane_field(&old_pane, "#{pane_pid}")
+                .parse::<u32>()?;
+            let old_birth = aoe_core::process::process_birth_identity(old_pid)?
                 .expect("unproven birth still names a real live process");
-            let (old_physical, _, _) =
-                crate::tmux::utils::observe_pane(&name, &crate::tmux::TmuxCommandDeadline::new())?
-                    .expect(
-                    "physical original pane exists independently of its missing durable receipt",
-                );
+            let (old_physical, _, _) = aoe_core::tmux::utils::observe_pane(
+                &name,
+                &aoe_core::tmux::TmuxCommandDeadline::new(),
+            )?
+            .expect("physical original pane exists independently of its missing durable receipt");
             storage.update(|rows, _| {
                 let row = rows.iter_mut().find(|row| row.id == source.id).unwrap();
                 row.terminal_handoff.as_mut().unwrap().stage = HandoffStage::ProjectionCleanupOwed;
@@ -4162,7 +4161,7 @@ mod tests {
                             source.id.as_str(),
                             "",
                         ])
-                        .env(crate::tmux::TMUX_SOCKET_ENV, &old_physical.server.socket)
+                        .env(aoe_core::tmux::TMUX_SOCKET_ENV, &old_physical.server.socket)
                         .output()
                         .await?;
                     anyhow::ensure!(
@@ -4186,7 +4185,9 @@ mod tests {
                 }
             };
             assert!(select_fresh().await.is_err());
-            assert!(crate::process::process_birth_is_live(old_pid, &old_birth)?);
+            assert!(aoe_core::process::process_birth_is_live(
+                old_pid, &old_birth
+            )?);
             let refused = storage
                 .load()?
                 .into_iter()
@@ -4198,9 +4199,9 @@ mod tests {
                 HandoffStage::ProjectionCleanupOwed
             );
             let renamed = "operator-moved-unproven-birth";
-            let _renamed = crate::tmux::test_helpers::TmuxTestSession::from_name(renamed);
+            let _renamed = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(renamed);
             anyhow::ensure!(
-                crate::tmux::tmux_command()
+                aoe_core::tmux::tmux_command()
                     .args(["rename-session", "-t", &name, renamed])
                     .output()?
                     .status
@@ -4218,12 +4219,14 @@ mod tests {
                 .unwrap();
             assert_eq!(handoff_key(&unchanged)?, old_key);
             assert_eq!(
-                crate::tmux::test_helpers::pane_field(&old_pane, "#{pane_pid}"),
+                aoe_core::tmux::test_helpers::pane_field(&old_pane, "#{pane_pid}"),
                 old_pid.to_string()
             );
-            assert!(crate::process::process_birth_is_live(old_pid, &old_birth)?);
+            assert!(aoe_core::process::process_birth_is_live(
+                old_pid, &old_birth
+            )?);
             anyhow::ensure!(
-                crate::tmux::tmux_command()
+                aoe_core::tmux::tmux_command()
                     .args(["rename-session", "-t", renamed, &name])
                     .output()?
                     .status
@@ -4231,7 +4234,7 @@ mod tests {
                 "restore the same physical pane name before explicit operator close"
             );
             anyhow::ensure!(
-                crate::tmux::tmux_command()
+                aoe_core::tmux::tmux_command()
                     .args(["join-pane", "-s", &old_pane, "-t", &peer_pane])
                     .output()?
                     .status
@@ -4248,18 +4251,20 @@ mod tests {
                 .find(|row| row.id == source.id)
                 .unwrap();
             assert_eq!(handoff_key(&unmoved_target)?, old_key);
-            assert!(crate::process::process_birth_is_live(old_pid, &old_birth)?);
+            assert!(aoe_core::process::process_birth_is_live(
+                old_pid, &old_birth
+            )?);
             drop(_path);
             anyhow::ensure!(
-                crate::tmux::tmux_command()
+                aoe_core::tmux::tmux_command()
                     .args(["kill-pane", "-t", &old_pane])
                     .output()?
                     .status
                     .success(),
                 "operator must explicitly close the exact unproven pane"
             );
-            assert!(crate::tmux::agent_pane_metadata_in(
-                &crate::tmux::batch_pane_metadata()?,
+            assert!(aoe_core::tmux::agent_pane_metadata_in(
+                &aoe_core::tmux::batch_pane_metadata()?,
                 &source.id,
                 &source.title
             )?
@@ -4296,12 +4301,14 @@ mod tests {
             assert!(completed.terminal_handoff.is_none());
             assert!(completed.lifecycle_reservation.is_none());
             assert!(completed.lifecycle_generation > renewed.generation);
-            let new_pane = crate::tmux::test_helpers::only_pane_id(&name);
-            let (new_physical, _, _) =
-                crate::tmux::utils::observe_pane(&name, &crate::tmux::TmuxCommandDeadline::new())?
-                    .expect("new physical pane exists");
+            let new_pane = aoe_core::tmux::test_helpers::only_pane_id(&name);
+            let (new_physical, _, _) = aoe_core::tmux::utils::observe_pane(
+                &name,
+                &aoe_core::tmux::TmuxCommandDeadline::new(),
+            )?
+            .expect("new physical pane exists");
             let new_pid = new_physical.identity.pane_pid.expect("new pane PID");
-            let new_birth = crate::process::process_birth_identity(new_pid)?
+            let new_birth = aoe_core::process::process_birth_identity(new_pid)?
                 .expect("new pane has a real process birth");
             assert_ne!(
                 (&new_physical.server, &new_pane, new_pid, &new_birth),
@@ -4315,21 +4322,26 @@ mod tests {
             )
             .await;
             assert_eq!(repeat.status(), StatusCode::OK);
-            assert_eq!(crate::tmux::test_helpers::only_pane_id(&name), new_pane);
+            assert_eq!(aoe_core::tmux::test_helpers::only_pane_id(&name), new_pane);
             assert_eq!(
-                crate::tmux::utils::observe_pane(&name, &crate::tmux::TmuxCommandDeadline::new(),)?
-                    .unwrap()
-                    .0,
+                aoe_core::tmux::utils::observe_pane(
+                    &name,
+                    &aoe_core::tmux::TmuxCommandDeadline::new(),
+                )?
+                .unwrap()
+                .0,
                 new_physical,
                 "a repeated request must retain the actual new physical owner"
             );
-            assert!(crate::process::process_birth_is_live(new_pid, &new_birth)?);
+            assert!(aoe_core::process::process_birth_is_live(
+                new_pid, &new_birth
+            )?);
             assert!(events.replay_from(&source.id, 0).is_empty());
             assert_eq!(
-                crate::tmux::test_helpers::only_pane_id(peer.name()),
+                aoe_core::tmux::test_helpers::only_pane_id(peer.name()),
                 peer_pane
             );
-            assert!(crate::process::process_birth_is_live(
+            assert!(aoe_core::process::process_birth_is_live(
                 peer_pid,
                 &peer_birth
             )?);
@@ -4372,15 +4384,15 @@ mod tests {
             }
             Ok(result)
         }
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_app_state(|s| s.has_acknowledged_agent_hooks = true)?;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_app_state(|s| s.has_acknowledged_agent_hooks = true)?;
         for owed in [
             HandoffStage::TerminalLaunchOwed,
             HandoffStage::ProjectionCleanupOwed,
         ] {
             let project = tempfile::tempdir()?;
             let db_path = project.path().join("original-events.db");
-            let events = Arc::new(crate::acp::event_store::EventStore::open(&db_path, 100)?);
+            let events = Arc::new(aoe_core::acp::event_store::EventStore::open(&db_path, 100)?);
             let entered = project.path().join("hook-entered");
             let release = project.path().join("hook-release");
             let hooks = project.path().join("hook-count");
@@ -4394,7 +4406,7 @@ mod tests {
                 quote(&entered),
                 quote(&release)
             );
-            crate::session::config::update_config(|config| config.hooks.on_launch = vec![hook])?;
+            aoe_core::session::config::update_config(|config| config.hooks.on_launch = vec![hook])?;
             let mut source =
                 Instance::new("durable native handoff", project.path().to_str().unwrap());
             source.source_profile = "default".into();
@@ -4406,11 +4418,11 @@ mod tests {
                     quote(&births),
                 )))
             );
-            let pane_name = crate::tmux::Session::generate_name(&source.id, &source.title);
-            let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(&pane_name);
+            let pane_name = aoe_core::tmux::Session::generate_name(&source.id, &source.title);
+            let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(&pane_name);
             let (state, _) =
                 retired_native_handoff_with_event_store(&source, events.clone()).await?;
-            let storage = crate::session::Storage::open_unwatched("default")?;
+            let storage = aoe_core::session::Storage::open_unwatched("default")?;
             let mut stopped = Instance::new(
                 "deliberately stopped control",
                 project.path().to_str().unwrap(),
@@ -4428,7 +4440,7 @@ mod tests {
                 events.record(
                     id,
                     events.highest_seq_checked(id)? + 1,
-                    &crate::acp::Event::Stopped {
+                    &aoe_core::acp::Event::Stopped {
                         reason: "projection sentinel".into(),
                         initiator: None,
                     },
@@ -4445,8 +4457,9 @@ mod tests {
                 launch.terminal_handoff.as_ref().unwrap().stage,
                 HandoffStage::TerminalLaunchOwed
             );
-            let driver =
-                Arc::new(crate::session::try_acquire_terminal_handoff_driver(&source.id)?.unwrap());
+            let driver = Arc::new(
+                aoe_core::session::try_acquire_terminal_handoff_driver(&source.id)?.unwrap(),
+            );
             let adoption_state = state.clone();
             let launching = tokio::task::spawn_blocking(move || -> anyhow::Result<Instance> {
                 launch.start_terminal_handoff_in(&native, key, &driver, true)?;
@@ -4468,7 +4481,7 @@ mod tests {
                         Ok(())
                     })
                     .expect_err("missing committed profile must reject canonical adoption");
-                assert!(error.is::<crate::session::SessionCommitApplied>());
+                assert!(error.is::<aoe_core::session::SessionCommitApplied>());
                 Ok(launch)
             });
             let held_checks = std::panic::AssertUnwindSafe(async {
@@ -4490,9 +4503,9 @@ mod tests {
                     let current = rows.iter_mut().find(|row| row.id == source.id).unwrap();
                     assert_eq!(handoff_key(current)?, live_key);
                     current.lifecycle_reservation.as_mut().unwrap().at =
-                        crate::time::Timestamp::now()
+                        aoe_core::time::Timestamp::now()
                             - Instance::LIFECYCLE_RESERVATION_TTL
-                            - crate::time::Duration::seconds(1);
+                            - aoe_core::time::Duration::seconds(1);
                     Ok(())
                 })?;
                 // The blocked real host hook proves the live driver, not the marker age.
@@ -4528,7 +4541,9 @@ mod tests {
                 );
                 assert_eq!(std::fs::read(&hooks)?, b"x");
                 assert!(!births.exists());
-                assert!(crate::session::try_acquire_terminal_handoff_driver(&source.id)?.is_none());
+                assert!(
+                    aoe_core::session::try_acquire_terminal_handoff_driver(&source.id)?.is_none()
+                );
                 Ok::<_, anyhow::Error>(())
             })
             .catch_unwind()
@@ -4555,10 +4570,10 @@ mod tests {
                 .expect("real launch checkpoint")
                 .generation;
             let target_generation = intent.target_generation;
-            let pane_id = crate::tmux::test_helpers::only_pane_id(&pane_name);
+            let pane_id = aoe_core::tmux::test_helpers::only_pane_id(&pane_name);
             let terminal_pid =
-                crate::tmux::test_helpers::pane_field(&pane_id, "#{pane_pid}").parse::<u32>()?;
-            let terminal_birth = crate::process::process_birth_identity(terminal_pid)?
+                aoe_core::tmux::test_helpers::pane_field(&pane_id, "#{pane_pid}").parse::<u32>()?;
+            let terminal_birth = aoe_core::process::process_birth_identity(terminal_pid)?
                 .expect("real terminal child birth");
             tokio::time::timeout(Duration::from_secs(5), async {
                 while !std::fs::metadata(&births).is_ok_and(|metadata| metadata.len() == 1) {
@@ -4576,13 +4591,13 @@ mod tests {
             for row in &mut rows {
                 row.source_profile = "default".into();
             }
-            let new_events = Arc::new(crate::acp::event_store::EventStore::open(&db_path, 100)?);
+            let new_events = Arc::new(aoe_core::acp::event_store::EventStore::open(&db_path, 100)?);
             let structured_launches = Arc::new(AtomicUsize::new(0));
             let launches = structured_launches.clone();
-            let launcher: crate::acp::supervisor::Launcher = Arc::new(move |_, _| {
+            let launcher: aoe_core::acp::supervisor::Launcher = Arc::new(move |_, _| {
                 launches.fetch_add(1, Ordering::SeqCst);
                 Box::pin(async {
-                    Err(crate::acp::acp_client::AcpError::Spawn(
+                    Err(aoe_core::acp::acp_client::AcpError::Spawn(
                         "unexpected structured launch during terminal recovery".into(),
                     ))
                 })
@@ -4598,9 +4613,9 @@ mod tests {
             );
             crate::server::test_support::refresh_canonical_metadata_for_test(&recovered).await;
             if owed == HandoffStage::TerminalLaunchOwed {
-                let marker = crate::tmux::env::AOE_TERMINAL_HANDOFF_ID_KEY;
+                let marker = aoe_core::tmux::env::AOE_TERMINAL_HANDOFF_ID_KEY;
                 let wrong_id = uuid::Uuid::new_v4().to_string();
-                assert!(crate::tmux::tmux_command()
+                assert!(aoe_core::tmux::tmux_command()
                     .args(["set-environment", "-t", &pane_name, marker, &wrong_id,])
                     .output()?
                     .status
@@ -4618,14 +4633,17 @@ mod tests {
                 assert_eq!(refused.terminal_handoff.as_ref().unwrap().id, key.id);
                 assert_eq!(refused.terminal_handoff.as_ref().unwrap().stage, owed);
                 assert_eq!(projection_counts(&db, &source.id)?, counts);
-                assert_eq!(crate::tmux::test_helpers::only_pane_id(&pane_name), pane_id);
                 assert_eq!(
-                    crate::process::process_birth_identity(terminal_pid)?,
+                    aoe_core::tmux::test_helpers::only_pane_id(&pane_name),
+                    pane_id
+                );
+                assert_eq!(
+                    aoe_core::process::process_birth_identity(terminal_pid)?,
                     Some(terminal_birth.clone())
                 );
                 assert_eq!(std::fs::read(&hooks)?, b"x");
                 assert_eq!(std::fs::read(&births)?, b"x");
-                assert!(crate::tmux::tmux_command()
+                assert!(aoe_core::tmux::tmux_command()
                     .args([
                         "set-environment",
                         "-t",
@@ -4663,9 +4681,12 @@ mod tests {
                 counts,
                 "last-table SQL failure rolls back every earlier DELETE"
             );
-            assert_eq!(crate::tmux::test_helpers::only_pane_id(&pane_name), pane_id);
             assert_eq!(
-                crate::process::process_birth_identity(terminal_pid)?,
+                aoe_core::tmux::test_helpers::only_pane_id(&pane_name),
+                pane_id
+            );
+            assert_eq!(
+                aoe_core::process::process_birth_identity(terminal_pid)?,
                 Some(terminal_birth.clone())
             );
             assert_eq!(std::fs::read(&hooks)?, b"x");
@@ -4680,7 +4701,7 @@ mod tests {
             assert_eq!(unavailable.status(), StatusCode::SERVICE_UNAVAILABLE);
             assert!(!unavailable
                 .headers()
-                .contains_key(crate::daemon::RUNTIME_REVISION_HEADER));
+                .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
             assert_eq!(projection_counts(&db, &source.id)?, counts);
             db.execute_batch("DROP TRIGGER refuse_handoff_delete")?;
             // A failed Retry's rollback parked across the cleanup: past allocating its seq, or
@@ -4712,8 +4733,8 @@ mod tests {
             .expect("a resumed stop starts")
             .fail(
                 "codex",
-                &crate::acp::supervisor::SupervisorError::Acp(
-                    crate::acp::acp_client::AcpError::Spawn("boom".into()),
+                &aoe_core::acp::supervisor::SupervisorError::Acp(
+                    aoe_core::acp::acp_client::AcpError::Spawn("boom".into()),
                 ),
             );
             tokio::time::timeout(Duration::from_secs(10), entered).await??;
@@ -4722,7 +4743,7 @@ mod tests {
                     .replay_from(&source.id, 0)
                     .into_iter()
                     .filter(|(_, event)| {
-                        matches!(event, crate::acp::Event::AgentStartupError { .. })
+                        matches!(event, aoe_core::acp::Event::AgentStartupError { .. })
                     })
                     .count()
             };
@@ -4756,9 +4777,12 @@ mod tests {
             assert_eq!(projection_counts(&db, &stopped.id)?, control_counts);
             assert_eq!(new_events.highest_seq_checked(&source.id)?, 0);
             assert_eq!(structured_launches.load(Ordering::SeqCst), 0);
-            assert_eq!(crate::tmux::test_helpers::only_pane_id(&pane_name), pane_id);
             assert_eq!(
-                crate::process::process_birth_identity(terminal_pid)?,
+                aoe_core::tmux::test_helpers::only_pane_id(&pane_name),
+                pane_id
+            );
+            assert_eq!(
+                aoe_core::process::process_birth_identity(terminal_pid)?,
                 Some(terminal_birth)
             );
             assert_eq!(std::fs::read(&hooks)?, b"x");
@@ -4784,7 +4808,7 @@ mod tests {
             assert_eq!(response.status(), StatusCode::OK);
             assert!(response
                 .headers()
-                .contains_key(crate::daemon::RUNTIME_REVISION_HEADER));
+                .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
             assert_eq!(
                 storage
                     .load()?
@@ -4805,11 +4829,11 @@ mod tests {
     #[serial_test::serial]
     #[cfg(unix)]
     async fn disable_refuses_success_and_retains_unproven_retirement() -> anyhow::Result<()> {
-        use crate::acp::runner_lifecycle::test_support::FakeProcessControl;
-        use crate::process::worker_registry;
+        use aoe_core::acp::runner_lifecycle::test_support::FakeProcessControl;
+        use aoe_core::process::worker_registry;
         use std::time::Duration;
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_app_state(|state| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true
         })?;
         let project = tempfile::tempdir()?;
@@ -4820,8 +4844,8 @@ mod tests {
         row.view = View::Structured;
         row.source_profile = "default".into();
         row.command = "sleep 60".into();
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(
-            crate::tmux::Session::generate_name(&row.id, &row.title),
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+            aoe_core::tmux::Session::generate_name(&row.id, &row.title),
         );
         let mut child = tokio::process::Command::new("sleep")
             .arg("60")
@@ -4830,10 +4854,10 @@ mod tests {
             .spawn()?;
         let pid = child.id().expect("owned original runner");
         let birth =
-            crate::process::process_birth_identity(pid)?.expect("owned original runner birth");
+            aoe_core::process::process_birth_identity(pid)?.expect("owned original runner birth");
         let control = Arc::new(FakeProcessControl::default());
         control.immortal(pid);
-        let fingerprint = crate::process::process_birth_fingerprint(&birth);
+        let fingerprint = aoe_core::process::process_birth_fingerprint(&birth);
         let (state, gate, spawner, lease, _) =
             pending_handoff(&row, pid, control.clone(), Some(birth)).await;
         let original = lease
@@ -4843,7 +4867,7 @@ mod tests {
         assert_eq!(original.generation, lease.epoch());
         assert_eq!(original.birth_fingerprint, Some(fingerprint));
         assert_eq!(
-            crate::acp::runner_lifecycle::RunnerIdentity::from_record(
+            aoe_core::acp::runner_lifecycle::RunnerIdentity::from_record(
                 &worker_registry::load_strict(&row.id)?.unwrap(),
             ),
             original,
@@ -4869,7 +4893,7 @@ mod tests {
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         assert!(!response
             .headers()
-            .contains_key(crate::daemon::RUNTIME_REVISION_HEADER));
+            .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
         assert!(state.acp_supervisor.is_owned(&row.id).await);
         assert!(matches!(
             state.acp_supervisor.forget_session(&row.id),
@@ -4890,7 +4914,7 @@ mod tests {
             .find(|session| session.id == row.id)
             .unwrap()
             .is_structured());
-        let storage = crate::session::Storage::open_unwatched("default")?;
+        let storage = aoe_core::session::Storage::open_unwatched("default")?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
             let durable = storage
@@ -4931,7 +4955,7 @@ mod tests {
         assert!(terminal.lifecycle_reservation.is_none());
         assert_eq!(
             terminal.agent_pane.state,
-            crate::session::PanePresence::Alive
+            aoe_core::session::PanePresence::Alive
         );
         Ok(())
     }
@@ -4941,7 +4965,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_queued_enable_spawns_on_the_live_provider() {
-        let _tmp = crate::session::test_support::isolate_app_dir();
+        let _tmp = aoe_core::session::test_support::isolate_app_dir();
         let mut inst = Instance::new("claude", "/tmp/aoe-queued-enable");
         inst.source_profile = "default".into();
         inst.view = View::Structured;
@@ -4949,10 +4973,10 @@ mod tests {
         let id = inst.id.clone();
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![inst.clone()]);
         let (tx, mut routed) = tokio::sync::mpsc::unbounded_channel();
-        let launcher: crate::acp::supervisor::Launcher = Arc::new(move |config, _id| {
+        let launcher: aoe_core::acp::supervisor::Launcher = Arc::new(move |config, _id| {
             let _ = tx.send(config.provider_routing);
             Box::pin(async {
-                Err(crate::acp::acp_client::AcpError::Spawn(
+                Err(aoe_core::acp::acp_client::AcpError::Spawn(
                     "test launcher".into(),
                 ))
             })
@@ -4974,7 +4998,7 @@ mod tests {
         .await
         .unwrap();
         tokio::task::spawn_blocking(move || {
-            use crate::session::SessionStore;
+            use aoe_core::session::SessionStore;
             store.commit(&mut |rows, _| {
                 rows[0].agent_provider = Some("vertex".to_owned());
                 Ok(())
@@ -5005,9 +5029,9 @@ mod tests {
         let project = project.canonicalize().unwrap();
         let project = project.to_str().unwrap();
         if transcript {
-            let dir = home
-                .join(".claude/projects")
-                .join(crate::session::capture::encode_claude_project_path(project));
+            let dir = home.join(".claude/projects").join(
+                aoe_core::session::capture::encode_claude_project_path(project),
+            );
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join(format!("{SWITCHED_SID}.jsonl")), b"{}\n").unwrap();
         }
@@ -5088,8 +5112,8 @@ mod tests {
             // Not an import, so a load that fails starts a new conversation.
             ("unreadable", false, false, (Some(SWITCHED_SID), false)),
         ] {
-            let home = crate::session::test_support::isolate_app_dir();
-            let _ambient = crate::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
+            let home = aoe_core::session::test_support::isolate_app_dir();
+            let _ambient = aoe_core::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
             let row = terminal_claude_conversation(home.path(), transcript);
             if case == "unreadable" {
                 make_transcripts_unreadable(home.path());
@@ -5097,7 +5121,7 @@ mod tests {
             let (mut state, mut launches) = state_recording_launches(row.clone()).await;
             commit_switch(&state, &row).await;
             if restarted {
-                let mut stored = crate::session::Storage::open_unwatched("default")
+                let mut stored = aoe_core::session::Storage::open_unwatched("default")
                     .unwrap()
                     .load()
                     .unwrap()
@@ -5120,8 +5144,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn an_enable_imports_a_conversation_whose_transcript_it_cannot_read() {
-        let home = crate::session::test_support::isolate_app_dir();
-        let _ambient = crate::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        let _ambient = aoe_core::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
         let row = terminal_claude_conversation(home.path(), false);
         make_transcripts_unreadable(home.path());
         let (state, launches) = state_recording_launches(row.clone()).await;
@@ -5140,9 +5164,9 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn a_sandboxed_conversation_the_host_cannot_look_up_is_carried_unseen() {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let mut row = terminal_claude_conversation(home.path(), false);
-        crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+        aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
         row.sandbox_store_generation = 0;
 
         assert_eq!(
@@ -5154,8 +5178,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_second_click_on_the_switch_starts_nothing() {
-        let home = crate::session::test_support::isolate_app_dir();
-        let _ambient = crate::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        let _ambient = aoe_core::session::test_support::EnvGuard::unset(&["CLAUDE_CONFIG_DIR"]);
         let row = terminal_claude_conversation(home.path(), true);
         let (state, launches) = state_recording_launches(row.clone()).await;
         let click = || acp_enable(State(state.clone()), Path(row.id.clone()));
@@ -5169,7 +5193,7 @@ mod tests {
 
         // The tick reaps a worker that has no registry record, and the fake launch writes none.
         let _runner =
-            crate::acp::supervisor::test_support::save_agent_record(&row.id, "claude", true);
+            aoe_core::acp::supervisor::test_support::save_agent_record(&row.id, "claude", true);
         reconciler_tick(&state).await;
         assert_eq!(*launches.lock().unwrap(), one_start, "next tick");
         assert_eq!(startup_errors(&state, &row.id), Vec::<String>::new());
@@ -5182,7 +5206,7 @@ mod tests {
             .replay_from(id, 0)
             .into_iter()
             .filter_map(|(_, event)| match event {
-                crate::acp::Event::AgentStartupError { message, .. } => Some(message),
+                aoe_core::acp::Event::AgentStartupError { message, .. } => Some(message),
                 _ => None,
             })
             .collect()
@@ -5200,10 +5224,10 @@ mod tests {
         assert_eq!(adopted.effective_profile(), "work");
     }
 
-    fn asserted_claude_binding(sid: &str, cwd: &str) -> crate::session::ConversationBinding {
-        crate::session::ConversationBinding {
+    fn asserted_claude_binding(sid: &str, cwd: &str) -> aoe_core::session::ConversationBinding {
+        aoe_core::session::ConversationBinding {
             session_id: sid.into(),
-            execution: Some(crate::session::ExecutionBinding {
+            execution: Some(aoe_core::session::ExecutionBinding {
                 agent: "claude".into(),
                 stores: vec!["/tmp/claude-store".into()],
                 configuration: Vec::new(),
@@ -5212,7 +5236,7 @@ mod tests {
                 filesystem: "host".into(),
                 exported_default_store: None,
             }),
-            provenance: crate::session::ConversationProvenance::Asserted,
+            provenance: aoe_core::session::ConversationProvenance::Asserted,
             transcript_path: None,
         }
     }
@@ -5232,7 +5256,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn the_command_selector_conflicts_only_beside_a_conversation_aoe_holds() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let selects = "claude --resume old-id";
         let held = || Some("sid-aoe".to_string());
         let pinned = ResumeIntent::Use("sid-aoe".into());
@@ -5265,7 +5289,7 @@ mod tests {
         let status = response.status();
         let code = response
             .headers()
-            .get(crate::daemon::ERROR_CODE_HEADER)
+            .get(aoe_core::daemon::ERROR_CODE_HEADER)
             .map(|value| value.to_str().unwrap().to_string());
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
         let Some(code) = code else {
@@ -5293,18 +5317,18 @@ mod tests {
     #[serial_test::serial]
     async fn a_sandbox_that_cannot_start_refuses_the_switch_and_keeps_structured_view(
     ) -> anyhow::Result<()> {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
+            aoe_core::session::test_support::failing_container_runtime(home.path());
         let project = tempfile::tempdir()?;
         let mut row = structured_claude_row("sandboxed", project.path().to_str().unwrap(), None);
-        crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+        aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
         row.resume_intent = ResumeIntent::Use("sid-earlier".into());
         row.resume_binding = Some(asserted_claude_binding(
             "sid-earlier",
             project.path().to_str().unwrap(),
         ));
-        crate::session::test_support::write_fake_shared_credential(
+        aoe_core::session::test_support::write_fake_shared_credential(
             &home.path().join(".claude/sandbox-v2/.credentials.json"),
         );
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
@@ -5325,7 +5349,7 @@ mod tests {
             !std::fs::read_to_string(&calls)?.is_empty(),
             "the runtime was asked to start the container"
         );
-        let stored = crate::session::Storage::open_unwatched("default")?
+        let stored = aoe_core::session::Storage::open_unwatched("default")?
             .load()?
             .into_iter()
             .find(|r| r.id == row.id)
@@ -5340,13 +5364,14 @@ mod tests {
     #[serial_test::serial]
     async fn a_host_credential_only_the_structured_launch_forwards_does_not_admit_the_switch(
     ) -> anyhow::Result<()> {
-        let home = crate::session::test_support::isolate_app_dir();
-        let _env = crate::session::test_support::EnvGuard::set(&[("ANTHROPIC_API_KEY", "sk-host")]);
+        let home = aoe_core::session::test_support::isolate_app_dir();
+        let _env =
+            aoe_core::session::test_support::EnvGuard::set(&[("ANTHROPIC_API_KEY", "sk-host")]);
         let (_runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
+            aoe_core::session::test_support::failing_container_runtime(home.path());
         let project = tempfile::tempdir()?;
         let mut row = structured_claude_row("sandboxed", project.path().to_str().unwrap(), None);
-        crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+        aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
         row.resume_intent = ResumeIntent::Use("sid-earlier".into());
         row.resume_binding = Some(asserted_claude_binding(
             "sid-earlier",
@@ -5366,7 +5391,7 @@ mod tests {
         let (status, body) = response_json(response).await?;
         assert_eq!(status, StatusCode::CONFLICT, "{body}");
         assert_eq!(body["error"], "sandbox_login_required", "{body}");
-        let stored = crate::session::Storage::open_unwatched("default")?
+        let stored = aoe_core::session::Storage::open_unwatched("default")?
             .load()?
             .into_iter()
             .find(|r| r.id == row.id)
@@ -5392,11 +5417,11 @@ mod tests {
     async fn unattested_conversation_switches_only_to_a_fresh_one(
         probe_failed: bool,
     ) -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_app_state(|state| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true
         })?;
-        crate::session::config::update_config(|config| {
+        aoe_core::session::config::update_config(|config| {
             config
                 .session
                 .agent_command_override
@@ -5414,8 +5439,8 @@ mod tests {
         if probe_failed {
             row.resume_probe_failed_sid = row.agent_session_id.clone();
         }
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(
-            crate::tmux::Session::generate_name(&row.id, &row.title),
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+            aoe_core::tmux::Session::generate_name(&row.id, &row.title),
         );
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
         let state =
@@ -5432,7 +5457,7 @@ mod tests {
             }
         };
         let stored = || -> anyhow::Result<Instance> {
-            Ok(crate::session::Storage::open_unwatched("default")?
+            Ok(aoe_core::session::Storage::open_unwatched("default")?
                 .load()?
                 .into_iter()
                 .find(|r| r.id == row.id)
@@ -5462,9 +5487,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_sandboxed_conversation_no_worker_loaded_switches_back() -> anyhow::Result<()> {
-        let home = crate::session::test_support::isolate_app_dir();
+        let home = aoe_core::session::test_support::isolate_app_dir();
         let (_runtime, _calls) =
-            crate::session::test_support::failing_container_runtime(home.path());
+            aoe_core::session::test_support::failing_container_runtime(home.path());
         let project = tempfile::tempdir()?;
         // (case, import marker, last assigned id, switches back)
         let cases = [
@@ -5482,11 +5507,11 @@ mod tests {
                     project.path().to_str().unwrap(),
                     Some(SWITCHED_SID),
                 );
-                crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+                aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
                 row.agent_session_id = Some(SWITCHED_SID.into());
                 row.import_pending = *import;
                 // Owes no launch, so the switch needs no container.
-                row.archived_at = Some(crate::time::Timestamp::now());
+                row.archived_at = Some(aoe_core::time::Timestamp::now());
                 row
             })
             .collect();
@@ -5498,7 +5523,7 @@ mod tests {
                 state.acp_event_store.record(
                     &row.id,
                     1,
-                    &crate::acp::Event::AcpSessionAssigned {
+                    &aoe_core::acp::Event::AcpSessionAssigned {
                         acp_session_id: sid.into(),
                     },
                 )?;
@@ -5513,7 +5538,7 @@ mod tests {
             .await
             .into_response();
             let (status, body) = response_json(response).await?;
-            let stored = crate::session::Storage::open_unwatched("default")?
+            let stored = aoe_core::session::Storage::open_unwatched("default")?
                 .load()?
                 .into_iter()
                 .find(|r| r.id == row.id)
@@ -5538,15 +5563,15 @@ mod tests {
     #[serial_test::serial]
     async fn the_pre_flight_removes_the_source_container_only_when_stopped() -> anyhow::Result<()> {
         for running in [true, false] {
-            let home = crate::session::test_support::isolate_app_dir();
-            let (_runtime, calls) = crate::session::test_support::existing_container_runtime(
+            let home = aoe_core::session::test_support::isolate_app_dir();
+            let (_runtime, calls) = aoe_core::session::test_support::existing_container_runtime(
                 home.path(),
                 "claude",
                 running,
             );
             let project = tempfile::tempdir()?;
             let mut row = structured_claude_row("rebound", project.path().to_str().unwrap(), None);
-            crate::session::test_support::sandbox_needing_login(home.path(), &mut row);
+            aoe_core::session::test_support::sandbox_needing_login(home.path(), &mut row);
             row.agent_name = Some("codex".into());
             row.terminal_rebind_pending = true;
             crate::server::test_support::seed_instances_on_disk_for_test(
@@ -5572,7 +5597,7 @@ mod tests {
                 panic!("running {running}: the fake runtime creates nothing");
             };
             assert_eq!(
-                error.is::<crate::session::DestinationContainerDeferred>(),
+                error.is::<aoe_core::session::DestinationContainerDeferred>(),
                 running,
                 "running {running}: {error:#}"
             );
@@ -5591,7 +5616,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn switch_refuses_a_plan_that_changed_after_the_check() -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir()?;
         let path = project.path().to_str().unwrap();
         let row = structured_claude_row("raced plan", path, None);
@@ -5619,13 +5644,13 @@ mod tests {
         .await
         .into_response();
         assert_eq!(
-            response.headers().get(crate::daemon::ERROR_CODE_HEADER),
+            response.headers().get(aoe_core::daemon::ERROR_CODE_HEADER),
             Some(&axum::http::HeaderValue::from_static("plan_changed"))
         );
         let (status, json) = response_json(response).await?;
         assert_eq!(status, StatusCode::CONFLICT, "{json}");
         assert_eq!(json["error"], "plan_changed");
-        let stored = crate::session::Storage::open_unwatched("default")?.load()?;
+        let stored = aoe_core::session::Storage::open_unwatched("default")?.load()?;
         let stored = stored.iter().find(|r| r.id == row.id).unwrap();
         assert_eq!(stored.view, View::Structured);
         assert!(stored.terminal_handoff.is_none());
@@ -5638,7 +5663,7 @@ mod tests {
     #[serial_test::serial]
     async fn a_storage_error_is_reported_as_a_switch_only_when_one_is_in_flight(
     ) -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir()?;
         let path = project.path().to_str().unwrap();
         let bound = |title: &str, sid: &str| {
@@ -5651,7 +5676,7 @@ mod tests {
         let unreserved = bound("reservation refused", "sid-refused");
         let mut pending = bound("pending", "sid-pending");
         pending.terminal_handoff = Some(Box::new(
-            crate::session::test_support::launch_owed_handoff(&pending),
+            aoe_core::session::test_support::launch_owed_handoff(&pending),
         ));
         let rows = vec![row.clone(), unreserved.clone(), pending.clone()];
         crate::server::test_support::seed_instances_on_disk_for_test("default", rows.clone());
@@ -5673,8 +5698,8 @@ mod tests {
         let retried = switch(&pending).await.into_response();
         state.acp_event_store.test_set_unavailable(false);
         // A directory where the title lock goes fails the reservation before it writes anything.
-        let title_lock =
-            crate::session::get_app_dir()?.join(format!(".session-title-{}.lock", unreserved.id));
+        let title_lock = aoe_core::session::get_app_dir()?
+            .join(format!(".session-title-{}.lock", unreserved.id));
         std::fs::create_dir_all(&title_lock)?;
         let refused = switch(&unreserved).await.into_response();
         std::fs::remove_dir(&title_lock)?;
@@ -5686,7 +5711,7 @@ mod tests {
             assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
             assert!(response
                 .headers()
-                .get(crate::daemon::ERROR_CODE_HEADER)
+                .get(aoe_core::daemon::ERROR_CODE_HEADER)
                 .is_none());
             let body = axum::body::to_bytes(response.into_body(), usize::MAX).await?;
             assert_eq!(&body[..], message.as_bytes());
@@ -5694,7 +5719,7 @@ mod tests {
         let (status, json) = response_json(retried).await?;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{json}");
         assert_eq!(json["error"], "handoff_pending");
-        let stored = crate::session::Storage::open_unwatched("default")?.load()?;
+        let stored = aoe_core::session::Storage::open_unwatched("default")?.load()?;
         for row in [&row, &unreserved] {
             let stored = stored.iter().find(|r| r.id == row.id).unwrap();
             assert_eq!(stored.view, View::Structured, "{}", row.title);
@@ -5713,14 +5738,14 @@ mod tests {
     #[serial_test::serial]
     async fn a_superseded_handoff_ends_and_preserves_newer_lifecycle_ownership(
     ) -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir()?;
         let path = project.path().to_str().unwrap();
         let stale = |title| {
             let mut row = structured_claude_row(title, path, Some("sid-stale"));
             row.lifecycle_generation = 3;
             row.terminal_handoff = Some(Box::new(
-                crate::session::test_support::launch_owed_handoff(&row),
+                aoe_core::session::test_support::launch_owed_handoff(&row),
             ));
             row.lifecycle_generation = 5;
             row.status = Status::Starting;
@@ -5733,9 +5758,9 @@ mod tests {
         purging.status = Status::Idle;
         let old_intent = purging.terminal_handoff.take();
         purging.try_acquire_lifecycle_reservation(
-            crate::session::LifecycleOperation::Purge,
+            aoe_core::session::LifecycleOperation::Purge,
             Instance::LIFECYCLE_RESERVATION_TTL,
-            crate::time::Timestamp::now(),
+            aoe_core::time::Timestamp::now(),
         )?;
         purging.terminal_handoff = old_intent;
         let rows = vec![open, archived, purging];
@@ -5747,7 +5772,7 @@ mod tests {
 
         for mode in [HandoffRecovery::Maintenance, HandoffRecovery::Startup] {
             recover_pending_terminal_handoffs(&state, mode).await;
-            let stored = crate::session::Storage::open_unwatched("default")?.load()?;
+            let stored = aoe_core::session::Storage::open_unwatched("default")?.load()?;
             for (before, disk_status, runtime_status) in [
                 (&rows[0], Status::Error, Status::Error),
                 (&rows[1], Status::Error, Status::Error),
@@ -5783,14 +5808,14 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_switch_does_not_adopt_a_live_pane_without_a_receipt() -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
-        let _store = crate::session::test_support::EnvGuard::set(&[(
+        let _store = aoe_core::session::test_support::EnvGuard::set(&[(
             "CLAUDE_CONFIG_DIR",
             home.join(".claude"),
         )]);
         let argv = home.join("claude-argv");
-        let _claude = crate::session::test_support::install_login_shell_path_command(
+        let _claude = aoe_core::session::test_support::install_login_shell_path_command(
             &home,
             "claude",
             &format!(
@@ -5798,7 +5823,7 @@ mod tests {
                 argv.display()
             ),
         );
-        crate::session::config::update_app_state(|state| {
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true
         })?;
         let project = tempfile::tempdir()?;
@@ -5809,14 +5834,17 @@ mod tests {
         );
         row.command = "claude".into();
         row.agent_session_id = Some("sid-held".into());
-        let name = crate::tmux::Session::generate_name(&row.id, &row.title);
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(name.clone());
+        let name = aoe_core::tmux::Session::generate_name(&row.id, &row.title);
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(name.clone());
         let mut args: Vec<String> = ["new-session", "-d", "-s", &name, "sleep 600"]
             .map(String::from)
             .into();
-        crate::tmux::utils::append_pane_base_index_args(&mut args, &name);
-        assert!(crate::tmux::tmux_command().args(&args).status()?.success());
-        let live = crate::tmux::first_pane_id(&name);
+        aoe_core::tmux::utils::append_pane_base_index_args(&mut args, &name);
+        assert!(aoe_core::tmux::tmux_command()
+            .args(&args)
+            .status()?
+            .success());
+        let live = aoe_core::tmux::first_pane_id(&name);
         assert!(live.is_some());
         crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
         let state = crate::server::test_support::build_test_app_state_impl_with_event_store(
@@ -5824,7 +5852,7 @@ mod tests {
             Vec::new(),
             Vec::new(),
             None,
-            Some(Arc::new(crate::acp::event_store::EventStore::open(
+            Some(Arc::new(aoe_core::acp::event_store::EventStore::open(
                 &project.path().join("events.db"),
                 100,
             )?)),
@@ -5845,7 +5873,7 @@ mod tests {
             let body = axum::body::to_bytes(response.into_body(), 8192).await?;
             assert_eq!(status, StatusCode::CONFLICT, "{body:?}");
             assert!(std::str::from_utf8(&body)?.contains("close it when safe"));
-            let stored = crate::session::Storage::open_unwatched("default")?
+            let stored = aoe_core::session::Storage::open_unwatched("default")?
                 .load()?
                 .into_iter()
                 .find(|r| r.id == row.id)
@@ -5853,7 +5881,7 @@ mod tests {
             assert_eq!(stored.view, View::Structured);
             assert_eq!(stored.lifecycle_generation, row.lifecycle_generation);
             assert!(stored.terminal_handoff.is_none());
-            assert_eq!(crate::tmux::first_pane_id(&name), live);
+            assert_eq!(aoe_core::tmux::first_pane_id(&name), live);
         }
         let cached = find_instance(&state, &row.id).await.unwrap();
         assert_ne!(cached.status, Status::Error);
@@ -5865,23 +5893,23 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn the_check_matches_the_switch_and_fresh_never_resumes() -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         // A resume resolves the row's own `claude` on PATH and its store under HOME, so neither
         // may come from the host.
         let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
-        let _store = crate::session::test_support::EnvGuard::set(&[(
+        let _store = aoe_core::session::test_support::EnvGuard::set(&[(
             "CLAUDE_CONFIG_DIR",
             home.join(".claude"),
         )]);
-        let _claude = crate::session::test_support::install_login_shell_path_command(
+        let _claude = aoe_core::session::test_support::install_login_shell_path_command(
             &home,
             "claude",
             "#!/bin/sh\nexec sleep 60\n",
         );
-        crate::session::config::update_app_state(|state| {
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true
         })?;
-        crate::session::config::update_config(|config| {
+        aoe_core::session::config::update_config(|config| {
             config
                 .session
                 .agent_command_override
@@ -5935,8 +5963,8 @@ mod tests {
         let _panes: Vec<_> = rows
             .iter()
             .map(|row| {
-                crate::tmux::test_helpers::TmuxTestSession::from_name(
-                    crate::tmux::Session::generate_name(&row.id, &row.title),
+                aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+                    aoe_core::tmux::Session::generate_name(&row.id, &row.title),
                 )
             })
             .collect();
@@ -5944,7 +5972,7 @@ mod tests {
         let state = crate::server::test_support::build_test_app_state(rows.clone());
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
         let stored = |row: &Instance| -> anyhow::Result<Instance> {
-            let rows = crate::session::Storage::open_unwatched("default")?.load()?;
+            let rows = aoe_core::session::Storage::open_unwatched("default")?.load()?;
             Ok(rows.into_iter().find(|r| r.id == row.id).unwrap())
         };
         // A fresh launch mints its own id; keeping the old one means it resumed.
@@ -6017,8 +6045,9 @@ mod tests {
 
         // A durable fresh choice survives a reservation that no request drives.
         let (native, expected) = load_handoff_row(&state, "default", &recovered.id).await?;
-        let driver =
-            Arc::new(crate::session::try_acquire_terminal_handoff_driver(&recovered.id)?.unwrap());
+        let driver = Arc::new(
+            aoe_core::session::try_acquire_terminal_handoff_driver(&recovered.id)?.unwrap(),
+        );
         let floor = state.acp_event_store.highest_seq_checked(&recovered.id)?;
         let reserve_state = state.clone();
         drop(
@@ -6063,7 +6092,7 @@ mod tests {
         ] {
             let (native, expected) = load_handoff_row(&state, "default", &row.id).await?;
             let driver =
-                Arc::new(crate::session::try_acquire_terminal_handoff_driver(&row.id)?.unwrap());
+                Arc::new(aoe_core::session::try_acquire_terminal_handoff_driver(&row.id)?.unwrap());
             let floor = state.acp_event_store.highest_seq_checked(&row.id)?;
             let reserve_state = state.clone();
             drop(
@@ -6135,25 +6164,25 @@ mod tests {
     async fn switch_with_a_captured_earlier_worker(
         body: &'static [u8],
     ) -> anyhow::Result<(bool, Instance)> {
-        use crate::acp::runner_lifecycle::test_support::FakeProcessControl;
-        use crate::acp::supervisor::test_support::{recording_gated_launcher, Gate};
+        use aoe_core::acp::runner_lifecycle::test_support::FakeProcessControl;
+        use aoe_core::acp::supervisor::test_support::{recording_gated_launcher, Gate};
         use std::sync::atomic::Ordering;
         use std::time::Duration;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let home = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
-        let _store = crate::session::test_support::EnvGuard::set(&[(
+        let _store = aoe_core::session::test_support::EnvGuard::set(&[(
             "CLAUDE_CONFIG_DIR",
             home.join(".claude"),
         )]);
-        let _claude = crate::session::test_support::install_login_shell_path_command(
+        let _claude = aoe_core::session::test_support::install_login_shell_path_command(
             &home,
             "claude",
             "#!/bin/sh\nexec sleep 60\n",
         );
-        crate::session::config::update_app_state(|state| {
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true
         })?;
-        crate::session::config::update_config(|config| {
+        aoe_core::session::config::update_config(|config| {
             config
                 .session
                 .agent_command_override
@@ -6170,15 +6199,15 @@ mod tests {
             .spawn()?;
         let pid = child.id().expect("owned original runner");
         let birth =
-            crate::process::process_birth_identity(pid)?.expect("owned original runner birth");
+            aoe_core::process::process_birth_identity(pid)?.expect("owned original runner birth");
         let control = Arc::new(FakeProcessControl::default());
         control.immortal(pid);
         let project = tempfile::tempdir()?;
         let mut row =
             structured_claude_row("earlier captured", project.path().to_str().unwrap(), None);
         row.agent_session_id = Some("sid-earlier".into());
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(
-            crate::tmux::Session::generate_name(&row.id, &row.title),
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(
+            aoe_core::tmux::Session::generate_name(&row.id, &row.title),
         );
         let gate = Gate::default();
         let (launcher, deleted) =
@@ -6186,7 +6215,7 @@ mod tests {
         let (state, spawner, lease) =
             handoff_producer_with_launcher(&row, control.clone(), None, launcher).await;
         tokio::time::timeout(Duration::from_secs(5), gate.entered.notified()).await?;
-        let record = crate::process::worker_registry::load_strict(&row.id)?.unwrap();
+        let record = aoe_core::process::worker_registry::load_strict(&row.id)?.unwrap();
         assert_eq!(record.stored_acp_session_id.as_deref(), Some("sid-earlier"));
 
         let disabling = acp_disable(
@@ -6227,7 +6256,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{json}");
         let _ = spawner.await?;
         tokio::time::timeout(Duration::from_secs(10), state.runtime.work.drain()).await?;
-        let stored = crate::session::Storage::open_unwatched("default")?
+        let stored = aoe_core::session::Storage::open_unwatched("default")?
             .load()?
             .into_iter()
             .find(|r| r.id == row.id)

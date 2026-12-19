@@ -4,9 +4,9 @@ use std::io::Write as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::process::Command;
 
-use agent_of_empires::session::smart_rename;
-use agent_of_empires::session::{Instance, Storage};
-use agent_of_empires::tmux;
+use aoe_core::session::smart_rename;
+use aoe_core::session::{Instance, Storage};
+use aoe_core::tmux;
 use serial_test::serial;
 use tempfile::TempDir;
 
@@ -79,7 +79,7 @@ fn install_fake_claude(title: &str) -> FakeAgent {
 
 /// Seed a terminal session without depending on the host's user manager.
 fn seed_instance(title: &str) -> Instance {
-    disable_systemd_scopes(&agent_of_empires::session::get_app_dir().expect("app dir"));
+    disable_systemd_scopes(&aoe_core::session::get_app_dir().expect("app dir"));
     let storage = Storage::new_unwatched("default").expect("storage");
     let mut inst = Instance::new(title, "/tmp");
     inst.tool = "claude".to_string();
@@ -151,7 +151,7 @@ fn reload_title(id: &str) -> (String, bool) {
 #[serial]
 async fn renames_civ_named_terminal_session_from_first_turn() {
     if !tmux_available() {
-        agent_of_empires::test_require::skip_or_fail("tmux not on PATH");
+        aoe_core::test_require::skip_or_fail("tmux not on PATH");
         return;
     }
     let _home = setup_temp_home();

@@ -1,11 +1,11 @@
 //! Profile rename against real profile directories. Create, delete and name
 //! validation are covered by the unit tests in `session::mod`.
 
-use agent_of_empires::session::{
+use anyhow::Result;
+use aoe_core::session::{
     create_profile, list_profiles, rename_profile, set_default_profile, Config, GroupTree,
     Instance, Storage,
 };
-use anyhow::Result;
 use serial_test::serial;
 
 use crate::common::setup_temp_home;
@@ -16,7 +16,7 @@ use crate::common::setup_temp_home;
 #[serial]
 fn rename_profile_moves_sessions_and_tracks_the_default() -> Result<()> {
     let _temp = setup_temp_home();
-    agent_of_empires::migrations::run_migrations()?;
+    aoe_core::migrations::run_migrations()?;
 
     create_profile("primary")?;
     create_profile("other")?;

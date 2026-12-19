@@ -9,14 +9,14 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Result};
 
 use crate::cli::serve::{daemon_status, try_lock_serve, DaemonStatus};
-use crate::migrations::progress::{fit_width, ConsoleProgress, Event, Reporter};
+use aoe_core::migrations::progress::{fit_width, ConsoleProgress, Event, Reporter};
 
 /// Run startup migrations. When a managed daemon blocks them and a person is
 /// at the terminal, offer `aoe serve --restart`, which also migrates.
 pub async fn run_offering_restart(reporter: Option<Reporter>, interactive: bool) -> Result<()> {
-    let outcome = crate::migrations::run_migrations_with(reporter.clone());
+    let outcome = aoe_core::migrations::run_migrations_with(reporter.clone());
     resolve_blocked_migration(outcome, interactive, &LocalDaemon, || {
-        crate::migrations::run_migrations_with(reporter)
+        aoe_core::migrations::run_migrations_with(reporter)
     })
     .await
 }
@@ -52,10 +52,10 @@ impl RestartPrompt for LocalDaemon {
     }
 
     async fn report_refusal(&self) {
-        if crate::acp::client::discovery::discover_env().is_some() {
+        if aoe_core::acp::client::discovery::discover_env().is_some() {
             return;
         }
-        if let Ok(socket) = crate::daemon::host_transport::local_socket_path() {
+        if let Ok(socket) = aoe_core::daemon::host_transport::local_socket_path() {
             send_replaced_binary_report(&socket, REPORT_TIMEOUT).await;
         }
     }
@@ -71,15 +71,15 @@ pub(crate) async fn send_replaced_binary_report(socket: &Path, timeout: Duration
         return;
     };
     let Ok(report) = serde_json::to_value(ReplacedBinaryReport {
-        schema_version: crate::migrations::current_schema_version(),
+        schema_version: aoe_core::migrations::current_schema_version(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
-        build_version: crate::build_info::build_version().to_string(),
+        build_version: aoe_core::build_info::build_version().to_string(),
         exe,
     }) else {
         return;
     };
     let send = async {
-        crate::daemon::local_unix_client(socket)?
+        aoe_core::daemon::local_unix_client(socket)?
             .report_replaced_binary(&report)
             .await
     };
@@ -102,7 +102,7 @@ pub(crate) async fn resolve_blocked_migration(
     let Err(error) = outcome else {
         return Ok(());
     };
-    let blocked = error.is::<crate::migrations::DaemonBlocksMigration>();
+    let blocked = error.is::<aoe_core::migrations::DaemonBlocksMigration>();
     if !blocked || !offer_allowed(interactive, daemon.managed()) || !daemon.confirm()? {
         if blocked {
             daemon.report_refusal().await;
@@ -115,7 +115,7 @@ pub(crate) async fn resolve_blocked_migration(
 
 pub(crate) fn offer_allowed(interactive: bool, managed: bool) -> bool {
     let autostart_disabled = crate::cli::daemon_start::autostart_disabled();
-    let remote = crate::acp::client::discovery::discover_env().is_some();
+    let remote = aoe_core::acp::client::discovery::discover_env().is_some();
     should_offer_restart(interactive, autostart_disabled, remote, managed)
 }
 
@@ -203,7 +203,7 @@ pub fn stderr_reporter() -> Reporter {
     let tty = std::io::stderr().is_terminal();
     let renderer = Arc::new(Mutex::new(StderrRenderer::new(tty)));
     Arc::new(move |event: Event| {
-        let width = crate::terminal::get_size().map_or(FALLBACK_WIDTH, |(w, _)| w as usize);
+        let width = aoe_core::terminal::get_size().map_or(FALLBACK_WIDTH, |(w, _)| w as usize);
         let out =
             renderer
                 .lock()
@@ -252,18 +252,22 @@ fn refuse_while_daemon_runs(status: DaemonStatus) -> Result<()> {
 
 pub async fn run(args: &MigrateArgs) -> Result<()> {
     refuse_while_daemon_runs(daemon_status())?;
-    let transaction = crate::daemon::lifecycle::Transaction::acquire().await?;
+    let transaction = aoe_core::daemon::lifecycle::Transaction::acquire().await?;
     let Some(serve_lock) = try_lock_serve()? else {
         bail!("an aoe serve daemon is starting; retry `aoe migrate` once it is stopped");
     };
-    crate::migrations::ensure_schema_supported()?;
+    aoe_core::migrations::ensure_schema_supported()?;
     if let Some(source) = &args.restore_purge_journal {
         anyhow::ensure!(
             args.confirm_complete_original_authority,
             "Explicit complete original authority confirmation is required"
         );
         crate::cli::serve::with_inactive_serve_state(&transaction, Some(&serve_lock), |serve| {
-            crate::session::purge_owners::restore_from_complete_backup(source, &transaction, serve)
+            aoe_core::session::purge_owners::restore_from_complete_backup(
+                source,
+                &transaction,
+                serve,
+            )
         })?;
         eprintln!(
             "{PREFIX}restored complete original purge authority; no cleanup effects were run"
@@ -276,12 +280,16 @@ pub async fn run(args: &MigrateArgs) -> Result<()> {
             "Explicit complete original authority confirmation is required"
         );
         crate::cli::serve::with_inactive_serve_state(&transaction, Some(&serve_lock), |serve| {
-            crate::tmux::tool_retirement::restore_from_complete_backup(source, &transaction, serve)
+            aoe_core::tmux::tool_retirement::restore_from_complete_backup(
+                source,
+                &transaction,
+                serve,
+            )
         })?;
         eprintln!("{PREFIX}restored complete original tool retirement authority; no process effects were run");
         return Ok(());
     }
-    if !crate::migrations::has_pending_migrations() {
+    if !aoe_core::migrations::has_pending_migrations() {
         eprintln!("{PREFIX}data schema is current; retrying any deferred migration work");
     }
     let deferred = Arc::new(Mutex::new(BTreeSet::new()));
@@ -293,7 +301,7 @@ pub async fn run(args: &MigrateArgs) -> Result<()> {
         }
         stderr(event);
     });
-    crate::migrations::run_migrations_under_exclusion(
+    aoe_core::migrations::run_migrations_under_exclusion(
         Some(reporter),
         true,
         &transaction,
@@ -313,7 +321,7 @@ pub async fn run(args: &MigrateArgs) -> Result<()> {
             "Native history isolation remains pending for sandbox IDs [{sandboxes}]. Address the blockers reported above, then run `aoe migrate` again."
         );
     }
-    match crate::migrations::v027_isolate_sandbox_stores::sessions_on_shared_store()? {
+    match aoe_core::migrations::v027_isolate_sandbox_stores::sessions_on_shared_store()? {
         0 => eprintln!("{PREFIX}migrations complete"),
         left => eprintln!("{PREFIX}migrations complete, except {left} sandboxed session(s) still on a shared agent store"),
     }
@@ -323,7 +331,7 @@ pub async fn run(args: &MigrateArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::RestartPrompt;
-    use crate::migrations::DaemonBlocksMigration;
+    use aoe_core::migrations::DaemonBlocksMigration;
     use serde_json::json;
     use std::cell::Cell;
     use std::path::Path;
@@ -448,7 +456,7 @@ mod tests {
                 assert_eq!(report["exe"], json!(std::env::current_exe().unwrap()));
                 assert_eq!(
                     report["schema_version"],
-                    crate::migrations::current_schema_version()
+                    aoe_core::migrations::current_schema_version()
                 );
             }
         }
@@ -457,8 +465,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_remote_target_gets_no_report_of_the_local_binary() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let socket = crate::daemon::host_transport::local_socket_path().unwrap();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let socket = aoe_core::daemon::host_transport::local_socket_path().unwrap();
         std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
         let (server, mut received) =
             report_listener(&socket, Some(axum::http::StatusCode::NO_CONTENT));
@@ -508,7 +516,7 @@ mod tests {
             unsafe {
                 std::env::remove_var("AOE_DAEMON_URL");
                 if flag {
-                    crate::acp::client::discovery::export_daemon_url("https://remote.example");
+                    aoe_core::acp::client::discovery::export_daemon_url("https://remote.example");
                 } else {
                     std::env::set_var("AOE_DAEMON_URL", "https://remote.example");
                 }
@@ -554,10 +562,10 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn explicit_migrate_fails_until_the_running_sandbox_stops() {
-        use crate::migrations::v033_isolate_sandbox_content::{
+        use aoe_core::migrations::v033_isolate_sandbox_content::{
             install_test_reconcile_probes, roots_ready,
         };
-        use crate::session::config::container_config;
+        use aoe_core::session::config::container_config;
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
 
@@ -565,15 +573,15 @@ mod tests {
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .unwrap();
-        let _environment = crate::session::test_support::isolate_app_dir_at(temporary.path());
+        let _environment = aoe_core::session::test_support::isolate_app_dir_at(temporary.path());
         let home = dirs::home_dir().unwrap();
-        let app = crate::session::get_app_dir().unwrap();
+        let app = aoe_core::session::get_app_dir().unwrap();
         let project = temporary.path().join("project");
         fs::create_dir_all(&project).unwrap();
-        let mut instance = crate::session::Instance::new("codex", project.to_str().unwrap());
+        let mut instance = aoe_core::session::Instance::new("codex", project.to_str().unwrap());
         instance.tool = "codex".to_owned();
         instance.sandbox_store_generation = 2;
-        let config = crate::session::Config::default();
+        let config = aoe_core::session::Config::default();
         let roots = container_config::sandbox_content_roots(
             "codex",
             None,
@@ -595,10 +603,10 @@ mod tests {
         .unwrap();
         fs::write(
             app.join(".schema_version"),
-            crate::migrations::current_schema_version().to_string(),
+            aoe_core::migrations::current_schema_version().to_string(),
         )
         .unwrap();
-        crate::session::purge_owners::initialize(&app).unwrap();
+        aoe_core::session::purge_owners::initialize(&app).unwrap();
 
         let probes = install_test_reconcile_probes(|_| Ok(true), |_| Ok(true), |_| Ok(Vec::new()));
         let args = super::MigrateArgs::default();

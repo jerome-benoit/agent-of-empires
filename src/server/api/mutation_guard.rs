@@ -5,9 +5,9 @@ use axum::http::request::Parts;
 use axum::response::Response;
 
 use super::{api_error_with_code_header, AppState};
-use crate::daemon::ApiErrorCode;
 use crate::server::auth::{handler_elevated, AuthenticatedBrowserSession};
 use crate::server::principal::{authorize, Capability, Principal};
+use aoe_core::daemon::ApiErrorCode;
 
 async fn mutation_gate(
     state: &AppState,

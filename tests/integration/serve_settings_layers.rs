@@ -2,7 +2,7 @@
 //! served profile over machine-wide, and a plain save lands where it reads.
 
 use agent_of_empires::server::test_support::{build_router_for_test, build_test_app_state};
-use agent_of_empires::session::{self, Config};
+use aoe_core::session::{self, Config};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request, StatusCode};

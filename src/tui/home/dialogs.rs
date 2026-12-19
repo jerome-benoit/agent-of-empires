@@ -33,7 +33,7 @@ impl HomeView {
 
     /// Record the worker's detection, so the wizard does not probe on the UI
     /// thread when it opens.
-    pub fn set_detection(&mut self, detection: crate::acp::quickstart::Detection) {
+    pub fn set_detection(&mut self, detection: aoe_core::acp::quickstart::Detection) {
         self.detection = detection;
     }
 
@@ -55,7 +55,7 @@ impl HomeView {
 
     /// Show pending setting notices one at a time, oldest first. A key the schema lacks is
     /// skipped here and left in `state.toml`.
-    pub fn show_setting_notices(&mut self, notices: Vec<crate::session::config::SettingNotice>) {
+    pub fn show_setting_notices(&mut self, notices: Vec<aoe_core::session::config::SettingNotice>) {
         self.setting_notices = notices
             .into_iter()
             .filter(|notice| setting_notice_text(notice).is_some())
@@ -75,7 +75,7 @@ impl HomeView {
         }
         self.setting_notice_dismiss = None;
         let key = self.setting_notices.remove(0).key;
-        if let Err(error) = crate::session::config::update_app_state(|state| {
+        if let Err(error) = aoe_core::session::config::update_app_state(|state| {
             state.setting_notices.retain(|notice| notice.key != key);
         }) {
             tracing::warn!(target: "tui.home", %key, %error, "could not clear a dismissed setting notice");
@@ -94,7 +94,7 @@ impl HomeView {
     /// Settings and the dashboard can answer the question too, so stop asking once one has.
     pub(super) fn drop_telemetry_ask_if_answered(&mut self) {
         if self.telemetry_ask
-            && crate::session::config::AppStateConfig::load()
+            && aoe_core::session::config::AppStateConfig::load()
                 .is_ok_and(|state| state.has_responded_to_telemetry)
         {
             self.telemetry_ask = false;
@@ -183,7 +183,7 @@ impl HomeView {
                     && !inst.is_trashed()
                     && !matches!(
                         inst.status,
-                        crate::session::Status::Creating | crate::session::Status::Deleting
+                        aoe_core::session::Status::Creating | aoe_core::session::Status::Deleting
                     )
                     && (!cityhall || inst.is_structured())
             })
@@ -210,7 +210,7 @@ impl HomeView {
             return;
         }
         let profile = self.config_profile();
-        match crate::session::projects::load_merged(&profile) {
+        match aoe_core::session::projects::load_merged(&profile) {
             Ok(projects) if projects.is_empty() => {
                 self.projects_dialog =
                     Some(ProjectsDialog::new_adding(&profile).with_tools(&self.dialog_tools()));
@@ -258,7 +258,7 @@ impl HomeView {
                 ))
             } else if matches!(
                 inst.status,
-                crate::session::Status::Deleting | crate::session::Status::Creating
+                aoe_core::session::Status::Deleting | aoe_core::session::Status::Creating
             ) {
                 Some((
                     "Session Busy",
@@ -303,7 +303,7 @@ impl HomeView {
                 inst.title.clone(),
                 taken
                     .iter()
-                    .map(crate::session::projects::canonical_key)
+                    .map(aoe_core::session::projects::canonical_key)
                     .collect::<Vec<_>>(),
                 // The session's own profile, not the view's filter: a session
                 // belongs to one profile and its registry is that profile's.
@@ -313,11 +313,12 @@ impl HomeView {
             return;
         };
 
-        let options: Vec<crate::session::Project> = crate::session::projects::load_merged(&profile)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|p| !taken.contains(&crate::session::projects::canonical_key(&p.path)))
-            .collect();
+        let options: Vec<aoe_core::session::Project> =
+            aoe_core::session::projects::load_merged(&profile)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|p| !taken.contains(&aoe_core::session::projects::canonical_key(&p.path)))
+                .collect();
 
         self.attach_project_dialog = Some(AttachProjectDialog::new(id, title, options));
     }
@@ -330,7 +331,7 @@ impl HomeView {
     pub(in crate::tui) fn finish_add_project(
         &mut self,
         id: &str,
-        project: &crate::session::Project,
+        project: &aoe_core::session::Project,
     ) {
         self.info_dialog = Some(
             match self.add_project_to_session(id, std::path::Path::new(&project.path)) {
@@ -348,8 +349,8 @@ impl HomeView {
     }
 }
 
-fn setting_notice_text(notice: &crate::session::config::SettingNotice) -> Option<String> {
-    use crate::session::config::settings_schema::{descriptor, WidgetKind};
+fn setting_notice_text(notice: &aoe_core::session::config::SettingNotice) -> Option<String> {
+    use aoe_core::session::config::settings_schema::{descriptor, WidgetKind};
     let (section, field) = notice.key.split_once('.')?;
     let descriptor = descriptor(section, field)?;
     let shown = |value: &str| match &descriptor.widget {

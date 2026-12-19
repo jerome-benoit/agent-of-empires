@@ -10,9 +10,9 @@ use serde::{Deserialize, Serialize};
 
 use super::api_error_with_code_header;
 use super::mutation_guard::ElevatedMutationGuard;
-use crate::daemon::ApiErrorCode;
 use crate::server::principal::{authorize, Capability, Principal};
 use crate::server::state::AppState;
+use aoe_core::daemon::ApiErrorCode;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ReplacedBinaryReport {
@@ -34,7 +34,7 @@ impl Default for ReplacedBinary {
     fn default() -> Self {
         Self {
             held: None,
-            last_id: crate::util::now_ms(),
+            last_id: aoe_core::util::now_ms(),
             restarting: false,
             restart_failure: None,
         }
@@ -91,7 +91,7 @@ pub async fn report_replaced_binary(
     if !authorize(principal.as_deref(), Capability::ReportReplacedBinary) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let newer = report.schema_version > crate::migrations::current_schema_version();
+    let newer = report.schema_version > aoe_core::migrations::current_schema_version();
     let file = if newer {
         runnable_file(report.exe.clone()).await
     } else {
@@ -174,8 +174,8 @@ async fn status_with(
         app_version: report.app_version,
         build_version: report.build_version,
         schema_version: report.schema_version,
-        daemon_build_version: crate::build_info::build_version().to_string(),
-        daemon_schema_version: crate::migrations::current_schema_version(),
+        daemon_build_version: aoe_core::build_info::build_version().to_string(),
+        daemon_schema_version: aoe_core::migrations::current_schema_version(),
         can_restart,
         restarting,
         restart_failure,
@@ -378,12 +378,12 @@ mod tests {
     #[serial_test::serial]
     async fn report_is_local_only_validated_and_surfaced_by_about() {
         let home = tempfile::tempdir().unwrap();
-        let _home = crate::session::test_support::isolate_app_dir_at(home.path());
+        let _home = aoe_core::session::test_support::isolate_app_dir_at(home.path());
         let bins = tempfile::tempdir().unwrap();
         let good = file_with_mode(bins.path(), "aoe-new", 0o755);
         let other = file_with_mode(bins.path(), "aoe-other", 0o755);
         let no_exec = file_with_mode(bins.path(), "aoe-no-exec", 0o644);
-        let current = crate::migrations::current_schema_version();
+        let current = aoe_core::migrations::current_schema_version();
         let state = crate::server::test_support::build_test_app_state_with_policy(
             Vec::new(),
             vec!["localhost".into()],
@@ -440,7 +440,7 @@ mod tests {
                 "app_version": "9.9.9",
                 "build_version": "new-build",
                 "schema_version": current + 1,
-                "daemon_build_version": crate::build_info::build_version(),
+                "daemon_build_version": aoe_core::build_info::build_version(),
                 "daemon_schema_version": current,
                 "can_restart": false,
                 "restarting": false,
@@ -452,11 +452,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn report_ids_start_from_the_clock_and_change_only_for_another_binary_or_file() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let bins = tempfile::tempdir().unwrap();
         let good = file_with_mode(bins.path(), "aoe-new", 0o755);
         let other = file_with_mode(bins.path(), "aoe-other", 0o755);
-        let before = crate::util::now_ms();
+        let before = aoe_core::util::now_ms();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let local = Principal::LocalPeer { uid: 0 };
         let mut ids = Vec::new();
@@ -489,7 +489,7 @@ mod tests {
     #[serial_test::serial]
     async fn can_restart_needs_an_idle_replayable_launch_of_a_runnable_binary_on_a_writable_daemon()
     {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let bins = tempfile::tempdir().unwrap();
         let exe = file_with_mode(bins.path(), "aoe-new", 0o755);
         let gone = bins.path().join("aoe-gone");
@@ -572,7 +572,7 @@ mod tests {
         let status = response.status().as_u16();
         let error = response
             .headers()
-            .get(crate::daemon::ERROR_CODE_HEADER)
+            .get(aoe_core::daemon::ERROR_CODE_HEADER)
             .map_or("", |code| code.to_str().unwrap())
             .to_string();
         let spawned = spawned.lock().unwrap().clone();
@@ -582,7 +582,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn restart_refuses_unless_the_displayed_report_is_idle_replayable_and_runnable() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let bins = tempfile::tempdir().unwrap();
         let exe = file_with_mode(bins.path(), "aoe-new", 0o755);
         let gone = bins.path().join("aoe-gone");
@@ -614,7 +614,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn restart_spawns_the_reported_binary_and_records_a_refused_exit_against_its_report() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let bins = tempfile::tempdir().unwrap();
         let exe = file_with_mode(bins.path(), "aoe-new", 0o755);
         let state = crate::server::test_support::build_test_app_state(Vec::new());

@@ -108,7 +108,7 @@ pub(crate) fn select_endpoint(source: &ReadRequestSource) -> Result<SelectedEndp
     let sends_credentials = token.is_some()
         || std::env::var("AOE_DAEMON_PASSPHRASE").is_ok_and(|secret| !secret.trim().is_empty());
     if !secure
-        && !crate::daemon::is_loopback_host(request.uri().host().unwrap_or(""))
+        && !aoe_core::daemon::is_loopback_host(request.uri().host().unwrap_or(""))
         && sends_credentials
     {
         return Err(ReadFailure::pre("invalid_endpoint"));
@@ -407,8 +407,10 @@ mod tests {
             ),
         ];
         for (url, token, phrase, explicit, expected, expected_header) in cases {
-            let _env =
-                crate::session::test_support::EnvGuard::set(&[("AOE_DAEMON_PASSPHRASE", phrase)]);
+            let _env = aoe_core::session::test_support::EnvGuard::set(&[(
+                "AOE_DAEMON_PASSPHRASE",
+                phrase,
+            )]);
             let source = ReadRequestSource {
                 explicit_url: explicit.then(|| url.into()),
                 env_url: (!explicit).then(|| OsString::from(url)),

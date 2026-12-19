@@ -1,8 +1,8 @@
 //! Runs `session::conversation_summary` for a Session of this Daemon and publishes the result.
 
-use crate::acp::state::Event;
 use crate::server::AppState;
-use crate::session::conversation_summary::{
+use aoe_core::acp::state::Event;
+use aoe_core::session::conversation_summary::{
     build_summary_prompt, delta_meets_threshold, extract_transcript_delta, last_summary,
     resolve_summary_agent, sanitize_summary,
 };
@@ -83,7 +83,7 @@ pub async fn try_conversation_summary(
         return;
     };
 
-    let resolved = crate::session::config::repo_config::resolve_config_with_repo_or_warn(
+    let resolved = aoe_core::session::config::repo_config::resolve_config_with_repo_or_warn(
         &profile,
         &config_path,
     );
@@ -133,7 +133,7 @@ pub async fn try_conversation_summary(
         let Ok(_permit) = state.summary_semaphore.acquire().await else {
             return;
         };
-        crate::session::smart_rename::run_oneshot(
+        aoe_core::session::smart_rename::run_oneshot(
             &session_id,
             &profile,
             &argv,

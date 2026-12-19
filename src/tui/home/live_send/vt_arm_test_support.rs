@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::tmux::vt::VtChannel;
+use aoe_core::tmux::vt::VtChannel;
 
 static ARM_COUNTER: AtomicU64 = AtomicU64::new(0);
 

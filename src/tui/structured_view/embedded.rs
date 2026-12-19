@@ -23,10 +23,10 @@ use super::{
     apply_ws_burst, drain_plugin_toast, handle_terminal_event, render, set_toast, setup_view,
     PluginPoll, PromptDraft, ViewSetup,
 };
-use crate::acp::client::WsMessage;
-use crate::daemon::DaemonEndpoint;
-use crate::daemon::WsError;
 use crate::tui::styles::Theme;
+use aoe_core::acp::client::WsMessage;
+use aoe_core::daemon::DaemonEndpoint;
+use aoe_core::daemon::WsError;
 
 /// One event surfaced by [`EmbeddedView::next_event`], applied by
 /// [`EmbeddedView::apply_event`]. The two-phase shape exists for
@@ -43,7 +43,7 @@ const RETAINED_REFRESH_INTERVAL: std::time::Duration = std::time::Duration::from
 struct RetainedTextCache {
     width: u16,
     theme: Theme,
-    roots: Option<crate::acp::session_paths::SessionPathRoots>,
+    roots: Option<aoe_core::acp::session_paths::SessionPathRoots>,
     message_day: Option<(jiff::tz::TimeZone, jiff::civil::Date)>,
     text: ratatui::text::Text<'static>,
 }
@@ -53,15 +53,15 @@ pub struct RetainedView {
     session_id: String,
     source_profile: String,
     generation: u64,
-    session_info: crate::acp::session_paths::SessionViewInfo,
+    session_info: aoe_core::acp::session_paths::SessionViewInfo,
     rediscover: bool,
     state: Option<StructuredViewState>,
-    unfinished_outputs: Vec<crate::acp::transcript::UnfinishedToolOutput>,
+    unfinished_outputs: Vec<aoe_core::acp::transcript::UnfinishedToolOutput>,
     text_cache: Option<RetainedTextCache>,
     load: Option<tokio::task::JoinHandle<()>>,
     /// A changed transcript, with the daemon's message time setting when it was read.
     result: tokio::sync::oneshot::Receiver<
-        Result<Option<(crate::acp::client::http::RetainedReplay, Option<bool>)>, String>,
+        Result<Option<(aoe_core::acp::client::http::RetainedReplay, Option<bool>)>, String>,
     >,
     known_highest: Option<u64>,
     known_identity: Option<String>,
@@ -75,18 +75,18 @@ pub struct RetainedView {
 }
 
 impl RetainedView {
-    pub fn new(endpoint: Option<DaemonEndpoint>, inst: &crate::session::Instance) -> Self {
+    pub fn new(endpoint: Option<DaemonEndpoint>, inst: &aoe_core::session::Instance) -> Self {
         let (_, result) = tokio::sync::oneshot::channel();
         let now = Instant::now();
         let mut view = Self {
             session_id: inst.id.clone(),
             source_profile: inst.source_profile.clone(),
             generation: inst.lifecycle_generation,
-            session_info: crate::acp::session_paths::SessionViewInfo {
+            session_info: aoe_core::acp::session_paths::SessionViewInfo {
                 title: inst.title.clone(),
                 tool: inst.tool.clone(),
                 acp_agent: inst.agent_name.clone().filter(|name| !name.is_empty()),
-                paths: crate::acp::session_paths::SessionPathRoots {
+                paths: aoe_core::acp::session_paths::SessionPathRoots {
                     id: inst.id.clone(),
                     project_path: inst
                         .pre_trash_project_path
@@ -100,7 +100,7 @@ impl RetainedView {
                         .workspace_info
                         .iter()
                         .flat_map(|info| &info.repos)
-                        .map(|repo| crate::acp::session_paths::WorkspaceRepoRoot {
+                        .map(|repo| aoe_core::acp::session_paths::WorkspaceRepoRoot {
                             name: repo.name.clone(),
                             source_path: repo.source_path.clone(),
                         })
@@ -134,7 +134,7 @@ impl RetainedView {
     }
 
     fn connect(&mut self, endpoint: DaemonEndpoint) -> Result<()> {
-        let http = crate::acp::client::HttpClient::new(endpoint.clone())?;
+        let http = aoe_core::acp::client::HttpClient::new(endpoint.clone())?;
         if let Some(state) = self.state.as_mut() {
             state.endpoint = endpoint;
             state.http = http;
@@ -152,7 +152,7 @@ impl RetainedView {
     fn start_read(&mut self) -> bool {
         self.next_read = Instant::now() + RETAINED_REFRESH_INTERVAL;
         if self.rediscover {
-            let connected = crate::acp::client::discover()
+            let connected = aoe_core::acp::client::discover()
                 .map_err(anyhow::Error::from)
                 .and_then(|endpoint| self.connect(endpoint));
             if let Err(error) = connected {
@@ -197,13 +197,13 @@ impl RetainedView {
                 Ok(Some((replay?, show_times)))
             }
             .await
-            .map_err(|error: crate::acp::client::HttpError| error.to_string());
+            .map_err(|error: aoe_core::acp::client::HttpError| error.to_string());
             let _ = tx.send(read);
         }));
         false
     }
 
-    pub fn matches(&self, inst: &crate::session::Instance) -> bool {
+    pub fn matches(&self, inst: &aoe_core::session::Instance) -> bool {
         inst.is_trashed()
             && self.session_id == inst.id
             && self.source_profile == inst.source_profile
@@ -452,14 +452,14 @@ impl EmbeddedView {
     /// handoff without a live connection.
     #[cfg(test)]
     pub(crate) fn for_test(session_id: &str) -> Self {
-        let endpoint = crate::daemon::DaemonEndpoint::new(
+        let endpoint = aoe_core::daemon::DaemonEndpoint::new(
             // Port 1 is never served, so a submit refuses offline instead of hitting a real daemon.
             "http://127.0.0.1:1".into(),
             None,
-            crate::daemon::Source::Env,
+            aoe_core::daemon::Source::Env,
         );
         let http =
-            crate::acp::client::HttpClient::new(endpoint.clone()).expect("fake endpoint client");
+            aoe_core::acp::client::HttpClient::new(endpoint.clone()).expect("fake endpoint client");
         Self {
             state: crate::tui::structured_view::StructuredViewState::new(
                 session_id.into(),
@@ -486,7 +486,7 @@ impl EmbeddedView {
     pub(crate) fn offer_commands_for_test(&mut self, names: &[&str]) {
         self.state.transcript.available_commands = names
             .iter()
-            .map(|name| crate::acp::state::AvailableCommand {
+            .map(|name| aoe_core::acp::state::AvailableCommand {
                 name: (*name).to_string(),
                 description: String::new(),
                 accepts_input: false,
@@ -750,9 +750,9 @@ mod retained_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn retained_reader_recovers_initialization_and_uses_feed_path_roots() {
-        use crate::acp::state::{DiffPreview, Event, ToolCall};
-        let _app = crate::session::test_support::isolate_app_dir();
-        let _discovery = crate::session::test_support::EnvGuard::unset(&[
+        use aoe_core::acp::state::{DiffPreview, Event, ToolCall};
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        let _discovery = aoe_core::session::test_support::EnvGuard::unset(&[
             "AOE_DAEMON_URL",
             "AOE_DAEMON_TOKEN",
             "AOE_DAEMON_PASSPHRASE",
@@ -767,20 +767,21 @@ mod retained_tests {
             .unwrap();
         repo.commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])
             .unwrap();
-        crate::git::GitWorktree::new(main.clone())
+        aoe_core::git::GitWorktree::new(main.clone())
             .unwrap()
             .create_worktree("retained-paths", &original, true, None)
             .unwrap();
-        let mut inst = crate::session::Instance::new("retained paths", original.to_str().unwrap());
-        inst.worktree_info = Some(crate::session::WorktreeInfo {
+        let mut inst =
+            aoe_core::session::Instance::new("retained paths", original.to_str().unwrap());
+        inst.worktree_info = Some(aoe_core::session::WorktreeInfo {
             branch: "retained-paths".into(),
             main_repo_path: main.to_string_lossy().into_owned(),
             managed_by_aoe: true,
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             base_branch: None,
         });
         let state = crate::server::test_support::build_test_app_state(vec![inst.clone()]);
-        let at = crate::time::Timestamp::from_unix_secs(100).unwrap();
+        let at = aoe_core::time::Timestamp::from_unix_secs(100).unwrap();
         state
             .acp_event_store
             .record(
@@ -823,8 +824,8 @@ mod retained_tests {
             .unwrap();
         inst.trash();
         assert!(matches!(
-            crate::session::trash::relocate_worktree_to_trash(&mut inst),
-            crate::session::trash::RelocateOutcome::Relocated { .. },
+            aoe_core::session::trash::relocate_worktree_to_trash(&mut inst),
+            aoe_core::session::trash::RelocateOutcome::Relocated { .. },
         ));
         assert!(!original.exists());
         assert_eq!(inst.pre_trash_project_path.as_deref(), original.to_str());
@@ -842,13 +843,13 @@ mod retained_tests {
             Some(DaemonEndpoint::new(
                 url.clone(),
                 None,
-                crate::daemon::Source::Env,
+                aoe_core::daemon::Source::Env,
             )),
             None,
             Some(DaemonEndpoint::new(
                 "not a URL".into(),
                 None,
-                crate::daemon::Source::Env,
+                aoe_core::daemon::Source::Env,
             )),
         ] {
             let mut view = RetainedView::new(endpoint, &inst);
@@ -862,7 +863,7 @@ mod retained_tests {
                 );
             }
             let _endpoint =
-                crate::session::test_support::EnvGuard::set(&[("AOE_DAEMON_URL", &url)]);
+                aoe_core::session::test_support::EnvGuard::set(&[("AOE_DAEMON_URL", &url)]);
             if view.load.is_none() {
                 view.next_read = Instant::now();
                 view.tick();
@@ -904,19 +905,19 @@ mod retained_tests {
 
     #[test]
     fn retained_painted_cells_match_copy_across_styled_graphemes() {
-        use crate::acp::state::Event;
+        use aoe_core::acp::state::Event;
         use ratatui::style::Modifier;
         use unicode_segmentation::UnicodeSegmentation;
         for prefix in ["ﾊﾟ", "♥️", "e\u{301}"] {
-            let inst = crate::session::Instance::new("styled copy", "/tmp");
+            let inst = aoe_core::session::Instance::new("styled copy", "/tmp");
             let endpoint = DaemonEndpoint::new(
                 "http://127.0.0.1:1".into(),
                 None,
-                crate::daemon::Source::Env,
+                aoe_core::daemon::Source::Env,
             );
-            let http = crate::acp::client::HttpClient::new(endpoint.clone()).unwrap();
+            let http = aoe_core::acp::client::HttpClient::new(endpoint.clone()).unwrap();
             let mut state = StructuredViewState::new(inst.id.clone(), endpoint, http, None);
-            let mut model = crate::acp::transcript::TranscriptModel::new();
+            let mut model = aoe_core::acp::transcript::TranscriptModel::new();
             model.apply_event(
                 1,
                 &Event::AgentMessageChunk {
@@ -968,18 +969,18 @@ mod retained_tests {
 
     #[test]
     fn retained_projection_tracks_width_theme_and_path_roots() {
-        use crate::acp::state::{DiffPreview, Event, ToolCall};
+        use aoe_core::acp::state::{DiffPreview, Event, ToolCall};
         use ratatui::style::Color;
-        let inst = crate::session::Instance::new("projection", "/repo");
+        let inst = aoe_core::session::Instance::new("projection", "/repo");
         let endpoint = DaemonEndpoint::new(
             "http://127.0.0.1:1".into(),
             None,
-            crate::daemon::Source::Env,
+            aoe_core::daemon::Source::Env,
         );
-        let http = crate::acp::client::HttpClient::new(endpoint.clone()).unwrap();
+        let http = aoe_core::acp::client::HttpClient::new(endpoint.clone()).unwrap();
         let mut state = StructuredViewState::new(inst.id.clone(), endpoint, http, None);
-        let mut model = crate::acp::transcript::TranscriptModel::new();
-        let at = crate::time::Timestamp::from_unix_secs(100).unwrap();
+        let mut model = aoe_core::acp::transcript::TranscriptModel::new();
+        let at = aoe_core::time::Timestamp::from_unix_secs(100).unwrap();
         model.apply_event(
             1,
             &Event::ToolCallStarted {
@@ -1023,7 +1024,7 @@ mod retained_tests {
             (80, Color::Cyan, true),
         ] {
             view.state.as_mut().unwrap().path_roots =
-                relative.then(|| crate::acp::session_paths::SessionPathRoots {
+                relative.then(|| aoe_core::acp::session_paths::SessionPathRoots {
                     id: inst.id.clone(),
                     project_path: "/repo".into(),
                     main_repo_path: None,
@@ -1061,18 +1062,18 @@ mod retained_tests {
 
     #[test]
     fn trash_home_reaches_history_beyond_u16_lines() {
-        let inst = crate::session::Instance::new("large retained", "/tmp");
+        let inst = aoe_core::session::Instance::new("large retained", "/tmp");
         let endpoint = DaemonEndpoint::new(
             "http://127.0.0.1:1".into(),
             None,
-            crate::daemon::Source::Env,
+            aoe_core::daemon::Source::Env,
         );
-        let http = crate::acp::client::HttpClient::new(endpoint.clone()).unwrap();
+        let http = aoe_core::acp::client::HttpClient::new(endpoint.clone()).unwrap();
         let mut state = StructuredViewState::new(inst.id.clone(), endpoint, http, None);
-        let mut model = crate::acp::transcript::TranscriptModel::new();
+        let mut model = aoe_core::acp::transcript::TranscriptModel::new();
         model.apply_event(
             1,
-            &crate::acp::state::Event::AgentMessageChunk {
+            &aoe_core::acp::state::Event::AgentMessageChunk {
                 text: format!(
                     "oldest retained text\n\n{}newest retained text",
                     "line\n\n".repeat(70_000)
@@ -1099,19 +1100,19 @@ mod retained_tests {
 
     #[test]
     fn retained_tool_output_is_readable_and_copyable_without_preview_limits() {
-        use crate::acp::state::{Event, ToolCall};
+        use aoe_core::acp::state::{Event, ToolCall};
         for kind in ["execute", "read", "edit", "delete", "unknown"] {
             for failed in [false, true] {
-                let inst = crate::session::Instance::new("retained output", "/tmp");
+                let inst = aoe_core::session::Instance::new("retained output", "/tmp");
                 let endpoint = DaemonEndpoint::new(
                     "http://127.0.0.1:1".into(),
                     None,
-                    crate::daemon::Source::Env,
+                    aoe_core::daemon::Source::Env,
                 );
-                let http = crate::acp::client::HttpClient::new(endpoint.clone()).unwrap();
+                let http = aoe_core::acp::client::HttpClient::new(endpoint.clone()).unwrap();
                 let mut state = StructuredViewState::new(inst.id.clone(), endpoint, http, None);
-                let mut model = crate::acp::transcript::TranscriptModel::new();
-                let at = crate::time::Timestamp::from_unix_secs(100).unwrap();
+                let mut model = aoe_core::acp::transcript::TranscriptModel::new();
+                let at = aoe_core::time::Timestamp::from_unix_secs(100).unwrap();
                 model.apply_event(
                     1,
                     &Event::ToolCallStarted {
@@ -1125,7 +1126,7 @@ mod retained_tests {
                             parent_tool_call_id: None,
                             memory_recall: None,
                             diffs: if kind == "edit" {
-                                vec![crate::acp::state::DiffPreview {
+                                vec![aoe_core::acp::state::DiffPreview {
                                     path: "/tmp/retained.txt".into(),
                                     old_text: Some("before".into()),
                                     new_text: Some("changed\n".repeat(30) + "DIFF-END"),
@@ -1143,10 +1144,10 @@ mod retained_tests {
                     + "OUTPUT-END";
                 let blocks = if kind == "unknown" {
                     vec![
-                        crate::acp::state::ToolOutputBlock::Text {
+                        aoe_core::acp::state::ToolOutputBlock::Text {
                             text: output.clone(),
                         },
-                        crate::acp::state::ToolOutputBlock::Image {
+                        aoe_core::acp::state::ToolOutputBlock::Image {
                             mime_type: "image/png".into(),
                             data: Some("BINARY-NOT-TEXT".into()),
                             uri: None,
@@ -1226,7 +1227,7 @@ mod retained_tests {
 
     #[test]
     fn retained_media_completion_preserves_text_fallback() {
-        use crate::acp::state::{Event, ToolOutputBlock};
+        use aoe_core::acp::state::{Event, ToolOutputBlock};
         let image = ToolOutputBlock::Image {
             mime_type: "image/png".into(),
             data: Some("BINARY-HIDDEN".into()),
@@ -1282,15 +1283,15 @@ mod retained_tests {
         ];
         for (blocks, final_text, expected) in cases {
             for failed in [false, true] {
-                let inst = crate::session::Instance::new("retained media", "/tmp");
+                let inst = aoe_core::session::Instance::new("retained media", "/tmp");
                 let endpoint = DaemonEndpoint::new(
                     "http://127.0.0.1:1".into(),
                     None,
-                    crate::daemon::Source::Env,
+                    aoe_core::daemon::Source::Env,
                 );
-                let http = crate::acp::client::HttpClient::new(endpoint.clone()).unwrap();
+                let http = aoe_core::acp::client::HttpClient::new(endpoint.clone()).unwrap();
                 let mut state = StructuredViewState::new(inst.id.clone(), endpoint, http, None);
-                let mut model = crate::acp::transcript::TranscriptModel::new();
+                let mut model = aoe_core::acp::transcript::TranscriptModel::new();
                 model.apply_event(
                     1,
                     &Event::ToolCallContent {
@@ -1305,7 +1306,7 @@ mod retained_tests {
                         is_error: failed,
                         content: final_text.into(),
                         output: blocks.clone(),
-                        completed_at: crate::time::Timestamp::now(),
+                        completed_at: aoe_core::time::Timestamp::now(),
                         async_subagent: false,
                     },
                 );
@@ -1355,12 +1356,12 @@ mod retained_tests {
     async fn retained_empty_history_does_not_hide_known_loss() {
         for empty in [false, true] {
             for incomplete in [false, true] {
-                let inst = crate::session::Instance::new("retained state", "/tmp");
-                let mut model = crate::acp::transcript::TranscriptModel::new();
+                let inst = aoe_core::session::Instance::new("retained state", "/tmp");
+                let mut model = aoe_core::acp::transcript::TranscriptModel::new();
                 if !empty {
                     model.apply_event(
                         1,
-                        &crate::acp::state::Event::AgentMessageChunk {
+                        &aoe_core::acp::state::Event::AgentMessageChunk {
                             text: "retained message".into(),
                             message_id: None,
                         },
@@ -1372,7 +1373,7 @@ mod retained_tests {
                 view.load = Some(tokio::spawn(async {}));
                 let highest_seq = model.last_seq();
                 tx.send(Ok(Some((
-                    crate::acp::client::http::RetainedReplay {
+                    aoe_core::acp::client::http::RetainedReplay {
                         transcript: model.into_retained(),
                         highest_seq,
                         coverage: if highest_seq == 0 {
@@ -1420,9 +1421,9 @@ mod retained_tests {
 
     #[tokio::test]
     async fn retained_snapshot_exposes_unfinished_and_orphan_output() {
-        use crate::acp::state::{Event, ToolCall};
+        use aoe_core::acp::state::{Event, ToolCall};
         for started in [false, true] {
-            let inst = crate::session::Instance::new("unfinished", "/tmp");
+            let inst = aoe_core::session::Instance::new("unfinished", "/tmp");
             let id = inst.id.clone();
             let state = crate::server::test_support::build_test_app_state(vec![inst.clone()]);
             if started {
@@ -1438,7 +1439,7 @@ mod retained_tests {
                                 kind: "execute".into(),
                                 args_preview: "{}".into(),
                                 prompt: None,
-                                started_at: crate::time::Timestamp::now(),
+                                started_at: aoe_core::time::Timestamp::now(),
                                 parent_tool_call_id: None,
                                 memory_recall: None,
                                 diffs: Vec::new(),
@@ -1473,7 +1474,7 @@ mod retained_tests {
             let endpoint = DaemonEndpoint::new(
                 format!("http://{}", listener.local_addr().unwrap()),
                 None,
-                crate::daemon::Source::Env,
+                aoe_core::daemon::Source::Env,
             );
             let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
             let mut view = RetainedView::new(Some(endpoint), &inst);
@@ -1513,9 +1514,9 @@ mod retained_tests {
 
     #[tokio::test]
     async fn retained_reader_acquires_late_stop_without_remount() {
-        use crate::acp::state::{Event, ToolCall};
+        use aoe_core::acp::state::{Event, ToolCall};
         for summary_races in [false, true] {
-            let mut inst = crate::session::Instance::new("late retained output", "/tmp");
+            let mut inst = aoe_core::session::Instance::new("late retained output", "/tmp");
             inst.trash();
             let id = inst.id.clone();
             let state = crate::server::test_support::build_test_app_state(vec![inst.clone()]);
@@ -1531,7 +1532,7 @@ mod retained_tests {
                             kind: "execute".into(),
                             args_preview: "{}".into(),
                             prompt: None,
-                            started_at: crate::time::Timestamp::now(),
+                            started_at: aoe_core::time::Timestamp::now(),
                             parent_tool_call_id: None,
                             memory_recall: None,
                             diffs: Vec::new(),
@@ -1573,7 +1574,7 @@ mod retained_tests {
             let endpoint = DaemonEndpoint::new(
                 format!("http://{}", listener.local_addr().unwrap()),
                 None,
-                crate::daemon::Source::Env,
+                aoe_core::daemon::Source::Env,
             );
             let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
             let mut view = RetainedView::new(Some(endpoint), &inst);
@@ -1656,16 +1657,16 @@ mod retained_tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn retained_refresh_preserves_content_on_failure_and_replaces_reset_history() {
-        use crate::acp::state::Event;
+        use aoe_core::acp::state::Event;
         use axum::{middleware, response::IntoResponse};
         use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-        let _app = crate::session::test_support::isolate_app_dir();
-        let _discovery = crate::session::test_support::EnvGuard::unset(&[
+        let _app = aoe_core::session::test_support::isolate_app_dir();
+        let _discovery = aoe_core::session::test_support::EnvGuard::unset(&[
             "AOE_DAEMON_URL",
             "AOE_DAEMON_TOKEN",
             "AOE_DAEMON_PASSPHRASE",
         ]);
-        let inst = crate::session::Instance::new("refresh transitions", "/tmp");
+        let inst = aoe_core::session::Instance::new("refresh transitions", "/tmp");
         let id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state(vec![inst.clone()]);
         for seq in 1..=2 {
@@ -1697,7 +1698,7 @@ mod retained_tests {
                     if failing.load(Ordering::SeqCst) {
                         StatusCode::SERVICE_UNAVAILABLE.into_response()
                     } else {
-                        let query = axum::extract::Query::<crate::acp::protocol::ReplayQuery>::try_from_uri(request.uri()).unwrap().0;
+                        let query = axum::extract::Query::<aoe_core::acp::protocol::ReplayQuery>::try_from_uri(request.uri()).unwrap().0;
                         if query.since != u64::MAX {
                             full_reads.fetch_add(1, Ordering::SeqCst);
                         }
@@ -1709,10 +1710,12 @@ mod retained_tests {
         let endpoint = DaemonEndpoint::new(
             format!("http://{}", listener.local_addr().unwrap()),
             None,
-            crate::daemon::Source::Env,
+            aoe_core::daemon::Source::Env,
         );
-        let _endpoint =
-            crate::session::test_support::EnvGuard::set(&[("AOE_DAEMON_URL", &endpoint.base_url)]);
+        let _endpoint = aoe_core::session::test_support::EnvGuard::set(&[(
+            "AOE_DAEMON_URL",
+            &endpoint.base_url,
+        )]);
         let replacement_app = app.clone();
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let mut view = RetainedView::new(Some(endpoint), &inst);
@@ -1777,7 +1780,7 @@ mod retained_tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let replacement_url = format!("http://{}", listener.local_addr().unwrap());
         let _replacement =
-            crate::session::test_support::EnvGuard::set(&[("AOE_DAEMON_URL", &replacement_url)]);
+            aoe_core::session::test_support::EnvGuard::set(&[("AOE_DAEMON_URL", &replacement_url)]);
         let replacement = tokio::spawn(async move {
             axum::serve(listener, replacement_app).await.unwrap();
         });
@@ -1895,7 +1898,7 @@ mod retained_tests {
                 get(
                     |Path(id): Path<String>,
                      axum::extract::Query(query): axum::extract::Query<
-                        crate::acp::protocol::ReplayQuery,
+                        aoe_core::acp::protocol::ReplayQuery,
                     >,
                      State(started): State<Arc<tokio::sync::Notify>>| async move {
                         use axum::response::IntoResponse;
@@ -1920,11 +1923,11 @@ mod retained_tests {
         let endpoint = DaemonEndpoint::new(
             format!("http://{}", listener.local_addr().unwrap()),
             None,
-            crate::daemon::Source::Env,
+            aoe_core::daemon::Source::Env,
         );
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let mut inst = crate::session::Instance::new("retained", "/tmp");
-        inst.trashed_at = Some(crate::time::Timestamp::now());
+        let mut inst = aoe_core::session::Instance::new("retained", "/tmp");
+        inst.trashed_at = Some(aoe_core::time::Timestamp::now());
         for id in ["obsolete", "refresh"] {
             inst.id = id.into();
             let mut obsolete = RetainedView::new(Some(endpoint.clone()), &inst);

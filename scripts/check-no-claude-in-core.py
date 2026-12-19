@@ -5,11 +5,11 @@ Claude support moves to the Claude plugin. Once it has, `claude`, `claudeCode`
 and `CLAUDE_` must not reappear in the core trees below. The match is
 case-insensitive, so it also catches `Claude` in prose.
 
-Scanned: tracked files under src/, web/src/, docker/ and acp-worker/.
+Scanned: tracked files under src/, aoe-core/src/, web/src/, docker/ and acp-worker/.
 
 Allowlist (the only places Claude may stay):
-  - src/migrations/                  immutable migrations rewrite persisted Claude data
-  - src/telemetry/sanitize.rs        model-family bucket for Anthropic model names
+  - aoe-core/src/migrations/                  immutable migrations rewrite persisted Claude data
+  - aoe-core/src/telemetry/sanitize.rs        model-family bucket for Anthropic model names
   - acp-worker/aoe-agent/            the aoe-agent Anthropic provider and default model,
                                      an Anthropic API choice, not Claude Code
   - CHANGELOG.md                     outside the scanned trees, listed for completeness
@@ -28,11 +28,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-SCANNED = ("src/", "web/src/", "docker/", "acp-worker/")
+SCANNED = ("src/", "aoe-core/src/", "web/src/", "docker/", "acp-worker/")
 
 ALLOWLIST = (
-    "src/migrations/",
-    "src/telemetry/sanitize.rs",
+    "aoe-core/src/migrations/",
+    "aoe-core/src/telemetry/sanitize.rs",
     "acp-worker/aoe-agent/",
     "CHANGELOG.md",
 )
@@ -61,13 +61,13 @@ def tracked_files():
 
 def self_test():
     cases = [
-        ("src/agents.rs", True),
+        ("aoe-core/src/agents.rs", True),
         ("web/src/App.tsx", True),
         ("docker/Dockerfile", True),
         ("acp-worker/adapters/package.json", True),
-        ("src/migrations/v012_acp_rename.rs", False),
-        ("src/telemetry/sanitize.rs", False),
-        ("src/telemetry/mod.rs", True),
+        ("aoe-core/src/migrations/v012_acp_rename.rs", False),
+        ("aoe-core/src/telemetry/sanitize.rs", False),
+        ("aoe-core/src/telemetry/mod.rs", True),
         ("acp-worker/aoe-agent/index.ts", False),
         ("CHANGELOG.md", False),
         ("docs/claude.md", False),

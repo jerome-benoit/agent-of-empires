@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::session::attach_project::{
+use aoe_core::session::attach_project::{
     AttachMetadataUnconfirmed, AttachOutcome, AttachReplanRefused, AttachRollbackIncomplete,
     AttachRolledBack, ExistingBranch,
 };
@@ -25,7 +25,7 @@ pub(crate) enum WorkerOutcome {
 #[derive(Debug)]
 pub(crate) enum AttachError {
     NotFound,
-    Refused(crate::daemon::ApiErrorCode),
+    Refused(aoe_core::daemon::ApiErrorCode),
     Unconfirmed,
     /// A turn is in flight.
     TurnInFlight,
@@ -68,7 +68,7 @@ pub(crate) async fn attach_project(
     let lock = state.instance_lock(id).await;
     let _guard = lock.lock().await;
     let profile = {
-        use crate::daemon::ApiErrorCode;
+        use aoe_core::daemon::ApiErrorCode;
         let rows = state.instances.read().await;
         let row = rows
             .iter()
@@ -89,7 +89,7 @@ pub(crate) async fn attach_project(
     };
     let was_running = matches!(
         state.acp_supervisor.worker_state(id).await,
-        crate::daemon::AcpWorkerState::Running
+        aoe_core::daemon::AcpWorkerState::Running
     );
     if was_running && turn_in_flight(state, id).await? {
         return Err(AttachError::TurnInFlight);
@@ -103,21 +103,21 @@ pub(crate) async fn attach_project(
             .load()?
             .into_iter()
             .find(|row| row.id == plan_id)
-            .ok_or(crate::session::SessionGone)?;
-        let plan = crate::session::attach_project::plan(
+            .ok_or(aoe_core::session::SessionGone)?;
+        let plan = aoe_core::session::attach_project::plan(
             &instance,
             storage.storage().profile(),
             &repo,
             on_existing,
         )?;
         let restarts =
-            crate::session::attach_project::needs_restart(&plan, instance.is_sandboxed());
+            aoe_core::session::attach_project::needs_restart(&plan, instance.is_sandboxed());
         plan.check_placement_filesystems()?;
         Ok((instance, plan, restarts))
     })
     .await
     .map_err(|error| {
-        if error.is::<crate::session::SessionGone>() {
+        if error.is::<aoe_core::session::SessionGone>() {
             AttachError::NotFound
         } else {
             AttachError::Rejected(error)
@@ -143,13 +143,13 @@ pub(crate) async fn attach_project(
             if strict && !instance.is_structured() {
                 instance.last_error_check = None;
                 instance.detection = Default::default();
-                crate::tmux::refresh_session_cache();
+                aoe_core::tmux::refresh_session_cache();
                 instance.update_status_once(None, None);
                 if instance.status.blocks_worktree_edit() {
                     return Ok(None);
                 }
             }
-            crate::session::attach_project::quiesce_for_conversion(storage, &instance).map(Some)
+            aoe_core::session::attach_project::quiesce_for_conversion(storage, &instance).map(Some)
         })
         .await
         .map_err(|error| {
@@ -160,14 +160,14 @@ pub(crate) async fn attach_project(
             }
         })?;
         quiesced.ok_or(AttachError::Refused(
-            crate::daemon::ApiErrorCode::SessionRunning,
+            aoe_core::daemon::ApiErrorCode::SessionRunning,
         ))?
     } else {
-        crate::session::attach_project::Quiesced::default()
+        aoe_core::session::attach_project::Quiesced::default()
     };
     let attach_id = id.to_owned();
     let result = run_blocking(state, &profile, id, move |storage| {
-        crate::session::attach_project::attach_planned(
+        aoe_core::session::attach_project::attach_planned(
             storage,
             &attach_id,
             &instance,
@@ -184,8 +184,8 @@ pub(crate) async fn attach_project(
             }
             // Only restore a rejected/precommit conversion. A durable write
             // whose canonical adoption failed must not be 'undone' on disk.
-            if !error.is::<crate::session::SessionCommitApplied>()
-                && !error.is::<crate::session::NativeStoreUnavailable>()
+            if !error.is::<aoe_core::session::SessionCommitApplied>()
+                && !error.is::<aoe_core::session::NativeStoreUnavailable>()
                 && !error.is::<AttachRollbackIncomplete>()
             {
                 let warnings =
@@ -216,7 +216,7 @@ pub(crate) async fn attach_project(
     }
     let resume_id = id.to_owned();
     let (pane_warnings, pane_failure) = run_blocking(state, &profile, id, move |storage| {
-        Ok(crate::session::attach_project::resume_after_conversion(
+        Ok(aoe_core::session::attach_project::resume_after_conversion(
             storage, &resume_id, quiesced,
         ))
     })
@@ -258,7 +258,7 @@ async fn run_blocking<T, F>(
 ) -> anyhow::Result<T>
 where
     T: Send + 'static,
-    F: FnOnce(&dyn crate::session::SessionStore) -> anyhow::Result<T> + Send + 'static,
+    F: FnOnce(&dyn aoe_core::session::SessionStore) -> anyhow::Result<T> + Send + 'static,
 {
     let worker_state = state.clone();
     let profile = profile.to_owned();
@@ -274,8 +274,8 @@ where
         error.is::<AttachRollbackIncomplete>() || error.is::<AttachMetadataUnconfirmed>()
     }) {
         state
-            .mark_reload_failure(crate::daemon::RuntimeHealth::Degraded {
-                code: crate::daemon::ReloadFailureCode::ProfileData,
+            .mark_reload_failure(aoe_core::daemon::RuntimeHealth::Degraded {
+                code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                 profiles: vec![failure_profile],
             })
             .await;
@@ -287,12 +287,12 @@ async fn restore_after_failure(
     state: &Arc<AppState>,
     id: &str,
     profile: &str,
-    quiesced: crate::session::attach_project::Quiesced,
+    quiesced: aoe_core::session::attach_project::Quiesced,
     respawn_worker: bool,
 ) -> Vec<String> {
     let resume_id = id.to_owned();
     let (mut warnings, pane_failure) = run_blocking(state, profile, id, move |storage| {
-        Ok(crate::session::attach_project::resume_after_conversion(
+        Ok(aoe_core::session::attach_project::resume_after_conversion(
             storage, &resume_id, quiesced,
         ))
     })
@@ -321,7 +321,7 @@ async fn spawn_worker(state: &Arc<AppState>, id: &str) -> WorkerOutcome {
         let Some(inst) = instances.iter().find(|i| i.id == id) else {
             return WorkerOutcome::RestartFailed("session disappeared mid-restart".to_string());
         };
-        crate::acp::supervisor::SpawnRequest {
+        aoe_core::acp::supervisor::SpawnRequest {
             launch_admission: None,
             expected_lifecycle_generation: inst.lifecycle_generation,
             session_id: id.to_string(),
@@ -342,13 +342,13 @@ async fn spawn_worker(state: &Arc<AppState>, id: &str) -> WorkerOutcome {
             stored_acp_session_id: inst.acp_session_id.clone(),
             // Threaded for the same continuity reason as the stored session id.
             fork_from: inst.fork_pending.clone(),
-            sandbox_continuation: crate::acp::supervisor::SandboxContinuation::Persisted,
+            sandbox_continuation: aoe_core::acp::supervisor::SandboxContinuation::Persisted,
             sandbox_info: inst.sandbox_info.clone(),
             workspace_info: inst.workspace_info.clone(),
             source_profile: Some(inst.source_profile.clone()),
             yolo_mode: inst.yolo_mode,
             acp_mode_id: inst.acp_mode_id.clone(),
-            agent_command_override: crate::acp::supervisor::command_override_for_spawn(
+            agent_command_override: aoe_core::acp::supervisor::command_override_for_spawn(
                 &inst.tool,
                 &inst.command,
             ),
@@ -364,7 +364,7 @@ async fn spawn_worker(state: &Arc<AppState>, id: &str) -> WorkerOutcome {
         .acp_supervisor
         .spawn(
             request,
-            crate::process::worker_registry::ResumeAuthority::Explicit,
+            aoe_core::process::worker_registry::ResumeAuthority::Explicit,
         )
         .await
     {
@@ -381,11 +381,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn attachment_replan_keeps_the_branch_exists_refusal() -> anyhow::Result<()> {
-        use crate::session::attach_project::{attach_planned, plan, AttachBranchExists};
-        let _home = crate::session::test_support::isolate_app_dir();
-        let (main, _) = crate::git::test_support::init_repo();
-        let (added, repo) = crate::git::test_support::init_repo();
-        let row = crate::session::Instance::new("Feature", main.path().to_str().unwrap());
+        use aoe_core::session::attach_project::{attach_planned, plan, AttachBranchExists};
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let (main, _) = aoe_core::git::test_support::init_repo();
+        let (added, repo) = aoe_core::git::test_support::init_repo();
+        let row = aoe_core::session::Instance::new("Feature", main.path().to_str().unwrap());
         let id = row.id.clone();
         let planned = plan(&row, "default", added.path(), ExistingBranch::Refuse)?;
         repo.branch("feature", &repo.head()?.peel_to_commit()?, false)?;
@@ -403,7 +403,7 @@ mod tests {
             "{error:#}"
         );
         assert!(
-            crate::session::Storage::open_unwatched("default")?.load()?[0]
+            aoe_core::session::Storage::open_unwatched("default")?.load()?[0]
                 .workspace_info
                 .is_none()
         );
@@ -414,14 +414,14 @@ mod tests {
     #[serial_test::serial]
     async fn attachment_distinguishes_failure_before_and_after_store_replacement(
     ) -> anyhow::Result<()> {
-        use crate::session::{Instance, Status, Storage, WorktreeInfo};
+        use aoe_core::session::{Instance, Status, Storage, WorktreeInfo};
         for replaced in [false, true] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let root = tempfile::tempdir()?;
-            let (main, _) = crate::git::test_support::init_repo();
-            let (added, _) = crate::git::test_support::init_repo();
+            let (main, _) = aoe_core::git::test_support::init_repo();
+            let (added, _) = aoe_core::git::test_support::init_repo();
             let old = root.path().join("checkout");
-            crate::git::GitWorktree::new(main.path().into())?
+            aoe_core::git::GitWorktree::new(main.path().into())?
                 .create_worktree("feature", &old, true, None)?;
             std::fs::write(old.join("uncommitted"), "keep")?;
             let mut row = Instance::new("Attach write failure", old.to_str().unwrap());
@@ -431,7 +431,7 @@ mod tests {
                 branch: "feature".into(),
                 main_repo_path: main.path().to_str().unwrap().into(),
                 managed_by_aoe: true,
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
                 base_branch: None,
             });
             let id = row.id.clone();
@@ -440,12 +440,12 @@ mod tests {
             support::refresh_canonical_metadata_for_test(&state).await;
             let source = added.path().to_path_buf();
             let error = run_blocking(&state, "default", &id, move |storage| {
-                use crate::session::attach_project::{attach_planned, plan};
+                use aoe_core::session::attach_project::{attach_planned, plan};
                 let plan = plan(&row, "default", &source, ExistingBranch::Refuse)?;
                 let disk = storage.storage();
                 let _failure = (!replaced).then(|| disk.fail_writes_for_test());
                 if replaced {
-                    crate::session::anchored_fs::FAIL_SYNC_ONCE
+                    aoe_core::session::anchored_fs::FAIL_SYNC_ONCE
                         .set(disk.sessions_path().parent().map(Path::to_path_buf));
                 }
                 attach_planned(storage, &row.id, &row, plan, None)
@@ -454,9 +454,9 @@ mod tests {
             .unwrap_err();
             let durable = Storage::open_unwatched("default")?.load()?.remove(0);
             let branch_exists =
-                crate::git::GitWorktree::new(added.path().into())?.branch_exists("feature")?;
+                aoe_core::git::GitWorktree::new(added.path().into())?.branch_exists("feature")?;
             let healthy =
-                *state.canonical_health.read().await == crate::daemon::RuntimeHealth::Healthy;
+                *state.canonical_health.read().await == aoe_core::daemon::RuntimeHealth::Healthy;
             assert!(branch_exists, "{error:#}");
             assert_eq!(healthy, !replaced, "{error:#}");
             if replaced {
@@ -473,7 +473,7 @@ mod tests {
                 );
             } else {
                 assert!(
-                    error.is::<crate::session::attach_project::AttachRolledBack>(),
+                    error.is::<aoe_core::session::attach_project::AttachRolledBack>(),
                     "{error:#}"
                 );
                 assert!(format!("{error:#}").contains("published branch 'feature' was retained"));
@@ -490,13 +490,13 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn worker_restart_refuses_a_row_archived_while_the_hook_runs() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let barrier = tempfile::tempdir().unwrap();
         let hook = support::install_blocking_before_session_hook(barrier.path(), "attach");
         let mut inst =
-            crate::session::Instance::new("attach-4116", barrier.path().to_str().unwrap());
-        inst.view = crate::session::View::Structured;
-        inst.status = crate::session::Status::Idle;
+            aoe_core::session::Instance::new("attach-4116", barrier.path().to_str().unwrap());
+        inst.view = aoe_core::session::View::Structured;
+        inst.status = aoe_core::session::Status::Idle;
         let id = inst.id.clone();
         let profile = inst.source_profile.clone();
         support::seed_instances_on_disk_for_test(&profile, vec![inst.clone()]);
@@ -526,11 +526,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn worker_restart_carries_the_converted_workspace() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let dir = tempfile::tempdir().unwrap();
         let mut inst = support::workspace_instance("attach-ws", dir.path());
-        inst.view = crate::session::View::Structured;
-        inst.status = crate::session::Status::Idle;
+        inst.view = aoe_core::session::View::Structured;
+        inst.status = aoe_core::session::Status::Idle;
         let id = inst.id.clone();
         support::seed_instances_on_disk_for_test(&inst.source_profile, vec![inst.clone()]);
         let (launcher, seen) = support::workspace_capturing_launcher();

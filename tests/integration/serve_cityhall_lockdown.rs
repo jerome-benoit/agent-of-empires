@@ -5,7 +5,7 @@
 use agent_of_empires::server::test_support::{
     build_router_for_test, build_test_app_state_cityhall,
 };
-use agent_of_empires::session::{Instance, View};
+use aoe_core::session::{Instance, View};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode};

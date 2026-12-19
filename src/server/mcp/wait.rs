@@ -11,12 +11,12 @@ use tokio::sync::broadcast::{self, error::RecvError};
 
 use super::control::{not_found, transcript_page};
 use super::{caller_session_id, read_only_refusal, scoped_caller_id, tool_error, McpServer};
-use crate::acp::acp_client::AcpError;
-use crate::acp::approvals::{ApprovalDecision, ApprovalOption, Nonce};
-use crate::acp::supervisor::SupervisorError;
 use crate::server::api::sessions::settleable_approvals;
 use crate::server::push::StatusChange;
-use crate::session::{Status, View};
+use aoe_core::acp::acp_client::AcpError;
+use aoe_core::acp::approvals::{ApprovalDecision, ApprovalOption, Nonce};
+use aoe_core::acp::supervisor::SupervisorError;
+use aoe_core::session::{Status, View};
 use rmcp::service::{RequestContext, RoleServer};
 
 const DEFAULT_WAIT_SECS: u64 = 60;
@@ -359,7 +359,7 @@ impl McpServer {
     async fn shown(
         &self,
         id: &str,
-        status: impl FnOnce(&crate::session::Instance) -> Status,
+        status: impl FnOnce(&aoe_core::session::Instance) -> Status,
     ) -> Option<Status> {
         self.state
             .instances
@@ -402,7 +402,7 @@ impl McpServer {
             .map(|approval| {
                 let call = approval.tool_call;
                 let target =
-                    crate::acp::approvals::summarize_target(&call.kind, &call.args_preview);
+                    aoe_core::acp::approvals::summarize_target(&call.kind, &call.args_preview);
                 let summary = if target.is_empty() {
                     call.args_preview.chars().take(SUMMARY_CHARS).collect()
                 } else {

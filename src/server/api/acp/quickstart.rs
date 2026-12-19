@@ -4,7 +4,7 @@
 use serde::Deserialize;
 
 use super::*;
-use crate::acp::quickstart::{self, Applied, GatewayCredential, Plan};
+use aoe_core::acp::quickstart::{self, Applied, GatewayCredential, Plan};
 
 #[derive(Debug, Deserialize)]
 pub struct QuickstartRequest {
@@ -37,7 +37,7 @@ pub async fn apply_quickstart(
     };
     let plan = Plan::requested(&req.agent, req.gateway_credential);
     let write = tokio::task::spawn_blocking(move || -> anyhow::Result<Write> {
-        crate::session::config::update_config(|config| {
+        aoe_core::session::config::update_config(|config| {
             if !quickstart::agent_allowed(&config.acp, &plan.agent) {
                 return Write::NotAllowed(plan.agent.clone());
             }
@@ -92,7 +92,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn the_answer_carries_what_was_written() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let send = |body: serde_json::Value| {
             let state = state.clone();
@@ -121,11 +121,11 @@ mod tests {
             Some(quickstart::OTARI_MODEL_EXAMPLE)
         );
 
-        let config = crate::session::Config::load().unwrap();
+        let config = aoe_core::session::Config::load().unwrap();
         assert_eq!(config.acp.default_agent.as_deref(), Some(agent));
         assert_eq!(
             config.acp.structured_view,
-            crate::session::config::StructuredView::Structured
+            aoe_core::session::config::StructuredView::Structured
         );
 
         // A saved default is a choice, so an implicit run leaves it alone.
@@ -139,8 +139,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn a_disallowed_default_is_refused() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_config(|config| {
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_config(|config| {
             config.acp.restrict_agents = true;
             config.acp.allowed_agents = vec!["claude".to_string()];
         })
@@ -156,7 +156,7 @@ mod tests {
         )
         .await;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        let config = crate::session::Config::load().unwrap();
+        let config = aoe_core::session::Config::load().unwrap();
         assert_eq!(config.acp.default_agent, None);
     }
 }

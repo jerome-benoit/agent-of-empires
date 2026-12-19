@@ -11,20 +11,20 @@
 //! ownership, rotate-invalidation) are documented in
 //! `docs/plans/web-push-notifications.md`.
 
-use crate::session::Status;
-use crate::time::Timestamp;
+use aoe_core::session::Status;
+use aoe_core::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tokio::sync::RwLock;
 
 use super::push_send::PUSH_TTL_SECS;
-pub use crate::session::status_change::StatusChange;
+pub use aoe_core::session::status_change::StatusChange;
 
 /// Publish once after the authoritative status commit; unchanged rows emit nothing.
 pub fn publish_status_change(
     status_tx: &tokio::sync::broadcast::Sender<StatusChange>,
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
     old: Status,
 ) {
     publish_committed(status_tx, inst, old, false, false);
@@ -33,7 +33,7 @@ pub fn publish_status_change(
 /// [`publish_status_change`] for a deferred boot seed ([`StatusChange::boot_seed`]).
 pub fn publish_boot_seed(
     status_tx: &tokio::sync::broadcast::Sender<StatusChange>,
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
     old: Status,
 ) {
     publish_committed(status_tx, inst, old, false, true);
@@ -42,7 +42,7 @@ pub fn publish_boot_seed(
 /// [`publish_status_change`] for a failed Retry's rollback to the status it replaced.
 pub fn publish_retry_rollback(
     status_tx: &tokio::sync::broadcast::Sender<StatusChange>,
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
     old: Status,
 ) {
     publish_committed(status_tx, inst, old, true, false);
@@ -50,7 +50,7 @@ pub fn publish_retry_rollback(
 
 fn publish_committed(
     status_tx: &tokio::sync::broadcast::Sender<StatusChange>,
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
     old: Status,
     restores_prior: bool,
     boot_seed: bool,
@@ -79,7 +79,7 @@ fn publish_committed(
 /// ([`StatusChange::rearms_error`]).
 pub fn publish_new_failure(
     status_tx: &tokio::sync::broadcast::Sender<StatusChange>,
-    inst: &crate::session::Instance,
+    inst: &aoe_core::session::Instance,
 ) {
     publish(
         status_tx,
@@ -780,8 +780,8 @@ fn status_push_text(event: NotificationEvent, agent: Option<&str>) -> (String, &
 /// combining server-wide defaults with per-session overrides.
 fn should_fire(
     event: NotificationEvent,
-    web: &crate::session::config::WebConfig,
-    instance: Option<&crate::session::Instance>,
+    web: &aoe_core::session::config::WebConfig,
+    instance: Option<&aoe_core::session::Instance>,
 ) -> bool {
     let (global, override_val) = match event {
         NotificationEvent::Waiting => (
@@ -803,7 +803,7 @@ fn should_fire(
 /// can turn a trashed session into a false "errored" notification.
 fn notification_matches_live_instance(
     event: NotificationEvent,
-    instance: &crate::session::Instance,
+    instance: &aoe_core::session::Instance,
 ) -> bool {
     if instance.is_trashed() {
         return false;
@@ -904,7 +904,7 @@ async fn fire_due_pushes(
     // Suppress pushes when the user is actively using aoe (TUI or web dashboard).
     // Focus-mode windows only cover their own session; the others still fire.
     let web_watch = app_state.web_watch_within(std::time::Duration::from_secs(30));
-    let suppress_reason = if crate::session::is_tui_active(std::time::Duration::from_secs(30)) {
+    let suppress_reason = if aoe_core::session::is_tui_active(std::time::Duration::from_secs(30)) {
         Some("TUI is active")
     } else if web_watch == super::state::WebWatch::Everything {
         Some("web dashboard is active")
@@ -1053,7 +1053,7 @@ pub async fn fire_wake_fired_push(
     if !web_config.notifications_enabled || !web_config.notify_on_wake_fire {
         return;
     }
-    if crate::session::is_tui_active(std::time::Duration::from_secs(30)) {
+    if aoe_core::session::is_tui_active(std::time::Duration::from_secs(30)) {
         tracing::debug!(
             target: "push.wake_fired",
             session = %session_id,
@@ -1180,7 +1180,7 @@ pub async fn fire_sandbox_login_push(
     if !state.web_config.notifications_enabled {
         return;
     }
-    if crate::session::is_tui_active(std::time::Duration::from_secs(30)) {
+    if aoe_core::session::is_tui_active(std::time::Duration::from_secs(30)) {
         tracing::debug!(target: "push.sandbox_login", session = %session_id, "suppressed: TUI is active");
         return;
     }
@@ -1668,19 +1668,19 @@ pub(crate) fn errors_pushed(changes: impl IntoIterator<Item = StatusChange>) -> 
 }
 
 /// The wrapper's base agent name, so `work-claude` reads as Claude.
-fn agent_display_name(instance: &crate::session::Instance) -> Option<String> {
-    let tool = crate::tmux::status_rules::detection_tool(
+fn agent_display_name(instance: &aoe_core::session::Instance) -> Option<String> {
+    let tool = aoe_core::tmux::status_rules::detection_tool(
         &instance.source_profile,
         &instance.tool,
         &instance.detect_as,
     );
-    let alias = crate::tmux::status_rules::effective_detect_as(
+    let alias = aoe_core::tmux::status_rules::effective_detect_as(
         &instance.source_profile,
         &instance.tool,
         &instance.detect_as,
     );
-    crate::agents::labels_for(&tool)
-        .or_else(|| crate::agents::labels_for(&alias))
+    aoe_core::agents::labels_for(&tool)
+        .or_else(|| aoe_core::agents::labels_for(&alias))
         .map(|(name, _)| name)
 }
 
@@ -1689,7 +1689,7 @@ mod tests {
     #[test]
     fn waiting_push_title_names_the_session_agent() {
         for tool in ["claude", "codex", "opencode"] {
-            let name = crate::agents::labels_for(tool).unwrap().0;
+            let name = aoe_core::agents::labels_for(tool).unwrap().0;
             assert_eq!(
                 status_push_text(NotificationEvent::Waiting, Some(&name)).0,
                 format!("{name} is waiting")
@@ -1707,12 +1707,12 @@ mod tests {
             status_push_text(NotificationEvent::Idle, Some("Codex")).0,
             "Session finished"
         );
-        assert!(crate::agents::labels_for("not-an-agent").is_none());
+        assert!(aoe_core::agents::labels_for("not-an-agent").is_none());
 
-        let mut wrapper = crate::session::Instance::new("w", "/tmp/push-title");
+        let mut wrapper = aoe_core::session::Instance::new("w", "/tmp/push-title");
         wrapper.tool = "work-claude".to_string();
         wrapper.detect_as = "claude".to_string();
-        let claude = crate::agents::labels_for("claude").unwrap().0;
+        let claude = aoe_core::agents::labels_for("claude").unwrap().0;
         assert_eq!(agent_display_name(&wrapper), Some(claude));
         wrapper.detect_as.clear();
         wrapper.tool = "codex".to_string();
@@ -1724,7 +1724,7 @@ mod tests {
     #[test]
     fn publish_status_change_carries_the_profile_and_skips_a_no_op() {
         let (tx, mut rx) = tokio::sync::broadcast::channel(4);
-        let mut inst = crate::session::Instance::new("t", "/tmp/p");
+        let mut inst = aoe_core::session::Instance::new("t", "/tmp/p");
         inst.source_profile = "work".to_string();
         inst.status = Status::Running;
         let old = inst.status;
@@ -2234,8 +2234,8 @@ mod tests {
 
     #[test]
     fn should_fire_respects_per_session_override() {
-        use crate::session::config::WebConfig;
-        use crate::session::Instance;
+        use aoe_core::session::config::WebConfig;
+        use aoe_core::session::Instance;
 
         let web = WebConfig {
             notifications_enabled: true,
@@ -2273,7 +2273,7 @@ mod tests {
 
     #[test]
     fn notification_delivery_requires_a_current_live_matching_status() {
-        use crate::session::Instance;
+        use aoe_core::session::Instance;
 
         let mut inst = Instance::new("t", "/tmp");
         inst.status = Status::Waiting;
@@ -2325,7 +2325,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn subscribe_refuses_endpoints_that_are_not_public_https() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let tmp = tempfile::tempdir().unwrap();
         let state = push_test_state(tmp.path());
         for endpoint in [
@@ -2344,7 +2344,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn another_owner_cannot_test_a_subscription() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let tmp = tempfile::tempdir().unwrap();
         let state = push_test_state(tmp.path());
         let endpoint = "https://fcm.googleapis.com/fcm/send/x";

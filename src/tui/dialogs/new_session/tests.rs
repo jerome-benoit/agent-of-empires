@@ -1,8 +1,8 @@
 use super::*;
-use crate::session::test_support::declare_profile_agents;
-use crate::session::{Config, Instance, SandboxInfo};
 use crate::tui::dialogs::test_keys::{alt_key, ctrl_key, key};
 use crate::tui::dialogs::test_render::find;
+use aoe_core::session::test_support::declare_profile_agents;
+use aoe_core::session::{Config, Instance, SandboxInfo};
 use std::fs;
 
 const TEST_PATH: &str = ".";
@@ -315,7 +315,7 @@ fn the_aoe_tools_row_cycles_both_ways_and_submits_its_level() {
 #[serial_test::serial]
 fn the_sandbox_image_always_submits_whatever_the_field_holds() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
     let project = temp_home.path().join("project");
     fs::create_dir(&project).expect("project directory");
     for (sandbox, image, want) in [
@@ -535,9 +535,9 @@ fn dialog_on_profile(cached: &[&str], profile: &str, profiles: &[&str]) -> NewSe
 #[serial_test::serial]
 fn switching_profile_gives_the_same_sandbox_and_worktree_as_opening_on_it() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
-    let _registry = crate::plugin::ReloadRegistryOnDrop;
-    crate::session::test_support::install_host_only_agent_plugin();
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
+    let _registry = aoe_core::plugin::ReloadRegistryOnDrop;
+    aoe_core::session::test_support::install_host_only_agent_plugin();
     declare_profile_agents("alpha", &[], None);
     for (profile, custom_agents) in [
         (
@@ -547,7 +547,7 @@ fn switching_profile_gives_the_same_sandbox_and_worktree_as_opening_on_it() {
         ("plugin", ""),
     ] {
         std::fs::write(
-            crate::session::get_profile_dir(profile)
+            aoe_core::session::get_profile_dir(profile)
                 .expect("profile dir")
                 .join("config.toml"),
             format!(
@@ -584,7 +584,7 @@ fn switching_profile_gives_the_same_sandbox_and_worktree_as_opening_on_it() {
 /// Write a global config with `sandbox.environment` under an isolated home,
 /// plus an `aoe` profile that overrides it.
 fn config_with_sandbox_env(profile_env: Option<&str>) -> std::path::PathBuf {
-    let app_dir = crate::session::get_app_dir().expect("app dir");
+    let app_dir = aoe_core::session::get_app_dir().expect("app dir");
     let profiles_dir = app_dir.join("profiles");
     fs::create_dir_all(profiles_dir.join("default")).expect("default profile");
     fs::write(
@@ -621,9 +621,9 @@ fn inherited_sandbox_env_is_shown_but_never_submitted_as_a_session_override() {
     // `isolate_home` holds the shared env lock and restores HOME/XDG on Drop,
     // so nothing leaks into sibling tests.
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
     let _extra_env =
-        crate::session::test_support::EnvGuard::set(&[("OLD_THING", "1"), ("NEW_THING", "2")]);
+        aoe_core::session::test_support::EnvGuard::set(&[("OLD_THING", "1"), ("NEW_THING", "2")]);
     config_with_sandbox_env(Some("THING=$NEW_THING"));
 
     // Switching profile picks up that profile's env.
@@ -720,7 +720,7 @@ fn hook_env_is_submitted_only_with_sandbox_and_stays_out_of_container_env() {
 #[serial_test::serial]
 fn hook_env_does_not_survive_a_profile_switch() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
     let mut dialog = single_tool_dialog();
     dialog.available_profiles = vec!["default".to_string(), "other".to_string()];
     dialog.profile_descriptions = vec![None, None];
@@ -741,7 +741,7 @@ fn hook_env_does_not_survive_a_profile_switch() {
 #[serial_test::serial]
 fn moving_between_repos_that_map_the_agent_differently_refreshes_its_lock_and_view() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
     let repo_mapping = |base: &str| {
         let repo = tempfile::tempdir().expect("repo dir");
         fs::create_dir_all(repo.path().join(".agent-of-empires")).expect("repo config dir");
@@ -896,7 +896,7 @@ fn branch_picker_opens_for_reachable_repo_paths() {
     // it, and for a `~` path, which the submit path expands too.
     // `isolate_home` holds the shared env lock and restores HOME/XDG on Drop.
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
     let repo = branch_picker_repo_in(temp_home.path());
     let absolute = repo.to_string_lossy().to_string();
 
@@ -923,23 +923,23 @@ fn branch_picker_opens_for_reachable_repo_paths() {
 #[serial_test::serial]
 fn test_project_sandbox_override_seeds_and_keeps_direct_toggle() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
 
     let repo = tempfile::tempdir().expect("temp repo");
-    crate::session::projects::add(
+    aoe_core::session::projects::add(
         "default",
-        crate::session::ProjectScope::Global,
-        crate::session::Project::new(
+        aoe_core::session::ProjectScope::Global,
+        aoe_core::session::Project::new(
             "demo",
             repo.path().to_string_lossy(),
-            crate::session::ProjectScope::Global,
+            aoe_core::session::ProjectScope::Global,
         ),
         false,
     )
     .expect("register project");
-    crate::session::projects::update_overrides(
+    aoe_core::session::projects::update_overrides(
         "default",
-        crate::session::ProjectScope::Global,
+        aoe_core::session::ProjectScope::Global,
         "demo",
         |ov| ov.sandbox_enabled = Some(true),
     )
@@ -992,8 +992,8 @@ fn test_project_sandbox_override_seeds_and_keeps_direct_toggle() {
 #[serial_test::serial]
 fn test_scratch_ignores_the_retained_projects_sandbox_override() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
-    let app_dir = crate::session::get_app_dir().expect("app dir");
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
+    let app_dir = aoe_core::session::get_app_dir().expect("app dir");
     fs::create_dir_all(app_dir.join("profiles").join("default")).expect("default profile");
     fs::write(
         app_dir.join("config.toml"),
@@ -1002,15 +1002,15 @@ fn test_scratch_ignores_the_retained_projects_sandbox_override() {
     .expect("global config");
 
     let repo = tempfile::tempdir().expect("temp repo");
-    crate::session::projects::add(
+    aoe_core::session::projects::add(
         "default",
-        crate::session::ProjectScope::Global,
-        crate::session::Project::new(
+        aoe_core::session::ProjectScope::Global,
+        aoe_core::session::Project::new(
             "demo",
             repo.path().to_string_lossy(),
-            crate::session::ProjectScope::Global,
+            aoe_core::session::ProjectScope::Global,
         )
-        .with_overrides(crate::session::ProjectOverrides {
+        .with_overrides(aoe_core::session::ProjectOverrides {
             sandbox_enabled: Some(false),
             ..Default::default()
         }),
@@ -1057,22 +1057,22 @@ fn test_scratch_ignores_the_retained_projects_sandbox_override() {
 fn sandbox_project_with_broken_registry_helper() -> (tempfile::TempDir, std::path::PathBuf, String)
 {
     let repo = tempfile::tempdir().expect("temp repo");
-    crate::session::projects::add(
+    aoe_core::session::projects::add(
         "default",
-        crate::session::ProjectScope::Global,
-        crate::session::Project::new(
+        aoe_core::session::ProjectScope::Global,
+        aoe_core::session::Project::new(
             "demo",
             repo.path().to_string_lossy(),
-            crate::session::ProjectScope::Global,
+            aoe_core::session::ProjectScope::Global,
         )
-        .with_overrides(crate::session::ProjectOverrides {
+        .with_overrides(aoe_core::session::ProjectOverrides {
             sandbox_enabled: Some(true),
             ..Default::default()
         }),
         false,
     )
     .expect("register project");
-    let registry = crate::session::get_app_dir()
+    let registry = aoe_core::session::get_app_dir()
         .expect("app dir")
         .join("projects.json");
     let valid = fs::read_to_string(&registry).expect("registry content");
@@ -1083,7 +1083,7 @@ fn sandbox_project_with_broken_registry_helper() -> (tempfile::TempDir, std::pat
 #[serial_test::serial]
 fn test_scratch_round_trip_does_not_count_an_unreadable_registry_as_resolved() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
     let (repo, registry, valid) = sandbox_project_with_broken_registry_helper();
 
     let mut dialog = single_tool_dialog();
@@ -1122,19 +1122,19 @@ fn test_scratch_round_trip_does_not_count_an_unreadable_registry_as_resolved() {
 #[serial_test::serial]
 fn test_typed_tilde_path_finds_the_registered_projects_overrides() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
 
     let repo = temp_home.path().join("repo");
     std::fs::create_dir_all(&repo).expect("create repo");
-    crate::session::projects::add(
+    aoe_core::session::projects::add(
         "default",
-        crate::session::ProjectScope::Global,
-        crate::session::Project::new(
+        aoe_core::session::ProjectScope::Global,
+        aoe_core::session::Project::new(
             "demo",
             repo.to_string_lossy(),
-            crate::session::ProjectScope::Global,
+            aoe_core::session::ProjectScope::Global,
         )
-        .with_overrides(crate::session::ProjectOverrides {
+        .with_overrides(aoe_core::session::ProjectOverrides {
             worktree_enabled: Some(true),
             sandbox_enabled: Some(true),
             ..Default::default()
@@ -1161,10 +1161,10 @@ fn terminal_fork_hides_structured_despite_structured_default() {
     dialog.set_structured_capable(true);
     dialog.apply_structured_default();
     assert!(dialog.structured_enabled);
-    dialog.set_fork_from(crate::session::ForkSeed::Terminal {
-        parent: Box::new(crate::session::ConversationBinding {
+    dialog.set_fork_from(aoe_core::session::ForkSeed::Terminal {
+        parent: Box::new(aoe_core::session::ConversationBinding {
             session_id: "parent".into(),
-            execution: Some(crate::session::ExecutionBinding {
+            execution: Some(aoe_core::session::ExecutionBinding {
                 agent: "claude".into(),
                 stores: vec!["/store".into()],
                 configuration: Vec::new(),
@@ -1173,7 +1173,7 @@ fn terminal_fork_hides_structured_despite_structured_default() {
                 filesystem: "host".into(),
                 exported_default_store: None,
             }),
-            provenance: crate::session::ConversationProvenance::Observed,
+            provenance: aoe_core::session::ConversationProvenance::Observed,
             transcript_path: None,
         }),
         child_session_id: "child".into(),
@@ -1192,7 +1192,7 @@ fn structured_fork_stays_structured_despite_terminal_default() {
     dialog.set_structured_capable(true);
     dialog.apply_structured_default();
     assert!(!dialog.structured_enabled);
-    dialog.set_fork_from(crate::session::ForkSeed::Structured {
+    dialog.set_fork_from(aoe_core::session::ForkSeed::Structured {
         parent_acp_session_id: "acp-parent".into(),
     });
     assert!(dialog.structured_enabled);
@@ -1202,7 +1202,7 @@ fn structured_fork_stays_structured_despite_terminal_default() {
     assert!(data.structured);
     assert!(matches!(
         data.fork_seed,
-        Some(crate::session::ForkSeed::Structured { .. })
+        Some(aoe_core::session::ForkSeed::Structured { .. })
     ));
 }
 
@@ -1212,7 +1212,7 @@ fn structured_fork_stays_structured_despite_terminal_default() {
 fn structured_fork_without_a_structured_capable_agent_is_refused() {
     let mut dialog = single_tool_dialog();
     dialog.set_structured_capable(false);
-    dialog.set_fork_from(crate::session::ForkSeed::Structured {
+    dialog.set_fork_from(aoe_core::session::ForkSeed::Structured {
         parent_acp_session_id: "acp-parent".into(),
     });
     assert!(!dialog.validate_structured());
@@ -1275,7 +1275,7 @@ fn source_session(tool: &str, sandboxed: bool, yolo: bool) -> Instance {
 #[serial_test::serial]
 fn a_selected_session_carries_its_agent_and_modes() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
     let mut dialog = multi_tool_dialog();
     dialog.docker_available = true;
     assert_eq!(dialog.selected_tool(), "claude");
@@ -1306,8 +1306,8 @@ fn a_selected_session_carries_its_agent_and_modes() {
 #[serial_test::serial]
 fn inherited_modes_stop_where_the_form_does() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _reload = crate::plugin::ReloadRegistryOnDrop;
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
 
     let mut dialog = multi_tool_dialog();
     dialog.set_structured_capable(true);
@@ -1324,7 +1324,7 @@ fn inherited_modes_stop_where_the_form_does() {
     let mut dialog =
         NewSessionDialog::new_with_tools(vec!["claude", "hostplug"], TEST_PATH.to_string());
     dialog.docker_available = true;
-    crate::session::test_support::install_host_only_agent_plugin();
+    aoe_core::session::test_support::install_host_only_agent_plugin();
     dialog.inherit_session(&source_session("hostplug", true, false));
     assert_eq!(dialog.selected_tool(), "hostplug");
     assert!(
@@ -1469,8 +1469,8 @@ fn issue_text_row_shows_only_with_source_text_and_is_off_by_default() {
 #[serial_test::serial]
 fn an_opted_out_yolo_survives_the_agent_the_form_picks() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
-    let app_dir = crate::session::get_app_dir().expect("app dir");
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
+    let app_dir = aoe_core::session::get_app_dir().expect("app dir");
     fs::create_dir_all(app_dir.join("profiles").join("default")).expect("default profile");
     fs::write(
         app_dir.join("config.toml"),
@@ -1479,14 +1479,18 @@ fn an_opted_out_yolo_survives_the_agent_the_form_picks() {
     .expect("global config");
     let repo = tempfile::tempdir().expect("temp repo");
     let repo_path = repo.path().to_string_lossy().to_string();
-    crate::session::projects::add(
+    aoe_core::session::projects::add(
         "default",
-        crate::session::ProjectScope::Global,
-        crate::session::Project::new("demo", &repo_path, crate::session::ProjectScope::Global)
-            .with_overrides(crate::session::ProjectOverrides {
-                default_tool: Some("claude".into()),
-                ..Default::default()
-            }),
+        aoe_core::session::ProjectScope::Global,
+        aoe_core::session::Project::new(
+            "demo",
+            &repo_path,
+            aoe_core::session::ProjectScope::Global,
+        )
+        .with_overrides(aoe_core::session::ProjectOverrides {
+            default_tool: Some("claude".into()),
+            ..Default::default()
+        }),
         false,
     )
     .expect("register project");
@@ -1578,7 +1582,7 @@ fn an_opted_out_yolo_survives_the_agent_the_form_picks() {
 #[serial_test::serial]
 fn ctrl_p_on_path_offers_recent_projects_then_the_browser() {
     let temp_home = tempfile::tempdir().expect("temp home");
-    let _home = crate::session::test_support::isolate_home(temp_home.path());
+    let _home = aoe_core::session::test_support::isolate_home(temp_home.path());
     let open = |sessions: &[Instance]| {
         let mut dialog = NewSessionDialog::new_with_tools(vec!["claude"], TEST_PATH.to_string());
         dialog.set_recent_sessions(sessions);

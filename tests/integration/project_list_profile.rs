@@ -4,8 +4,8 @@
 use agent_of_empires::server::test_support::{
     build_router_for_test, build_test_app_state, refresh_canonical_metadata_for_test,
 };
-use agent_of_empires::session::projects;
-use agent_of_empires::session::{Project, ProjectOverrides, ProjectScope};
+use aoe_core::session::projects;
+use aoe_core::session::{Project, ProjectOverrides, ProjectScope};
 use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Method, Request, StatusCode};
@@ -37,7 +37,7 @@ async fn list_projects_resolves_overrides_for_the_requested_profile() {
     std::fs::create_dir_all(&repo).unwrap();
 
     for profile in ["test", "a", "b"] {
-        agent_of_empires::session::create_profile(profile).unwrap();
+        aoe_core::session::create_profile(profile).unwrap();
     }
     projects::add(
         "test",

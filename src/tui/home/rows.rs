@@ -7,16 +7,16 @@ use std::collections::HashSet;
 /// Whether the `y` filter counts `inst` among the stopped rows to hide. Snoozed Sessions join
 /// them when `hide_snoozed` is on; archived and trashed rows keep their own sections.
 fn stopped_row_hidden_in_groups(inst: &Instance, hide_snoozed: bool) -> bool {
-    inst.status == crate::session::Status::Stopped || (hide_snoozed && inst.is_snoozed())
+    inst.status == aoe_core::session::Status::Stopped || (hide_snoozed && inst.is_snoozed())
 }
 
 /// Project-mode group key, including the distinct scratch sentinel.
 pub(super) fn project_group_key(inst: &Instance) -> String {
     if inst.scratch {
-        return crate::session::SCRATCH_GROUP_PATH.to_string();
+        return aoe_core::session::SCRATCH_GROUP_PATH.to_string();
     }
 
-    crate::session::projects::repo_label(inst.repo_path())
+    aoe_core::session::projects::repo_label(inst.repo_path())
 }
 
 /// Repository-mode tree path: the repository header, then the session's own Group nested
@@ -247,7 +247,7 @@ impl HomeView {
     /// Returns true if any session has an animated status (Running, Waiting, Starting,
     /// Creating), which means the TUI needs periodic redraws for spinner animation.
     pub fn has_animated_sessions(&self) -> bool {
-        use crate::session::Status;
+        use aoe_core::session::Status;
         self.instances.values().any(|inst| {
             matches!(
                 inst.status,
@@ -265,9 +265,9 @@ impl HomeView {
     pub(in crate::tui) fn shelf_start(&self) -> Option<usize> {
         self.flat_items.iter().position(|it| match it {
             Item::Group { path, .. } => {
-                crate::session::is_hidden_section_path(path)
-                    || crate::session::is_within_archived_section(path)
-                    || crate::session::is_within_trash_section(path)
+                aoe_core::session::is_hidden_section_path(path)
+                    || aoe_core::session::is_within_archived_section(path)
+                    || aoe_core::session::is_within_trash_section(path)
             }
             Item::Suggested { .. } => true,
             Item::Session { .. } => false,
@@ -282,7 +282,7 @@ impl HomeView {
                 .group_trees
                 .get(&inst.source_profile)
                 .is_some_and(|tree| tree.hides_group(&inst.group_path));
-        crate::session::listed_in_hidden(hidden, inst.is_archived(), inst.is_trashed())
+        aoe_core::session::listed_in_hidden(hidden, inst.is_archived(), inst.is_trashed())
     }
 
     /// The trees whose hidden groups head the Hidden section, each with its profile when
@@ -398,7 +398,7 @@ impl HomeView {
                         && tree.is_some_and(|tree| tree.hides_group(p)))
             };
             let ends = path.match_indices('/').map(|(at, _)| at);
-            let section = hidden.then_some(crate::session::HIDDEN_SECTION_PATH);
+            let section = hidden.then_some(aoe_core::session::HIDDEN_SECTION_PATH);
             for key in ends
                 .chain([path.len()])
                 .map(|end| &path[..end])
@@ -685,7 +685,7 @@ impl HomeView {
         let seeded: Vec<&Instance> = live
             .iter()
             .copied()
-            .filter(|i| i.group_path != crate::session::SCRATCH_GROUP_PATH)
+            .filter(|i| i.group_path != aoe_core::session::SCRATCH_GROUP_PATH)
             .collect();
         // Pinned registered projects with no live session render as empty headers, placed
         // among the others by the shared repository order.
@@ -699,7 +699,7 @@ impl HomeView {
         let unpopulated = if needs_you_only {
             Vec::new()
         } else {
-            crate::session::projects::unpopulated_projects(
+            aoe_core::session::projects::unpopulated_projects(
                 &populated_labels,
                 &self.registered_projects,
             )
@@ -748,11 +748,11 @@ impl HomeView {
         let mut tree =
             GroupTree::new_with_group_paths(seeded.iter().map(|i| i.group_path.as_str()), &headers);
         let scratch = populated_labels
-            .contains(crate::session::SCRATCH_GROUP_PATH)
+            .contains(aoe_core::session::SCRATCH_GROUP_PATH)
             .then(|| {
                 Group::new(
-                    crate::session::SCRATCH_GROUP_NAME,
-                    crate::session::SCRATCH_GROUP_PATH,
+                    aoe_core::session::SCRATCH_GROUP_NAME,
+                    aoe_core::session::SCRATCH_GROUP_PATH,
                 )
             });
         tree.append_groups(scratch);

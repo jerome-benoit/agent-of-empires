@@ -3,12 +3,12 @@
 use anyhow::{Context, Result};
 use clap::Subcommand;
 
-use crate::acp::agent_registry::AgentRegistry;
-use crate::acp::command_lookup::{command_present, doctor_environment, find_in_path};
-use crate::acp::install_hints::install_hint_for;
-use crate::acp::node;
-use crate::acp::resolved_agent::{AcpAgentSource, ResolvedAcpAgent};
-use crate::agents::registry_lifecycle;
+use aoe_core::acp::agent_registry::AgentRegistry;
+use aoe_core::acp::command_lookup::{command_present, doctor_environment, find_in_path};
+use aoe_core::acp::install_hints::install_hint_for;
+use aoe_core::acp::node;
+use aoe_core::acp::resolved_agent::{AcpAgentSource, ResolvedAcpAgent};
+use aoe_core::agents::registry_lifecycle;
 
 #[derive(Subcommand)]
 pub enum AcpCommands {
@@ -340,8 +340,8 @@ struct AgentDoctorEntry {
     source: String,
     command_present: bool,
     description: String,
-    #[serde(skip_serializing_if = "crate::agents::AgentLifecycle::is_active")]
-    lifecycle: crate::agents::AgentLifecycle,
+    #[serde(skip_serializing_if = "aoe_core::agents::AgentLifecycle::is_active")]
+    lifecycle: aoe_core::agents::AgentLifecycle,
     #[serde(skip_serializing_if = "Option::is_none")]
     version_issue: Option<AgentVersionIssue>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -361,10 +361,10 @@ enum DoctorFixAction {
 }
 
 fn doctor_fix_action(
-    gate: Option<crate::acp::agent_compat::VersionGate>,
-    probe: &crate::acp::version_probe::ProbeStatus,
+    gate: Option<aoe_core::acp::agent_compat::VersionGate>,
+    probe: &aoe_core::acp::version_probe::ProbeStatus,
 ) -> DoctorFixAction {
-    use crate::acp::version_probe::ProbeStatus;
+    use aoe_core::acp::version_probe::ProbeStatus;
     let is_gated = gate.is_some();
 
     match probe {
@@ -404,13 +404,13 @@ fn doctor_fix_action(
 /// A version issue for an adapter the user installs. aoe's own pinned copies
 /// meet the floor by construction, so they are never probed.
 async fn run_doctor_version_issue(
-    gate: &crate::acp::agent_compat::VersionGate,
+    gate: &aoe_core::acp::agent_compat::VersionGate,
 ) -> Option<AgentVersionIssue> {
-    if crate::acp::adapters::is_bundled(gate.binary) {
+    if aoe_core::acp::adapters::is_bundled(gate.binary) {
         return None;
     }
-    match crate::acp::version_probe::probe_binary_version(gate.binary).await {
-        crate::acp::version_probe::ProbeStatus::Missing => None,
+    match aoe_core::acp::version_probe::probe_binary_version(gate.binary).await {
+        aoe_core::acp::version_probe::ProbeStatus::Missing => None,
         probe => match doctor_fix_action(Some(*gate), &probe) {
             DoctorFixAction::Skip => None,
             DoctorFixAction::PrintHint { reason } => Some(AgentVersionIssue {
@@ -422,10 +422,10 @@ async fn run_doctor_version_issue(
 }
 
 async fn run_doctor_fix_action(binary: &str) {
-    let gate = crate::acp::agent_compat::version_gate_for(
-        crate::acp::agent_compat::ExpectedAgent::from_command(binary),
+    let gate = aoe_core::acp::agent_compat::version_gate_for(
+        aoe_core::acp::agent_compat::ExpectedAgent::from_command(binary),
     );
-    let probe = crate::acp::version_probe::probe_binary_version(binary).await;
+    let probe = aoe_core::acp::version_probe::probe_binary_version(binary).await;
     if let DoctorFixAction::PrintHint { reason } = doctor_fix_action(gate, &probe) {
         let hint = install_hint_for(binary).unwrap_or("(see project docs)");
         println!("{binary}: {reason}. Install manually: {hint}");
@@ -440,9 +440,11 @@ struct FixPlan {
 
 /// The bundled adapter aoe owns for `row`: its command is bundled and any declared adapter
 /// is the pinned package aoe installs, not a plugin's own build under the same name.
-fn bundled_owner(row: &ResolvedAcpAgent) -> Option<&'static crate::acp::adapters::BundledAdapter> {
-    let bundled = crate::acp::adapters::lookup(&row.spec.command)?;
-    let pinned = crate::acp::adapters::pinned_npm_spec(bundled.binary);
+fn bundled_owner(
+    row: &ResolvedAcpAgent,
+) -> Option<&'static aoe_core::acp::adapters::BundledAdapter> {
+    let bundled = aoe_core::acp::adapters::lookup(&row.spec.command)?;
+    let pinned = aoe_core::acp::adapters::pinned_npm_spec(bundled.binary);
     row.adapter
         .as_ref()
         .is_none_or(|a| pinned == Some(format!("{}@{}", a.upstream_package, a.upstream_pin)))
@@ -458,7 +460,7 @@ fn fix_plan<'a>(
     requested: &[String],
     all: bool,
 ) -> Result<FixPlan, String> {
-    use crate::acp::adapters;
+    use aoe_core::acp::adapters;
     let everything = all || requested.is_empty();
     let find = |n: &str| resolve(n).or_else(|| rows.iter().copied().find(|r| r.spec.command == n));
     let unknown: Vec<String> = requested
@@ -547,7 +549,7 @@ fn source_label(row: &ResolvedAcpAgent) -> String {
 /// Install each named adapter into `app_dir`, downloading Node when none fits.
 /// Shared by `doctor --fix` and `aoe setup`. Returns whether every install succeeded.
 pub(crate) async fn install_adapters(app_dir: &std::path::Path, wanted: &[&'static str]) -> bool {
-    if let Some(dir) = crate::acp::adapters::prebuilt_dir() {
+    if let Some(dir) = aoe_core::acp::adapters::prebuilt_dir() {
         println!(
             "AOE_ACP_ADAPTERS_DIR is set, so aoe runs adapters from {} and installs none.",
             dir.display()
@@ -557,7 +559,7 @@ pub(crate) async fn install_adapters(app_dir: &std::path::Path, wanted: &[&'stat
     let mut all_installed = true;
     for binary in wanted {
         println!("Installing aoe's pinned {binary}...");
-        match crate::acp::adapters::ensure(app_dir, binary, None).await {
+        match aoe_core::acp::adapters::ensure(app_dir, binary, None).await {
             Ok(()) => println!("{binary} ready."),
             Err(e) => {
                 println!("{binary} install failed: {e}");
@@ -583,7 +585,7 @@ async fn doctor(json: bool, fix: bool, adapter: Vec<String>, all_adapters: bool)
                         println!("{hint}");
                     }
                 }
-                match crate::session::get_app_dir() {
+                match aoe_core::session::get_app_dir() {
                     Err(e) => println!(
                         "Cannot resolve the app data dir ({e}); skipping the Node and adapter install."
                     ),
@@ -593,8 +595,8 @@ async fn doctor(json: bool, fix: bool, adapter: Vec<String>, all_adapters: bool)
                 }
             }
         }
-        for gate in crate::acp::agent_compat::version_gates() {
-            if !crate::acp::adapters::is_bundled(gate.binary) {
+        for gate in aoe_core::acp::agent_compat::version_gates() {
+            if !aoe_core::acp::adapters::is_bundled(gate.binary) {
                 run_doctor_fix_action(gate.binary).await;
             }
         }
@@ -607,8 +609,8 @@ async fn doctor(json: bool, fix: bool, adapter: Vec<String>, all_adapters: bool)
         let (name, spec) = (&row.id, &row.spec);
         let command_present = command_present(&spec.command);
         let version_issue = if command_present {
-            let expected = crate::acp::agent_compat::ExpectedAgent::from_command(&spec.command);
-            match crate::acp::agent_compat::version_gate_for(expected) {
+            let expected = aoe_core::acp::agent_compat::ExpectedAgent::from_command(&spec.command);
+            match aoe_core::acp::agent_compat::version_gate_for(expected) {
                 None => None,
                 Some(gate) => {
                     match gate_issues
@@ -697,13 +699,15 @@ async fn doctor(json: bool, fix: bool, adapter: Vec<String>, all_adapters: bool)
         if !entry.command_present {
             if let Some(spec) = registry.get(&entry.name) {
                 let bin = spec.command.split('/').next_back().unwrap_or(&spec.command);
-                let config = crate::session::Config::load_or_warn();
-                if crate::acp::adapters::is_bundled(bin) {
+                let config = aoe_core::session::Config::load_or_warn();
+                if aoe_core::acp::adapters::is_bundled(bin) {
                     let environment = doctor_environment();
                     let auto_install = config.acp.auto_install_adapters;
-                    if let Some(reason) =
-                        crate::acp::adapters::pinned_launch_block(bin, &environment, auto_install)
-                    {
+                    if let Some(reason) = aoe_core::acp::adapters::pinned_launch_block(
+                        bin,
+                        &environment,
+                        auto_install,
+                    ) {
                         println!("    {reason}");
                     }
                 } else if let Some(hint) = install_hint_for(bin) {
@@ -797,7 +801,7 @@ fn agents() -> Result<()> {
 }
 
 fn lint_stream(path: &str, json: bool, require_hello: bool) -> Result<()> {
-    use crate::acp::aoe_meta::lint::{lint, LintOptions};
+    use aoe_core::acp::aoe_meta::lint::{lint, LintOptions};
     let opts = LintOptions { require_hello };
     let findings = if path == "-" {
         lint(std::io::stdin().lock(), opts)
@@ -833,8 +837,8 @@ pub(crate) fn ps_trap() -> Result<()> {
 }
 
 async fn stop(session: Option<String>, all: bool, timeout_secs: u64) -> Result<()> {
-    use crate::process::worker_registry;
-    let targets: Vec<crate::process::worker_registry::WorkerRecord> = if all {
+    use aoe_core::process::worker_registry;
+    let targets: Vec<aoe_core::process::worker_registry::WorkerRecord> = if all {
         worker_registry::list().unwrap_or_default()
     } else {
         let id = match session {
@@ -856,7 +860,7 @@ async fn stop(session: Option<String>, all: bool, timeout_secs: u64) -> Result<(
 }
 
 pub(crate) async fn stop_all_workers(timeout_secs: u64) -> Result<usize> {
-    use crate::process::worker_registry;
+    use aoe_core::process::worker_registry;
     let targets = worker_registry::list()?;
     stop_worker_records(&targets, timeout_secs).await?;
     Ok(targets.len())
@@ -864,23 +868,23 @@ pub(crate) async fn stop_all_workers(timeout_secs: u64) -> Result<usize> {
 
 /// The stop intent goes first so the supervisor reads a user stop, not a crash to respawn.
 async fn settle_worker(
-    record: &crate::process::worker_registry::WorkerRecord,
+    record: &aoe_core::process::worker_registry::WorkerRecord,
     timeout_secs: u64,
 ) -> Result<()> {
-    crate::process::worker_registry::request_stop(record)?;
+    aoe_core::process::worker_registry::request_stop(record)?;
     signal_and_wait(record, timeout_secs).await
 }
 
 async fn stop_worker_record(
-    record: &crate::process::worker_registry::WorkerRecord,
+    record: &aoe_core::process::worker_registry::WorkerRecord,
     timeout_secs: u64,
 ) -> Result<()> {
     settle_worker(record, timeout_secs).await?;
-    crate::process::worker_registry::retire_selected(record)
+    aoe_core::process::worker_registry::retire_selected(record)
 }
 
 async fn stop_worker_records(
-    targets: &[crate::process::worker_registry::WorkerRecord],
+    targets: &[aoe_core::process::worker_registry::WorkerRecord],
     timeout_secs: u64,
 ) -> Result<()> {
     let mut failures = Vec::new();
@@ -903,7 +907,7 @@ async fn stop_worker_records(
 
 fn recover(session: &str, confirm_prime_stopped: bool, confirm_worker_stopped: bool) -> Result<()> {
     if confirm_worker_stopped {
-        crate::process::worker_registry::recover_worker(session)?;
+        aoe_core::process::worker_registry::recover_worker(session)?;
         println!("Retired unprovable worker ownership for {session} on external shutdown confirmation; AoE did not verify all detached processes.");
         return Ok(());
     }
@@ -911,9 +915,9 @@ fn recover(session: &str, confirm_prime_stopped: bool, confirm_worker_stopped: b
         confirm_prime_stopped,
         "external Prime shutdown must be confirmed"
     );
-    let record = crate::process::worker_registry::load(session)?
+    let record = aoe_core::process::worker_registry::load(session)?
         .ok_or_else(|| anyhow::anyhow!("No agent worker registry entry for session {session}"))?;
-    crate::process::worker_registry::recover_untracked_prime(&record)?;
+    aoe_core::process::worker_registry::recover_untracked_prime(&record)?;
     println!(
         "Retired untracked Prime record for {} (PID {}, generation {}) on operator confirmation; AoE did not verify native shutdown.",
         record.session_id, record.pid, record.generation
@@ -922,7 +926,7 @@ fn recover(session: &str, confirm_prime_stopped: bool, confirm_worker_stopped: b
 }
 
 async fn kill_now(session: &str) -> Result<()> {
-    use crate::process::worker_registry;
+    use aoe_core::process::worker_registry;
     let Some(record) = worker_registry::load(session)? else {
         anyhow::bail!("No agent worker registry entry for session {session}");
     };
@@ -934,10 +938,10 @@ async fn kill_now(session: &str) -> Result<()> {
 }
 
 async fn signal_and_wait(
-    record: &crate::process::worker_registry::WorkerRecord,
+    record: &aoe_core::process::worker_registry::WorkerRecord,
     timeout_secs: u64,
 ) -> Result<()> {
-    use crate::process::worker_registry;
+    use aoe_core::process::worker_registry;
     worker_registry::settle_runner(record, std::time::Duration::from_secs(timeout_secs)).await?;
     let record = record.clone();
     tokio::task::spawn_blocking(move || worker_registry::cleanup_runtime(&record)).await??;
@@ -945,7 +949,7 @@ async fn signal_and_wait(
 }
 
 fn logs(session: Option<String>, follow: bool) -> Result<()> {
-    use crate::process::worker_registry;
+    use aoe_core::process::worker_registry;
     let id = match session {
         Some(s) => s,
         None => {
@@ -997,7 +1001,7 @@ fn logs(session: Option<String>, follow: bool) -> Result<()> {
 }
 
 async fn restart(session: &str) -> Result<()> {
-    use crate::process::worker_registry;
+    use aoe_core::process::worker_registry;
     let Some(record) = worker_registry::load(session)? else {
         // A cleanly stopped worker has no registry entry; start it like the dashboard's Retry.
         let client = HttpClient::new(require_daemon().await?)?;
@@ -1011,13 +1015,13 @@ async fn restart(session: &str) -> Result<()> {
             let id = session.to_owned();
             Some(
                 tokio::task::spawn_blocking(move || -> Result<_> {
-                    let storage = crate::session::Storage::open_unwatched(&profile)?;
+                    let storage = aoe_core::session::Storage::open_unwatched(&profile)?;
                     let _lifecycle = storage.acquire_instance_lifecycle_lock(&id)?;
                     let row = storage
                         .load()?
                         .into_iter()
                         .find(|row| row.id == id)
-                        .ok_or(crate::session::SessionGone)?;
+                        .ok_or(aoe_core::session::SessionGone)?;
                     row.ensure_startable()?;
                     anyhow::ensure!(
                         row.is_structured() && row.terminal_handoff.is_none(),
@@ -1041,7 +1045,7 @@ async fn restart(session: &str) -> Result<()> {
                 let row = rows
                     .iter_mut()
                     .find(|row| row.id == id)
-                    .ok_or(crate::session::SessionGone)?;
+                    .ok_or(aoe_core::session::SessionGone)?;
                 row.ensure_startable()?;
                 anyhow::ensure!(
                     row.is_structured() && row.terminal_handoff.is_none(),
@@ -1049,7 +1053,7 @@ async fn restart(session: &str) -> Result<()> {
                 );
                 anyhow::ensure!(
                     row.lifecycle_generation == generation,
-                    crate::session::LifecycleReservationError::Superseded
+                    aoe_core::session::LifecycleReservationError::Superseded
                 );
                 worker_registry::admit_resume(
                     &id,
@@ -1077,9 +1081,9 @@ async fn restart(session: &str) -> Result<()> {
     Ok(())
 }
 
-use crate::acp::client::{HttpClient, HttpError, WsMessage, REPLAY_PAGE_SIZE};
-use crate::acp::protocol::ApprovalDecisionWire;
 use crate::cli::daemon_start::require_daemon;
+use aoe_core::acp::client::{HttpClient, HttpError, WsMessage, REPLAY_PAGE_SIZE};
+use aoe_core::acp::protocol::ApprovalDecisionWire;
 
 async fn history(
     session: &str,
@@ -1185,7 +1189,7 @@ async fn prompt(session: &str, text: &str) -> Result<()> {
             &body,
             None,
             false,
-            crate::daemon::PromptOrigin::Cli,
+            aoe_core::daemon::PromptOrigin::Cli,
         )
         .await
         .map_err(map_http)?;
@@ -1243,7 +1247,7 @@ async fn cancel(session: &str, if_turn_seq: Option<u64>) -> Result<()> {
     }
     println!(
         "{}",
-        cancel_confirmation_message(crate::acp::acp_client::CANCEL_ESCALATION_GRACE.as_secs())
+        cancel_confirmation_message(aoe_core::acp::acp_client::CANCEL_ESCALATION_GRACE.as_secs())
     );
     Ok(())
 }
@@ -1267,14 +1271,14 @@ async fn switch_agent(session: &str, target: &str, model: Option<&str>) -> Resul
 }
 
 async fn switch_account(session: &str, tool: &str) -> Result<()> {
-    let body = crate::daemon::RestartSessionBody {
+    let body = aoe_core::daemon::RestartSessionBody {
         tool: Some(tool.to_owned()),
         require_account_carry: true,
         ..Default::default()
     };
     let row = super::session::restart_through_daemon(None, session, body, |row| {
         anyhow::ensure!(
-            row.view == crate::session::View::Structured,
+            row.view == aoe_core::session::View::Structured,
             "'{}' is not a structured session; use `aoe session restart --tool {tool}`",
             row.title
         );
@@ -1317,7 +1321,7 @@ async fn attach(session: &str) -> Result<()> {
 
 async fn tail(session: &str, since: u64) -> Result<()> {
     let endpoint = require_daemon().await?;
-    let mut handle = crate::acp::client::ws_connect(&endpoint, session, since).await?;
+    let mut handle = aoe_core::acp::client::ws_connect(&endpoint, session, since).await?;
     while let Some(msg) = handle.recv().await {
         match msg {
             Ok(WsMessage::Frame(frame)) => {
@@ -1387,10 +1391,10 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = HttpClient::new(crate::daemon::DaemonEndpoint::new(
+        let client = HttpClient::new(aoe_core::daemon::DaemonEndpoint::new(
             base,
             Some("token".into()),
-            crate::daemon::Source::Env,
+            aoe_core::daemon::Source::Env,
         ))
         .unwrap();
         let got = transcript_entries(&client, "s", 0, 2).await.unwrap();
@@ -1404,11 +1408,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn native_acp_restart_consumes_only_its_retired_observed_generation() {
-        use crate::process::worker_registry::{self, WorkerRecord};
-        use crate::session::{Instance, LifecycleOperation, Status, Storage, View};
+        use aoe_core::process::worker_registry::{self, WorkerRecord};
+        use aoe_core::session::{Instance, LifecycleOperation, Status, Storage, View};
         use tokio::io::AsyncWriteExt as _;
         for newer_stop in [false, true] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let project = tempfile::tempdir().unwrap();
             let term = project.path().join("term");
             let ready = project.path().join("ready");
@@ -1421,7 +1425,7 @@ mod tests {
                 .try_acquire_lifecycle_reservation(
                     LifecycleOperation::Stop,
                     Instance::LIFECYCLE_RESERVATION_TTL,
-                    crate::time::Timestamp::now(),
+                    aoe_core::time::Timestamp::now(),
                 )
                 .unwrap();
             crate::server::test_support::seed_instances_on_disk_for_test(
@@ -1477,7 +1481,7 @@ mod tests {
                             let generation = row.try_acquire_lifecycle_reservation(
                                 LifecycleOperation::Stop,
                                 Instance::LIFECYCLE_RESERVATION_TTL,
-                                crate::time::Timestamp::now(),
+                                aoe_core::time::Timestamp::now(),
                             )?;
                             row.status = Status::Stopped;
                             row.mark_idle_dormant();
@@ -1495,7 +1499,7 @@ mod tests {
             let stored = storage.load().unwrap().remove(0);
             if let Some(newest) = newest {
                 let error = result.expect_err("newer native stop wins over earlier restart");
-                assert!(error.is::<crate::session::LifecycleReservationError>());
+                assert!(error.is::<aoe_core::session::LifecycleReservationError>());
                 assert_eq!(stored.lifecycle_generation, newest);
                 assert_eq!(stored.status, Status::Stopped);
                 assert!(stored.is_idle_dormant());
@@ -1507,17 +1511,17 @@ mod tests {
                 assert!(!stored.is_idle_dormant());
                 assert!(stored.lifecycle_reservation.is_none());
                 assert!(worker_registry::stop_intent(&row.id).unwrap().is_none());
-                let admission = crate::acp::supervisor::LaunchAdmission {
+                let admission = aoe_core::acp::supervisor::LaunchAdmission {
                     store: std::sync::Arc::new(Storage::open_unwatched("default").unwrap()),
                     generation: stored.lifecycle_generation,
                     namespace: None,
                 };
-                let mut admitted = crate::acp::supervisor::with_durable_launch(
+                let mut admitted = aoe_core::acp::supervisor::with_durable_launch(
                     Some(admission),
                     row.id.clone(),
                     || {
                         std::process::Command::new("true").spawn().map_err(|error| {
-                            crate::acp::acp_client::AcpError::Spawn(error.to_string())
+                            aoe_core::acp::acp_client::AcpError::Spawn(error.to_string())
                         })
                     },
                 )
@@ -1532,8 +1536,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn bulk_stop_settles_later_workers_after_native_failure() {
-        use crate::process::worker_registry::{self, WorkerRecord};
-        let _app = crate::session::test_support::isolate_app_dir();
+        use aoe_core::process::worker_registry::{self, WorkerRecord};
+        let _app = aoe_core::session::test_support::isolate_app_dir();
         let make = |id: &str, key: &str| {
             WorkerRecord::new(
                 id.into(),
@@ -1570,10 +1574,10 @@ mod tests {
 
     #[test]
     fn doctor_fix_hints_only_for_a_gated_adapter_off_its_floor() {
-        use crate::acp::agent_compat::{
+        use aoe_core::acp::agent_compat::{
             version_gate_for, ExpectedAgent, CLAUDE_AGENT_ACP_MIN_VERSION,
         };
-        use crate::acp::version_probe::ProbeStatus;
+        use aoe_core::acp::version_probe::ProbeStatus;
 
         let ver = |v: &str| ProbeStatus::Version {
             parsed: semver::Version::parse(v).unwrap(),
@@ -1611,8 +1615,9 @@ mod tests {
     #[test]
     fn doctor_rows_report_unavailable_and_fix_by_ownership() {
         use aoe_plugin_api::agent_integration::AcpAdapter;
-        let reg =
-            AgentRegistry::with_snapshot(&crate::plugin::PluginRegistry::from_test_plugins(vec![]));
+        let reg = AgentRegistry::with_snapshot(
+            &aoe_core::plugin::PluginRegistry::from_test_plugins(vec![]),
+        );
         let base = reg.resolved("claude-code").unwrap().clone();
         let mut plugin = base.clone();
         plugin.id = "acme".into();

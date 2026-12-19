@@ -17,14 +17,14 @@ pub(super) async fn spawn_serve_snapshot_loop(state: Arc<AppState>) {
         // Jittered period (4h + up to 30m) so installs that boot together don't
         // snapshot in lockstep; the first tick is still immediate (boot
         // snapshot). `Delay` avoids a burst of catch-up ticks after a stall.
-        let mut interval = tokio::time::interval(crate::telemetry::snapshot_interval());
+        let mut interval = tokio::time::interval(aoe_core::telemetry::snapshot_interval());
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         // Sample the live session list more often than we send, folding each sample into a
         // window aggregate so short-lived sessions' agent/model mix and the concurrency
         // peak survive into the periodic snapshot.
         let mut sample = tokio::time::interval(std::time::Duration::from_secs(30 * 60));
         sample.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        let mut aggregator = crate::telemetry::aggregate::UsageAggregator::default();
+        let mut aggregator = aoe_core::telemetry::aggregate::UsageAggregator::default();
         let mut window = None;
         loop {
             tokio::select! {
@@ -35,7 +35,7 @@ pub(super) async fn spawn_serve_snapshot_loop(state: Arc<AppState>) {
                     // snapshot and an identical shutdown snapshot seconds apart.
                     // We exit after this, so the aggregate is dropped; no reset.
                     if let Some(snapshot) = build_serve_snapshot(&state, &mut aggregator, &mut window).await {
-                        let outcome = crate::telemetry::flush_snapshot_if_changed(snapshot).await;
+                        let outcome = aoe_core::telemetry::flush_snapshot_if_changed(snapshot).await;
                         clear_reported_serve_signals(&state, outcome);
                     }
                     break;
@@ -46,17 +46,17 @@ pub(super) async fn spawn_serve_snapshot_loop(state: Arc<AppState>) {
                         // cleared only after a confirmed send. A failed send
                         // retains the usage_seen counts / the create counter
                         // for the next snapshot instead of dropping them.
-                        let outcome = if crate::telemetry::send_snapshot(snapshot).await {
-                            crate::telemetry::SendOutcome::Sent
+                        let outcome = if aoe_core::telemetry::send_snapshot(snapshot).await {
+                            aoe_core::telemetry::SendOutcome::Sent
                         } else {
-                            crate::telemetry::SendOutcome::Failed
+                            aoe_core::telemetry::SendOutcome::Failed
                         };
                         clear_reported_serve_signals(&state, outcome);
                         // Reset the window only after a confirmed send, mirroring
                         // the signal-clear discipline: a failed send keeps the
                         // aggregate so the next flush re-reports the full window.
-                        if outcome == crate::telemetry::SendOutcome::Sent {
-                            aggregator = crate::telemetry::aggregate::UsageAggregator::default();
+                        if outcome == aoe_core::telemetry::SendOutcome::Sent {
+                            aggregator = aoe_core::telemetry::aggregate::UsageAggregator::default();
                         }
                     }
                 }
@@ -72,30 +72,30 @@ pub(super) async fn spawn_serve_snapshot_loop(state: Arc<AppState>) {
 /// Folds one sample into the window aggregate, first resetting it when consent changed
 /// since the last sample or build, so every sample in it shares one consent window.
 fn sample_in_window(
-    instances: &[crate::session::Instance],
-    aggregator: &mut crate::telemetry::aggregate::UsageAggregator,
-    window: &mut Option<crate::telemetry::consent::Bound>,
+    instances: &[aoe_core::session::Instance],
+    aggregator: &mut aoe_core::telemetry::aggregate::UsageAggregator,
+    window: &mut Option<aoe_core::telemetry::consent::Bound>,
 ) {
-    let (bound, ()) = crate::telemetry::consent::capture(|| ());
+    let (bound, ()) = aoe_core::telemetry::consent::capture(|| ());
     enter_window(bound, aggregator, window);
     aggregator.sample(instances);
 }
 
 fn enter_window(
-    bound: crate::telemetry::consent::Bound,
-    aggregator: &mut crate::telemetry::aggregate::UsageAggregator,
-    window: &mut Option<crate::telemetry::consent::Bound>,
+    bound: aoe_core::telemetry::consent::Bound,
+    aggregator: &mut aoe_core::telemetry::aggregate::UsageAggregator,
+    window: &mut Option<aoe_core::telemetry::consent::Bound>,
 ) {
     if window
         .replace(bound.clone())
         .is_some_and(|prev| !prev.same_window(&bound))
     {
-        *aggregator = crate::telemetry::aggregate::UsageAggregator::default();
+        *aggregator = aoe_core::telemetry::aggregate::UsageAggregator::default();
     }
 }
 
 /// Per-form-factor open counters for one web surface (dashboard or acp).
-/// A fixed, lock-free set over the closed [`crate::telemetry::WebClientFormFactor`]
+/// A fixed, lock-free set over the closed [`aoe_core::telemetry::WebClientFormFactor`]
 /// allowlist: the seen endpoint increments the matching class, the snapshot
 /// reads exact counts, and a confirmed send decrements by exactly what it
 /// reported (so an open landing during an in-flight send survives, mirroring
@@ -110,8 +110,8 @@ pub struct FormFactorCounters {
 }
 
 impl FormFactorCounters {
-    fn field(&self, ff: crate::telemetry::WebClientFormFactor) -> &std::sync::atomic::AtomicU32 {
-        use crate::telemetry::WebClientFormFactor::*;
+    fn field(&self, ff: aoe_core::telemetry::WebClientFormFactor) -> &std::sync::atomic::AtomicU32 {
+        use aoe_core::telemetry::WebClientFormFactor::*;
         match ff {
             Desktop => &self.desktop,
             DesktopPwa => &self.desktop_pwa,
@@ -121,12 +121,12 @@ impl FormFactorCounters {
     }
 
     /// Record one classified open of the given client class.
-    pub fn increment(&self, ff: crate::telemetry::WebClientFormFactor) {
-        crate::telemetry::consent::bump(self.field(ff));
+    pub fn increment(&self, ff: aoe_core::telemetry::WebClientFormFactor) {
+        aoe_core::telemetry::consent::bump(self.field(ff));
     }
 
     fn zero(&self) {
-        for ff in crate::telemetry::WebClientFormFactor::ALL {
+        for ff in aoe_core::telemetry::WebClientFormFactor::ALL {
             self.field(ff)
                 .store(0, std::sync::atomic::Ordering::Relaxed);
         }
@@ -137,7 +137,7 @@ impl FormFactorCounters {
     fn read(&self) -> FormFactorCounts {
         use std::sync::atomic::Ordering;
         let mut counts = FormFactorCounts::default();
-        for ff in crate::telemetry::WebClientFormFactor::ALL {
+        for ff in aoe_core::telemetry::WebClientFormFactor::ALL {
             counts.set(ff, self.field(ff).load(Ordering::Relaxed));
         }
         counts
@@ -146,7 +146,7 @@ impl FormFactorCounters {
     /// Subtract exactly the reported counts after a confirmed send. Never zeroes,
     /// so an open that landed mid-send rolls into the next snapshot.
     fn decrement(&self, reported: &FormFactorCounts) {
-        for ff in crate::telemetry::WebClientFormFactor::ALL {
+        for ff in aoe_core::telemetry::WebClientFormFactor::ALL {
             let n = reported.get(ff);
             if n > 0 {
                 self.field(ff)
@@ -167,8 +167,8 @@ pub(super) struct FormFactorCounts {
 }
 
 impl FormFactorCounts {
-    fn slot(&mut self, ff: crate::telemetry::WebClientFormFactor) -> &mut u32 {
-        use crate::telemetry::WebClientFormFactor::*;
+    fn slot(&mut self, ff: aoe_core::telemetry::WebClientFormFactor) -> &mut u32 {
+        use aoe_core::telemetry::WebClientFormFactor::*;
         match ff {
             Desktop => &mut self.desktop,
             DesktopPwa => &mut self.desktop_pwa,
@@ -177,16 +177,16 @@ impl FormFactorCounts {
         }
     }
 
-    fn set(&mut self, ff: crate::telemetry::WebClientFormFactor, n: u32) {
+    fn set(&mut self, ff: aoe_core::telemetry::WebClientFormFactor, n: u32) {
         *self.slot(ff) = n;
     }
 
-    fn get(&self, ff: crate::telemetry::WebClientFormFactor) -> u32 {
+    fn get(&self, ff: aoe_core::telemetry::WebClientFormFactor) -> u32 {
         match ff {
-            crate::telemetry::WebClientFormFactor::Desktop => self.desktop,
-            crate::telemetry::WebClientFormFactor::DesktopPwa => self.desktop_pwa,
-            crate::telemetry::WebClientFormFactor::Mobile => self.mobile,
-            crate::telemetry::WebClientFormFactor::MobilePwa => self.mobile_pwa,
+            aoe_core::telemetry::WebClientFormFactor::Desktop => self.desktop,
+            aoe_core::telemetry::WebClientFormFactor::DesktopPwa => self.desktop_pwa,
+            aoe_core::telemetry::WebClientFormFactor::Mobile => self.mobile,
+            aoe_core::telemetry::WebClientFormFactor::MobilePwa => self.mobile_pwa,
         }
     }
 
@@ -195,7 +195,7 @@ impl FormFactorCounts {
     /// classified client opened the surface.
     fn seen_map(&self) -> std::collections::BTreeMap<String, bool> {
         let mut map = std::collections::BTreeMap::new();
-        for ff in crate::telemetry::WebClientFormFactor::ALL {
+        for ff in aoe_core::telemetry::WebClientFormFactor::ALL {
             if self.get(ff) > 0 {
                 map.insert(ff.key().to_string(), true);
             }
@@ -240,7 +240,7 @@ impl StructuredTelemetryCounters {
 /// Zeroes the daemon's counters on every consent change, for as long as `state` lives.
 pub(super) fn register_serve_counters(state: &Arc<AppState>) {
     let state = Arc::downgrade(state);
-    crate::telemetry::consent::register(move || {
+    aoe_core::telemetry::consent::register(move || {
         let Some(state) = state.upgrade() else {
             return false;
         };
@@ -259,7 +259,7 @@ pub(super) fn register_serve_counters(state: &Arc<AppState>) {
 /// only after the send is confirmed. The clear is deferred (rather than reset at
 /// build time) so a failed send retains the signals for the next snapshot.
 pub(super) struct ReportedServeSignals {
-    bound: crate::telemetry::consent::Bound,
+    bound: aoe_core::telemetry::consent::Bound,
     usage_seen: std::collections::BTreeMap<String, u32>,
     feature_uses: std::collections::BTreeMap<String, u32>,
     suggestion_kinds: std::collections::BTreeMap<String, u32>,
@@ -296,9 +296,9 @@ pub(super) struct ReportedAcpCounts {
 /// their instant-of-flush meaning.
 pub(super) async fn build_serve_snapshot(
     state: &AppState,
-    aggregator: &mut crate::telemetry::aggregate::UsageAggregator,
-    window: &mut Option<crate::telemetry::consent::Bound>,
-) -> Option<crate::telemetry::UsageSnapshot> {
+    aggregator: &mut aoe_core::telemetry::aggregate::UsageAggregator,
+    window: &mut Option<aoe_core::telemetry::consent::Bound>,
+) -> Option<aoe_core::telemetry::UsageSnapshot> {
     use std::sync::atomic::Ordering;
     let instances = state.instances.read().await.clone();
     let (
@@ -311,7 +311,7 @@ pub(super) async fn build_serve_snapshot(
             (feature_uses, suggestion_kinds),
             reported_acp,
         ),
-    ) = crate::telemetry::consent::capture(|| {
+    ) = aoe_core::telemetry::consent::capture(|| {
         let c = &state.telemetry_structured;
         (
             state.telemetry_usage_seen.snapshot(),
@@ -319,8 +319,8 @@ pub(super) async fn build_serve_snapshot(
             state.telemetry_structured_clients.read(),
             state.telemetry_session_creates.load(Ordering::Relaxed),
             (
-                crate::telemetry::feature_use::snapshot(),
-                crate::telemetry::suggestions::kinds_snapshot(),
+                aoe_core::telemetry::feature_use::snapshot(),
+                aoe_core::telemetry::suggestions::kinds_snapshot(),
             ),
             ReportedAcpCounts {
                 approvals_allow: c.approvals_allow.load(Ordering::Relaxed),
@@ -334,7 +334,7 @@ pub(super) async fn build_serve_snapshot(
     });
     enter_window(bound.clone(), aggregator, window);
     aggregator.sample(&instances);
-    let acp = crate::telemetry::StructuredInteractionCounts {
+    let acp = aoe_core::telemetry::StructuredInteractionCounts {
         approvals_allow: reported_acp.approvals_allow,
         approvals_allow_always: reported_acp.approvals_allow_always,
         approvals_deny: reported_acp.approvals_deny,
@@ -352,8 +352,8 @@ pub(super) async fn build_serve_snapshot(
         session_creates,
         acp: reported_acp,
     });
-    let mut snapshot = crate::telemetry::build_usage_snapshot(
-        crate::telemetry::Surface::Serve,
+    let mut snapshot = aoe_core::telemetry::build_usage_snapshot(
+        aoe_core::telemetry::Surface::Serve,
         &instances,
         usage_seen,
         session_creates,
@@ -375,22 +375,22 @@ pub(super) async fn build_serve_snapshot(
 /// plugin host runs.
 async fn add_suggestions_adoption(
     state: &AppState,
-    snapshot: &mut crate::telemetry::UsageSnapshot,
+    snapshot: &mut aoe_core::telemetry::UsageSnapshot,
 ) {
     let Some(host) = state.plugin_host.clone() else {
         return;
     };
     let read = tokio::task::spawn_blocking(move || {
-        let providers = crate::plugin::suggestions::providers();
+        let providers = aoe_core::plugin::suggestions::providers();
         host.with_suggestions_db(|conn, profile| {
-            crate::plugin::suggestions::snapshot(conn, profile, &providers)
+            aoe_core::plugin::suggestions::snapshot(conn, profile, &providers)
         })
     })
     .await;
     let Ok(Ok(body)) = read else {
         return;
     };
-    let adoption = crate::telemetry::suggestions::adoption(&body);
+    let adoption = aoe_core::telemetry::suggestions::adoption(&body);
     snapshot.features.extend(adoption.features);
     snapshot.prefs.extend(adoption.prefs);
 }
@@ -398,12 +398,12 @@ async fn add_suggestions_adoption(
 /// Layers the window aggregate onto a snapshot sent under the window's consent. Under
 /// any other consent the window is discarded and the point-in-time values stand.
 fn apply_window(
-    bound: &crate::telemetry::consent::Bound,
-    aggregator: &mut crate::telemetry::aggregate::UsageAggregator,
-    snapshot: &mut crate::telemetry::UsageSnapshot,
+    bound: &aoe_core::telemetry::consent::Bound,
+    aggregator: &mut aoe_core::telemetry::aggregate::UsageAggregator,
+    snapshot: &mut aoe_core::telemetry::UsageSnapshot,
 ) {
     if !bound.bind(snapshot) {
-        *aggregator = crate::telemetry::aggregate::UsageAggregator::default();
+        *aggregator = aoe_core::telemetry::aggregate::UsageAggregator::default();
         return;
     }
     snapshot.peak_concurrent_sessions = aggregator.peak_concurrent_sessions();
@@ -420,12 +420,12 @@ fn apply_window(
 /// next snapshot instead of being cleared away.
 pub(super) fn clear_reported_serve_signals(
     state: &AppState,
-    outcome: crate::telemetry::SendOutcome,
+    outcome: aoe_core::telemetry::SendOutcome,
 ) {
     let Some(reported) = state.telemetry_last_reported.lock().unwrap().take() else {
         return;
     };
-    if outcome != crate::telemetry::SendOutcome::Sent {
+    if outcome != aoe_core::telemetry::SendOutcome::Sent {
         return;
     }
     reported
@@ -435,8 +435,8 @@ pub(super) fn clear_reported_serve_signals(
 
 fn decrement_reported(state: &AppState, reported: &ReportedServeSignals) {
     state.telemetry_usage_seen.decrement(&reported.usage_seen);
-    crate::telemetry::feature_use::clear_reported(&reported.feature_uses);
-    crate::telemetry::suggestions::clear_reported_kinds(&reported.suggestion_kinds);
+    aoe_core::telemetry::feature_use::clear_reported(&reported.feature_uses);
+    aoe_core::telemetry::suggestions::clear_reported_kinds(&reported.suggestion_kinds);
     state.telemetry_web_clients.decrement(&reported.web_clients);
     state
         .telemetry_structured_clients
@@ -485,18 +485,18 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn snapshots_report_only_counts_recorded_under_their_consent() {
-        let _env = crate::session::test_support::EnvGuard::unset(&["DO_NOT_TRACK"]);
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _env = aoe_core::session::test_support::EnvGuard::unset(&["DO_NOT_TRACK"]);
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(vec![]);
         register_serve_counters(&state);
-        let mut aggregator = crate::telemetry::aggregate::UsageAggregator::default();
+        let mut aggregator = aoe_core::telemetry::aggregate::UsageAggregator::default();
         let mut window = None;
         let record = |times: u32| {
             for _ in 0..times {
                 state.telemetry_usage_seen.record("web");
-                crate::telemetry::consent::bump(&state.telemetry_session_creates);
-                crate::telemetry::consent::bump(&state.telemetry_structured.agent_switches);
-                crate::telemetry::feature_use::record_name("search");
+                aoe_core::telemetry::consent::bump(&state.telemetry_session_creates);
+                aoe_core::telemetry::consent::bump(&state.telemetry_structured.agent_switches);
+                aoe_core::telemetry::feature_use::record_name("search");
             }
         };
 
@@ -506,7 +506,7 @@ mod tests {
             .is_none());
         record(2);
 
-        crate::telemetry::consent::set_consent(true).unwrap();
+        aoe_core::telemetry::consent::set_consent(true).unwrap();
         record(3);
         let first = build_serve_snapshot(&state, &mut aggregator, &mut window)
             .await
@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(first.feature_uses["search"], 3);
 
         record(1);
-        clear_reported_serve_signals(&state, crate::telemetry::SendOutcome::Sent);
+        clear_reported_serve_signals(&state, aoe_core::telemetry::SendOutcome::Sent);
         let next = build_serve_snapshot(&state, &mut aggregator, &mut window)
             .await
             .expect("opted in");
@@ -527,7 +527,7 @@ mod tests {
         );
         assert_eq!(next.feature_uses["search"], 1);
 
-        crate::telemetry::consent::set_consent(false).unwrap();
+        aoe_core::telemetry::consent::set_consent(false).unwrap();
     }
 
     /// A sample taken after a consent change survives the next build even when its session
@@ -535,18 +535,18 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn window_aggregates_stay_inside_one_consent_window() {
-        let _env = crate::session::test_support::EnvGuard::unset(&["DO_NOT_TRACK"]);
-        let _app_dir = crate::session::test_support::isolate_app_dir();
-        crate::telemetry::consent::set_consent(true).unwrap();
+        let _env = aoe_core::session::test_support::EnvGuard::unset(&["DO_NOT_TRACK"]);
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::telemetry::consent::set_consent(true).unwrap();
         let state = crate::server::test_support::build_test_app_state(vec![]);
-        let mut aggregator = crate::telemetry::aggregate::UsageAggregator::default();
+        let mut aggregator = aoe_core::telemetry::aggregate::UsageAggregator::default();
         let mut window = None;
         assert!(build_serve_snapshot(&state, &mut aggregator, &mut window)
             .await
             .is_some());
 
-        crate::telemetry::consent::reset_install_id().unwrap();
-        let short_lived = [crate::session::Instance::new("short", "/tmp/short")];
+        aoe_core::telemetry::consent::reset_install_id().unwrap();
+        let short_lived = [aoe_core::session::Instance::new("short", "/tmp/short")];
         sample_in_window(&short_lived, &mut aggregator, &mut window);
         let snapshot = build_serve_snapshot(&state, &mut aggregator, &mut window)
             .await
@@ -555,10 +555,10 @@ mod tests {
         assert_eq!(snapshot.distinct_sessions_by_agent.values().sum::<u32>(), 1);
 
         sample_in_window(&short_lived, &mut aggregator, &mut window);
-        let (bound, ()) = crate::telemetry::consent::capture(|| ());
-        crate::telemetry::consent::reset_install_id().unwrap();
-        let mut moved = crate::telemetry::build_usage_snapshot(
-            crate::telemetry::Surface::Serve,
+        let (bound, ()) = aoe_core::telemetry::consent::capture(|| ());
+        aoe_core::telemetry::consent::reset_install_id().unwrap();
+        let mut moved = aoe_core::telemetry::build_usage_snapshot(
+            aoe_core::telemetry::Surface::Serve,
             &[],
             Default::default(),
             0,
@@ -572,6 +572,6 @@ mod tests {
         assert!(moved.distinct_sessions_by_agent.is_empty());
         assert_eq!(aggregator.peak_concurrent_sessions(), 0, "window discarded");
 
-        crate::telemetry::consent::set_consent(false).unwrap();
+        aoe_core::telemetry::consent::set_consent(false).unwrap();
     }
 }

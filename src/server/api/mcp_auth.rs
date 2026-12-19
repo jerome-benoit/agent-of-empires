@@ -14,20 +14,20 @@ use super::mcp::{
 };
 use super::mutation_guard::ElevatedMutationGuard;
 use super::{api_error, api_error_with_code_header, AppState};
-use crate::daemon::{
+use crate::server::auth::{CallerAddress, CredentialFreeCaller};
+use crate::server::mcp_auth::{AttemptStatus, CallbackInput, Completed, LoginError, RedirectMode};
+use crate::server::mcp_probe::{Probe, ProbeReason};
+use aoe_core::daemon::{
     ApiErrorCode, McpLoginAction, McpLoginAttemptState, McpLoginAttemptStatus, McpLoginComplete,
     McpLoginCompleted, McpLoginList, McpLoginStart, McpLoginStarted, McpLoginSummary,
     McpLoginSupport, McpLogoutResult, McpRedirectMode, McpRedirectRequest,
 };
-use crate::mcp_oauth::OAuthError;
-use crate::server::auth::{CallerAddress, CredentialFreeCaller};
-use crate::server::mcp_auth::{AttemptStatus, CallbackInput, Completed, LoginError, RedirectMode};
-use crate::server::mcp_probe::{Probe, ProbeReason};
-use crate::session::mcp::mcp_auth::{McpAuthKey, McpAuthKeyError, McpAuthKeyId};
-use crate::session::mcp::mcp_auth_store::StoredLoginSummary;
-use crate::session::mcp::mcp_model::{self, McpProvenance, ResolvedMcpServer};
-use crate::session::mcp::mcp_toggle::{self, McpToggles};
-use crate::session::mcp::project_mcp::ProjectMcpTransport;
+use aoe_core::mcp_oauth::OAuthError;
+use aoe_core::session::mcp::mcp_auth::{McpAuthKey, McpAuthKeyError, McpAuthKeyId};
+use aoe_core::session::mcp::mcp_auth_store::StoredLoginSummary;
+use aoe_core::session::mcp::mcp_model::{self, McpProvenance, ResolvedMcpServer};
+use aoe_core::session::mcp::mcp_toggle::{self, McpToggles};
+use aoe_core::session::mcp::project_mcp::ProjectMcpTransport;
 
 macro_rules! dashboard_mcp_path {
     () => {
@@ -330,7 +330,7 @@ async fn resolve_key(
                 .map(|project| std::path::PathBuf::from(project.path));
             let cwd = match &project_path {
                 Some(path) => path.clone(),
-                None => crate::session::get_app_dir().map_err(|_| internal_error())?,
+                None => aoe_core::session::get_app_dir().map_err(|_| internal_error())?,
             };
             let agent = resolve_agent(profile.as_deref().unwrap_or_default(), agent);
             let toggles = mcp_toggle::load_toggle_layers(
@@ -645,7 +645,7 @@ pub async fn list_mcp_logins(
                 .blocking_on_served_profile(move |served| {
                     let profile = non_empty(profile.unwrap_or_else(|| served.to_string()));
                     let project = registered_project(profile.as_deref(), &path)?;
-                    crate::session::mcp::mcp_auth::project_label_of(std::path::Path::new(
+                    aoe_core::session::mcp::mcp_auth::project_label_of(std::path::Path::new(
                         &project.path,
                     ))
                     .map_err(|_| project_not_found())
@@ -708,10 +708,10 @@ pub async fn delete_mcp_login(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::mcp_oauth_inject::{inject_oauth_proxies, OAuthLogins, ProxyRoute};
     use crate::server::session_credential::McpSessionSecret;
-    use crate::session::mcp::mcp_auth_store::McpAuthStore;
-    use crate::session::mcp::project_mcp::ProjectMcpServer;
+    use aoe_core::acp::mcp_oauth_inject::{inject_oauth_proxies, OAuthLogins, ProxyRoute};
+    use aoe_core::session::mcp::mcp_auth_store::McpAuthStore;
+    use aoe_core::session::mcp::project_mcp::ProjectMcpServer;
 
     #[tokio::test]
     async fn guessed_callback_states_spend_the_callers_auth_budget() {
@@ -808,7 +808,7 @@ mod tests {
         let (key, _) = pick(vec![resolved()], Some(&worktree), "docs", None)
             .unwrap_or_else(|_| panic!("the login resolves"));
         let store_dir = dir.path().join("app");
-        crate::acp::mcp_oauth_inject::test_support::log_in(&store_dir, key.clone());
+        aoe_core::acp::mcp_oauth_inject::test_support::log_in(&store_dir, key.clone());
         let store = McpAuthStore::open(&store_dir).unwrap();
         let secret = McpSessionSecret::load_or_generate(&dir.path().join("secret")).unwrap();
         let route = ProxyRoute {

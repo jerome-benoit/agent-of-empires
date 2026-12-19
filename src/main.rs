@@ -1,10 +1,10 @@
 //! Agent of Empires: terminal session manager for AI coding agents.
 
 use agent_of_empires::cli::{self, Cli, Commands};
-use agent_of_empires::logging::{self, LogConfig, ProcessContext, SubscriberTarget};
-use agent_of_empires::migrations;
 use agent_of_empires::tui;
 use anyhow::Result;
+use aoe_core::logging::{self, LogConfig, ProcessContext, SubscriberTarget};
+use aoe_core::migrations;
 use clap::{CommandFactory, FromArgMatches, Parser};
 use clap_complete::generate;
 use std::io::{IsTerminal, Write};
@@ -48,7 +48,7 @@ fn serve_unavailable_error(cli: &Cli) -> Option<clap::Error> {
     if !cli::graft::serve_start_blocked(cli, true) {
         return None;
     }
-    let config = agent_of_empires::session::Config::load_or_warn();
+    let config = aoe_core::session::Config::load_or_warn();
     cli::graft::serve_start_blocked(cli, cli::graft::web_disabled(&config)).then(|| {
         Cli::command().error(
             clap::error::ErrorKind::InvalidSubcommand,
@@ -58,15 +58,15 @@ fn serve_unavailable_error(cli: &Cli) -> Option<clap::Error> {
 }
 
 fn main() -> Result<()> {
-    agent_of_empires::build_info::build_version();
+    aoe_core::build_info::build_version();
     let mut args = std::env::args();
     let _ = args.next();
     let helper = args.next();
     if helper.as_deref() == Some("__frozen-env") {
-        return agent_of_empires::process::exec_frozen_environment();
+        return aoe_core::process::exec_frozen_environment();
     }
     if helper.as_deref() == Some("__opencode-yolo") {
-        return agent_of_empires::process::exec_post_login_opencode_yolo();
+        return aoe_core::process::exec_post_login_opencode_yolo();
     }
     let mut a = args;
     if helper.as_deref() == Some("__vt-pipe") {
@@ -85,11 +85,7 @@ fn main() -> Result<()> {
             let profile = next.unwrap_or_default();
             let session_id = a.next().unwrap_or_default();
             let _ = tokio::runtime::Runtime::new()?.block_on(
-                agent_of_empires::session::smart_rename::run_smart_rename_now(
-                    &profile,
-                    &session_id,
-                    force,
-                ),
+                aoe_core::session::smart_rename::run_smart_rename_now(&profile, &session_id, force),
             );
             return Ok(());
         }
@@ -109,8 +105,7 @@ fn main() -> Result<()> {
 
     cli.command = cli.command.map(Commands::resolve_daemon_alias);
     if let Some(Commands::PrimeRunner(args)) = cli.command {
-        return tokio::runtime::Runtime::new()?
-            .block_on(agent_of_empires::process::prime::run(args));
+        return tokio::runtime::Runtime::new()?.block_on(aoe_core::process::prime::run(args));
     }
     let read_source = cli::runtime_read::read_request_source(&cli);
     if let Some(err) = serve_unavailable_error(&cli) {
@@ -118,7 +113,7 @@ fn main() -> Result<()> {
     }
     if let Some(url) = &cli.daemon_url {
         // SAFETY: no runtime or background work has started.
-        unsafe { agent_of_empires::acp::client::discovery::export_daemon_url(url) };
+        unsafe { aoe_core::acp::client::discovery::export_daemon_url(url) };
     }
     agent_of_empires::cli::daemon_start::set_autostart_disabled(cli.no_autostart);
     if let Some(Commands::Serve(args)) = &mut cli.command {
@@ -145,7 +140,7 @@ async fn run_cli(mut cli: Cli, read_source: cli::runtime_read::ReadRequestSource
     }
 
     // Before anything calls `get_app_dir()`, which would create the dev dir.
-    let debug_namespace_drift = agent_of_empires::session::debug_namespace_drift();
+    let debug_namespace_drift = aoe_core::session::debug_namespace_drift();
 
     let mut debug_log_warning: Option<String> = None;
     let env_cfg = LogConfig::from_env();
@@ -174,7 +169,7 @@ async fn run_cli(mut cli: Cli, read_source: cli::runtime_read::ReadRequestSource
     let init_sink = should_init
         || (ctx == ProcessContext::OneShotCli
             && !skips_cli_sink(&cli)
-            && agent_of_empires::session::app_dir_exists());
+            && aoe_core::session::app_dir_exists());
 
     let (init, log_path_for_msg) = if init_sink {
         let filter = env_filter
@@ -182,9 +177,9 @@ async fn run_cli(mut cli: Cli, read_source: cli::runtime_read::ReadRequestSource
             .or_else(logging::load_persisted_filter)
             .unwrap_or_else(logging::serve_default_filter);
 
-        match agent_of_empires::session::get_app_dir() {
+        match aoe_core::session::get_app_dir() {
             Ok(app_dir) => {
-                let loaded_config = match agent_of_empires::session::load_config() {
+                let loaded_config = match aoe_core::session::load_config() {
                     Ok(opt) => opt,
                     Err(e) => {
                         eprintln!("warning: could not load config, using built-in defaults: {e}");
@@ -204,7 +199,7 @@ async fn run_cli(mut cli: Cli, read_source: cli::runtime_read::ReadRequestSource
                     ctx,
                     ProcessContext::ServeForeground | ProcessContext::ServeDaemonChild
                 ) {
-                    Some(agent_of_empires::acp::session_tee::SessionTeeLayer::new())
+                    Some(aoe_core::acp::session_tee::SessionTeeLayer::new())
                 } else {
                     None
                 };
@@ -330,7 +325,7 @@ async fn run(
         if let Some((release, dev)) = debug_namespace_drift.as_ref() {
             eprintln!(
                 "\n{}\n",
-                agent_of_empires::session::format_debug_namespace_warning(release, dev),
+                aoe_core::session::format_debug_namespace_warning(release, dev),
             );
         }
     }
@@ -347,7 +342,7 @@ async fn run(
     // Skipped for the detached daemon child so a background `aoe serve` counts once.
     if !is_daemon_child {
         if let Some(name) = command_name {
-            agent_of_empires::telemetry::track_cli_command(name).await;
+            aoe_core::telemetry::track_cli_command(name).await;
         }
     }
 
@@ -452,8 +447,8 @@ async fn run(
 
     if cli.command.is_some() {
         run_startup_migrations(command_name, is_daemon_child, serve_lock.as_ref()).await?;
-        agent_of_empires::session::poller::configure_session_id_poller_max_threads(
-            agent_of_empires::session::poller::configured_session_id_poller_max_threads(&profile),
+        aoe_core::session::poller::configure_session_id_poller_max_threads(
+            aoe_core::session::poller::configured_session_id_poller_max_threads(&profile),
         );
     }
 
@@ -461,9 +456,9 @@ async fn run(
     // Hidden machine-spawned subcommands never print into a worker's redirected stderr.
     if command_name.is_some() {
         let warning = if should_init {
-            agent_of_empires::session::collect_startup_ignored_key_warnings(&profile)
+            aoe_core::session::collect_startup_ignored_key_warnings(&profile)
         } else {
-            agent_of_empires::session::collect_startup_config_warnings(&profile)
+            aoe_core::session::collect_startup_config_warnings(&profile)
         };
         if let Some(w) = warning {
             eprintln!("{w}");
@@ -504,10 +499,10 @@ async fn run(
         // config.toml without copying it, dropping every other key.
         Some(Commands::Hooks { command }) => cli::hooks::run(&profile, command),
         Some(Commands::Acp { command }) => cli::acp::run(command).await,
-        Some(Commands::AcpRunner(args)) => agent_of_empires::process::runner::run(*args).await,
+        Some(Commands::AcpRunner(args)) => aoe_core::process::runner::run(*args).await,
         None => {
             let drift_msg = debug_namespace_drift.as_ref().map(|(release, dev)| {
-                agent_of_empires::session::format_debug_namespace_warning(release, dev)
+                aoe_core::session::format_debug_namespace_warning(release, dev)
             });
             let combined = match (debug_log_warning, drift_msg) {
                 (Some(a), Some(b)) => Some(format!("{a}\n\n{b}")),

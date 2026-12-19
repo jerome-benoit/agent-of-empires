@@ -26,12 +26,12 @@ fn settings_repo_scope_saves_where_a_workspace_runtime_reads() {
     let worktree_path = checkout.to_string_lossy().into_owned();
     env.view.mutate_instance(&id, |inst| {
         inst.project_path = workspace_dir.clone();
-        inst.workspace_info = Some(crate::session::WorkspaceInfo {
+        inst.workspace_info = Some(aoe_core::session::WorkspaceInfo {
             branch: "feat".into(),
             workspace_dir,
-            created_at: crate::time::Timestamp::now(),
+            created_at: aoe_core::time::Timestamp::now(),
             cleanup_on_delete: false,
-            repos: vec![crate::session::WorkspaceRepo {
+            repos: vec![aoe_core::session::WorkspaceRepo {
                 name: "repo".into(),
                 source_path: repo_path.clone(),
                 branch: "feat".into(),
@@ -46,7 +46,7 @@ fn settings_repo_scope_saves_where_a_workspace_runtime_reads() {
         });
     });
 
-    use crate::session::config::repo_config::{
+    use aoe_core::session::config::repo_config::{
         resolve_config_with_repo, save_repo_config, RepoConfig,
     };
     let parse = |text: &str| toml::from_str::<RepoConfig>(text).unwrap();

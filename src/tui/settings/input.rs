@@ -640,7 +640,7 @@ impl SettingsView {
                         }
 
                         if item_validation == ListItemValidation::EnvEntry {
-                            self.error_message = crate::session::validate_env_entry(&text);
+                            self.error_message = aoe_core::session::validate_env_entry(&text);
                         }
 
                         if let FieldValue::List(ref mut items) =
@@ -695,7 +695,7 @@ impl SettingsView {
         super::fields::clear_override(&field, config);
 
         if self.scope == SettingsScope::Repo {
-            self.repo_config = Some(crate::session::profile_to_repo_config(
+            self.repo_config = Some(aoe_core::session::profile_to_repo_config(
                 &self.repo_as_profile,
             ));
         }
@@ -903,7 +903,7 @@ fn validate_agent_config_dir_entry(text: &str) -> Result<(), String> {
     if dir.is_empty() {
         return Err("Config directory cannot be empty".to_string());
     }
-    if !crate::session::config::is_resolvable_agent_config_dir(dir) {
+    if !aoe_core::session::config::is_resolvable_agent_config_dir(dir) {
         return Err(format!("'{}' must be an absolute path, ~ or ~/...", dir));
     }
     Ok(())
@@ -912,7 +912,7 @@ fn validate_agent_config_dir_entry(text: &str) -> Result<(), String> {
 /// Validate that an entry for AgentExtraArgs or AgentCommandOverride is in `agent_name=value` format.
 fn validate_agent_key_value(text: &str) -> Result<(), String> {
     let Some((key, value)) = text.split_once('=') else {
-        let names = crate::agents::agent_names().join(", ");
+        let names = aoe_core::agents::agent_names().join(", ");
         return Err(format!(
             "Must be in agent_name=value format (e.g. claude=my-command). Known agents: {}",
             names
@@ -928,8 +928,10 @@ fn validate_agent_key_value(text: &str) -> Result<(), String> {
     }
 
     // A retained native identity stays addressable while a declaration offers it.
-    if crate::agents::get_agent(key).is_none() && crate::agents::native_definition(key).is_none() {
-        let names = crate::agents::agent_names().join(", ");
+    if aoe_core::agents::get_agent(key).is_none()
+        && aoe_core::agents::native_definition(key).is_none()
+    {
+        let names = aoe_core::agents::agent_names().join(", ");
         return Err(format!(
             "'{}' is not a known agent. Known agents: {}",
             key, names
@@ -952,7 +954,7 @@ fn validate_custom_agent_entry(text: &str) -> Result<(), String> {
     if value.is_empty() {
         return Err("Command cannot be empty".to_string());
     }
-    if crate::agents::get_agent(key).is_some() {
+    if aoe_core::agents::get_agent(key).is_some() {
         return Err(format!(
             "'{}' is a built-in agent. Use Replace start command to change how a built-in agent starts.",
             key
@@ -973,7 +975,7 @@ fn validate_acp_cmd_entry(text: &str) -> Result<(), String> {
     if key.is_empty() {
         return Err("Agent name cannot be empty".to_string());
     }
-    if crate::agents::get_agent(key).is_some() {
+    if aoe_core::agents::get_agent(key).is_some() {
         return Err(format!(
             "'{}' is a built-in agent, which already has an acp adapter.",
             key
@@ -997,10 +999,10 @@ fn validate_detect_as_entry(text: &str) -> Result<(), String> {
     if value.is_empty() {
         return Err("Built-in agent name cannot be empty".to_string());
     }
-    if crate::agents::get_agent(value).is_none()
-        && crate::agents::native_definition(value).is_none()
+    if aoe_core::agents::get_agent(value).is_none()
+        && aoe_core::agents::native_definition(value).is_none()
     {
-        let names = crate::agents::agent_names().join(", ");
+        let names = aoe_core::agents::agent_names().join(", ");
         return Err(format!(
             "'{}' is not a known built-in agent. Known agents: {}",
             value, names
@@ -1015,10 +1017,10 @@ mod tests {
 
     mod text_edit {
         use super::*;
-        use crate::session::config::profile_config::{
+        use crate::tui::settings::{SettingsFocus, SettingsScope};
+        use aoe_core::session::config::profile_config::{
             load_profile_config, merge_configs, save_profile_config, ProfileConfig,
         };
-        use crate::tui::settings::{SettingsFocus, SettingsScope};
         use serial_test::serial;
 
         /// Enter on a text row without editing it must not rewrite the value:
@@ -1028,9 +1030,9 @@ mod tests {
         #[serial]
         fn committing_an_unchanged_value_keeps_the_override() {
             let temp = tempfile::TempDir::new().unwrap();
-            let _guard = crate::session::test_support::isolate_app_dir_at(temp.path());
-            let _ = crate::session::Storage::new_unwatched("test").unwrap();
-            crate::session::config::update_config(|c| {
+            let _guard = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+            let _ = aoe_core::session::Storage::new_unwatched("test").unwrap();
+            aoe_core::session::config::update_config(|c| {
                 c.sandbox.default_image = Some("ghcr.io/example/custom:1".into());
             })
             .unwrap();
@@ -1066,10 +1068,10 @@ mod tests {
                 serde_json::json!(""),
                 "{saved:?}"
             );
-            let global = crate::session::Config::load().unwrap();
+            let global = aoe_core::session::Config::load().unwrap();
             assert_eq!(
                 merge_configs(global, &saved).sandbox.effective_image(),
-                crate::containers::sandbox_image::automatic_sandbox_image()
+                aoe_core::containers::sandbox_image::automatic_sandbox_image()
             );
         }
 
@@ -1079,8 +1081,8 @@ mod tests {
         #[serial]
         fn an_invalid_edit_confirmed_twice_is_still_rejected_until_corrected() {
             let temp = tempfile::TempDir::new().unwrap();
-            let _guard = crate::session::test_support::isolate_app_dir_at(temp.path());
-            let _ = crate::session::Storage::new_unwatched("test").unwrap();
+            let _guard = aoe_core::session::test_support::isolate_app_dir_at(temp.path());
+            let _ = aoe_core::session::Storage::new_unwatched("test").unwrap();
 
             let mut view = SettingsView::new("test", None).unwrap();
             view.open_search();

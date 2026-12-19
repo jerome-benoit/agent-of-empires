@@ -9,7 +9,7 @@
 //! (`common::tmux_socket`), so it needs tmux on `PATH` and auto-skips
 //! otherwise, matching this suite's existing skip convention.
 
-use agent_of_empires::tmux::{self, SessionExistence};
+use aoe_core::tmux::{self, SessionExistence};
 use serial_test::serial;
 use std::process::Command;
 
@@ -46,7 +46,7 @@ impl Drop for SessionCleanup<'_> {
 #[serial]
 fn probe_session_existence_reports_unknown_after_server_killed() {
     if !tmux_available() {
-        agent_of_empires::test_require::skip_or_fail("tmux not on PATH");
+        aoe_core::test_require::skip_or_fail("tmux not on PATH");
         return;
     }
 

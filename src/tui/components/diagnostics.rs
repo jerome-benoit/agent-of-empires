@@ -7,11 +7,11 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 use unicode_width::UnicodeWidthStr;
 
-use crate::process::metrics::{
-    pressure_band, AgentMetric, MemorySample, MetricsSnapshot, PressureBand,
-};
 use crate::tui::components::truncate_to_width;
 use crate::tui::styles::Theme;
+use aoe_core::process::metrics::{
+    pressure_band, AgentMetric, MemorySample, MetricsSnapshot, PressureBand,
+};
 
 const HEALTH_FIXED_ROWS: u16 = 6;
 const AGENT_TABLE_HEADER_ROWS: u16 = 1;

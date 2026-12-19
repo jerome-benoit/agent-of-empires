@@ -84,7 +84,7 @@ async fn wait_for_lifecycle_published(
 ) {
     let start = Instant::now();
     loop {
-        let snapshot: agent_of_empires::daemon::RuntimeSnapshot = http
+        let snapshot: aoe_core::daemon::RuntimeSnapshot = http
             .get("http://localhost/api/runtime/snapshot")
             .send()
             .await
@@ -372,7 +372,7 @@ hotkey = "Alt+t"
 #[tokio::test]
 #[parallel]
 async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
-    use agent_of_empires::session::{Instance, LifecycleOperation, Status};
+    use aoe_core::session::{Instance, LifecycleOperation, Status};
     require_tmux!();
     let mut h = TuiTestHarness::new_in_tmp("native_tool_ensure");
     h.set_env("AGENT_OF_EMPIRES_PROFILE", "default");
@@ -385,7 +385,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     append_tools_config(&h, &format!("[tools.\"..\"]\ncommand = {first_command}"));
     let mut row = Instance::new("native tool", h.project_path().to_str().unwrap());
     row.status = Status::Stopped;
-    row.terminal_info = Some(agent_of_empires::session::TerminalInfo { created: true });
+    row.terminal_info = Some(aoe_core::session::TerminalInfo { created: true });
     let rows_path = app.join("profiles/default/sessions.json");
     let session_id = row.id.clone();
     let load_committed = || {
@@ -406,7 +406,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
         "{}",
         String::from_utf8_lossy(&started.stderr)
     );
-    let sdk = agent_of_empires::daemon::local_unix_client(app.join("daemon/api.sock")).unwrap();
+    let sdk = aoe_core::daemon::local_unix_client(app.join("daemon/api.sock")).unwrap();
     let epoch = sdk.runtime_info().await.unwrap().epoch;
     let http = reqwest::Client::builder()
         .unix_socket(app.join("daemon/api.sock"))
@@ -437,7 +437,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     let host_url = format!("http://localhost/api/sessions/{}/terminal", row.id);
     let ensure_host = || {
         http.post(&host_url)
-            .header(agent_of_empires::daemon::RUNTIME_EPOCH_HEADER, &epoch)
+            .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &epoch)
             .json(&serde_json::json!({"size": {"cols": 71, "rows": 29}}))
             .send()
     };
@@ -449,7 +449,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     );
     assert!(host
         .headers()
-        .contains_key(agent_of_empires::daemon::RUNTIME_REVISION_HEADER));
+        .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
     let host: serde_json::Value = host.json().await.unwrap();
     let host_name = host["tmux_session"].as_str().unwrap();
     let original_host = inspect_pane(host_name);
@@ -463,14 +463,14 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
         .ensure_terminal(
             &row.id,
             0,
-            &agent_of_empires::daemon::StartSessionBody::default(),
+            &aoe_core::daemon::StartSessionBody::default(),
             &epoch,
         )
         .await
         .unwrap();
     assert!(matches!(
         ensured_host.outcome.status,
-        agent_of_empires::daemon::TerminalTargetStatus::Exists
+        aoe_core::daemon::TerminalTargetStatus::Exists
     ));
     assert_eq!(ensured_host.outcome.tmux_session, host_name);
     assert_eq!(inspect_pane(host_name), original_host);
@@ -486,13 +486,13 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     let url = format!("http://localhost/api/sessions/{}/tools/ensure", row.id);
     let ensure = || {
         http.post(&url)
-            .header(agent_of_empires::daemon::RUNTIME_EPOCH_HEADER, &epoch)
+            .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &epoch)
             .json(&serde_json::json!({"tool_name": "..", "size": {"cols": 91, "rows": 27}}))
             .send()
     };
     let injected = http
         .post(&url)
-        .header(agent_of_empires::daemon::RUNTIME_EPOCH_HEADER, &epoch)
+        .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &epoch)
         .json(&serde_json::json!({"tool_name": "..", "command": "exit 0", "cwd": "/"}))
         .send()
         .await
@@ -501,12 +501,12 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     let response = ensure().await.unwrap();
     assert_eq!(response.status(), reqwest::StatusCode::OK);
     assert_eq!(
-        response.headers()[agent_of_empires::daemon::RUNTIME_EPOCH_HEADER],
+        response.headers()[aoe_core::daemon::RUNTIME_EPOCH_HEADER],
         epoch
     );
     assert!(response
         .headers()
-        .contains_key(agent_of_empires::daemon::RUNTIME_REVISION_HEADER));
+        .contains_key(aoe_core::daemon::RUNTIME_REVISION_HEADER));
     let target: serde_json::Value = response.json().await.unwrap();
     let name = target["tmux_session"].as_str().unwrap();
     let pane = || inspect_pane(name);
@@ -526,7 +526,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
         .try_acquire_lifecycle_reservation(
             LifecycleOperation::Purge,
             Instance::LIFECYCLE_RESERVATION_TTL,
-            agent_of_empires::time::Timestamp::now(),
+            aoe_core::time::Timestamp::now(),
         )
         .unwrap();
     persist(&row);
@@ -543,7 +543,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
             "http://localhost/api/sessions/{}/auxiliary/stop",
             row.id
         ))
-        .header(agent_of_empires::daemon::RUNTIME_EPOCH_HEADER, &epoch)
+        .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &epoch)
         .json(&serde_json::json!({"kind": "host", "index": 0}))
         .send()
         .await
@@ -554,7 +554,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
             "http://localhost/api/sessions/{}/terminal?index=1",
             row.id
         ))
-        .header(agent_of_empires::daemon::RUNTIME_EPOCH_HEADER, &epoch)
+        .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &epoch)
         .send()
         .await
         .unwrap();
@@ -590,7 +590,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     let ensured = sdk
         .ensure_tool(
             &row.id,
-            &agent_of_empires::daemon::EnsureToolBody {
+            &aoe_core::daemon::EnsureToolBody {
                 tool_name: "..".into(),
                 size: None,
                 adoption: None,
@@ -605,7 +605,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
         !second_output.exists(),
         "ensure restarted a live tool after configuration changed"
     );
-    let renamed = agent_of_empires::tmux::ToolSession::generate_name(&row.id, "Renamed", "..");
+    let renamed = aoe_core::tmux::ToolSession::generate_name(&row.id, "Renamed", "..");
     let rename = |from: &str, to: &str| {
         let output = Command::new("tmux")
             .arg("-S")
@@ -623,7 +623,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     let renamed_receipt = sdk
         .ensure_tool(
             &row.id,
-            &agent_of_empires::daemon::EnsureToolBody {
+            &aoe_core::daemon::EnsureToolBody {
                 tool_name: "..".into(),
                 size: None,
                 adoption: None,
@@ -633,7 +633,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
         .await
         .unwrap();
     assert_eq!(renamed_receipt.outcome.tmux_session, renamed);
-    let snapshot: agent_of_empires::daemon::RuntimeSnapshot = http
+    let snapshot: aoe_core::daemon::RuntimeSnapshot = http
         .get("http://localhost/api/runtime/snapshot")
         .send()
         .await
@@ -653,11 +653,11 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
         .unwrap();
     for (target, expected_name) in [
         (
-            agent_of_empires::session::AuxiliaryTarget::Host { index: 0 },
+            aoe_core::session::AuxiliaryTarget::Host { index: 0 },
             host_name,
         ),
         (
-            agent_of_empires::session::AuxiliaryTarget::Tool {
+            aoe_core::session::AuxiliaryTarget::Tool {
                 tool_name: "..".into(),
             },
             renamed.as_str(),
@@ -668,10 +668,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
             .iter()
             .find(|item| item.target == target)
             .unwrap();
-        assert_eq!(
-            observed.pane.state,
-            agent_of_empires::session::PanePresence::Alive
-        );
+        assert_eq!(observed.pane.state, aoe_core::session::PanePresence::Alive);
         assert_eq!(observed.pane.tmux_session.as_deref(), Some(expected_name));
     }
     rename(&renamed, name);
@@ -691,7 +688,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     let recreated = sdk
         .ensure_tool(
             &row.id,
-            &agent_of_empires::daemon::EnsureToolBody {
+            &aoe_core::daemon::EnsureToolBody {
                 tool_name: "..".into(),
                 size: None,
                 adoption: None,
@@ -756,7 +753,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
             .unwrap()
             .error_for_status()
             .unwrap()
-            .json::<agent_of_empires::daemon::RuntimeSnapshot>()
+            .json::<aoe_core::daemon::RuntimeSnapshot>()
             .await
             .unwrap()
     };
@@ -809,13 +806,11 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     websocket.close(None).await.unwrap();
     let mut stored: Vec<Instance> = serde_json::from_slice(&fs::read(&rows_path).unwrap()).unwrap();
     let container_row = &mut stored[0];
-    container_row.sandbox_info = Some(agent_of_empires::session::SandboxInfo {
+    container_row.sandbox_info = Some(aoe_core::session::SandboxInfo {
         enabled: true,
         container_id: None,
         image: "unused-existing-pane".into(),
-        container_name: agent_of_empires::containers::DockerContainer::generate_name(
-            &container_row.id,
-        ),
+        container_name: aoe_core::containers::DockerContainer::generate_name(&container_row.id),
         extra_env: None,
         custom_instruction: None,
         provider: None,
@@ -847,7 +842,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
         .ensure_container_terminal(
             &container_row.id,
             0,
-            &agent_of_empires::daemon::StartSessionBody::default(),
+            &aoe_core::daemon::StartSessionBody::default(),
             &epoch,
         )
         .await
@@ -855,13 +850,13 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
     assert_eq!(target.outcome.tmux_session, container_name);
     assert!(matches!(
         target.outcome.status,
-        agent_of_empires::daemon::TerminalTargetStatus::Exists
+        aoe_core::daemon::TerminalTargetStatus::Exists
     ));
     let generation = container_row
         .try_acquire_lifecycle_reservation(
             LifecycleOperation::Purge,
             Instance::LIFECYCLE_RESERVATION_TTL,
-            agent_of_empires::time::Timestamp::now(),
+            aoe_core::time::Timestamp::now(),
         )
         .unwrap();
     persist(container_row);
@@ -870,8 +865,8 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
             "http://localhost/api/sessions/{}/container-terminal",
             container_row.id
         ))
-        .header(agent_of_empires::daemon::RUNTIME_EPOCH_HEADER, &epoch)
-        .json(&agent_of_empires::daemon::StartSessionBody::default())
+        .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &epoch)
+        .json(&aoe_core::daemon::StartSessionBody::default())
         .send()
         .await
         .unwrap();
@@ -901,7 +896,7 @@ async fn native_auxiliary_ensure_uses_fresh_context_and_refuses_purge() {
 #[parallel]
 fn native_attach_has_one_input_reader_and_survives_peer_delete_on_detach() {
     use crate::harness::wait_until;
-    use agent_of_empires::tmux::{Session, TerminalSession, ToolSession};
+    use aoe_core::tmux::{Session, TerminalSession, ToolSession};
     for kind in ["agent", "terminal", "tool"] {
         require_tmux!();
         let mut h = TuiTestHarness::new(&format!("attach_reader_{kind}"));
@@ -1021,7 +1016,7 @@ fn native_attach_has_one_input_reader_and_survives_peer_delete_on_detach() {
         });
         h.run_cli_ok(&["remove", &peer, "--purge", "--force"]);
         let sessions = app_dir_in(h.home_path()).join("profiles/default/sessions.json");
-        let committed: Vec<agent_of_empires::session::Instance> =
+        let committed: Vec<aoe_core::session::Instance> =
             serde_json::from_slice(&fs::read(&sessions).unwrap()).unwrap();
         assert!(!committed.iter().any(|row| row.id == peer));
         h.send_keys_unfenced("C-b");
@@ -1058,7 +1053,7 @@ fn native_attach_has_one_input_reader_and_survives_peer_delete_on_detach() {
 #[parallel]
 fn native_agent_attach_survives_daemon_stop() {
     use crate::harness::wait_until;
-    use agent_of_empires::tmux::Session;
+    use aoe_core::tmux::Session;
     use fs2::FileExt;
 
     require_tmux!();

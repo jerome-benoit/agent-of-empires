@@ -7,19 +7,19 @@ use super::*;
 fn split_env(structured: bool, running: bool) -> (TestEnv, String, String) {
     let mut inst = Instance::new("splitter", "/tmp/split");
     if structured {
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
     }
-    let agent = crate::tmux::Session::generate_name(&inst.id, &inst.title);
-    let term = crate::tmux::TerminalSession::generate_name(&inst.id, &inst.title);
+    let agent = aoe_core::tmux::Session::generate_name(&inst.id, &inst.title);
+    let term = aoe_core::tmux::TerminalSession::generate_name(&inst.id, &inst.title);
     let mut env = seeded_env(test_home(), &[inst.clone()], true);
     env.view.mutate_instance(&inst.id, |instance| {
-        instance.auxiliary = vec![crate::session::AuxiliaryObservation {
-            target: crate::session::AuxiliaryTarget::Host { index: 0 },
-            pane: crate::session::PaneObservation {
+        instance.auxiliary = vec![aoe_core::session::AuxiliaryObservation {
+            target: aoe_core::session::AuxiliaryTarget::Host { index: 0 },
+            pane: aoe_core::session::PaneObservation {
                 state: if running {
-                    crate::session::PanePresence::Alive
+                    aoe_core::session::PanePresence::Alive
                 } else {
-                    crate::session::PanePresence::Absent
+                    aoe_core::session::PanePresence::Absent
                 },
                 tmux_session: running.then(|| term.clone()),
                 legacy_tool: None,
@@ -34,7 +34,7 @@ fn split_env(structured: bool, running: bool) -> (TestEnv, String, String) {
 #[test]
 #[serial]
 fn split_preview_layout_and_focus() {
-    let cache = crate::tmux::SessionCacheGuard::capture();
+    let cache = aoe_core::tmux::SessionCacheGuard::capture();
     struct Case {
         name: &'static str,
         structured: bool,

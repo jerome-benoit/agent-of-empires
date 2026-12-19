@@ -71,13 +71,13 @@ mod test_helpers;
 pub mod test_support;
 pub mod tunnel;
 
-/// Re-export of the broadcast frame defined in `crate::acp::protocol`, kept under
-/// `crate::server::` so existing supervisor/WS call sites keep resolving without churn.
-pub use crate::acp::protocol::AcpBroadcastFrame;
-pub(crate) use crate::session::mcp::daemon_endpoint;
-pub use crate::session::mcp::session_credential;
-use crate::util::secure_store;
 pub(crate) use access::{is_untrusted_ip_literal, is_wildcard_bind, norm_host};
+/// Re-export of the broadcast frame defined in `aoe_core::acp::protocol`, kept under
+/// `crate::server::` so existing supervisor/WS call sites keep resolving without churn.
+pub use aoe_core::acp::protocol::AcpBroadcastFrame;
+pub(crate) use aoe_core::session::mcp::daemon_endpoint;
+pub use aoe_core::session::mcp::session_credential;
+use aoe_core::util::secure_store;
 #[cfg(feature = "web")]
 pub use assets::web_build_id;
 
@@ -86,7 +86,7 @@ pub use assets::web_build_id;
 pub fn web_build_id() -> Option<&'static str> {
     None
 }
-use crate::daemon::access_token as token;
+use aoe_core::daemon::access_token as token;
 pub(crate) use disk_watch::{
     add_profile_disk_watch, remove_profile_disk_watch, rename_profile_disk_watch,
 };

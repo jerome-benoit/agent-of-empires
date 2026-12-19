@@ -90,7 +90,7 @@ async fn install_on_host(package: &str) -> Result<std::process::Output, Response
 pub(super) async fn container_running(session_id: &str) -> bool {
     let sid = session_id.to_string();
     tokio::task::spawn_blocking(move || {
-        crate::containers::DockerContainer::from_session_id(&sid)
+        aoe_core::containers::DockerContainer::from_session_id(&sid)
             .is_running()
             .unwrap_or(false)
     })
@@ -102,9 +102,9 @@ pub(super) async fn container_running(session_id: &str) -> bool {
 /// `install-info` also shows for running by hand.
 fn container_install_argv(session_id: &str, package: &str) -> [String; 7] {
     [
-        crate::containers::runtime_binary(),
+        aoe_core::containers::runtime_binary(),
         "exec",
-        crate::containers::DockerContainer::generate_name(session_id).as_str(),
+        aoe_core::containers::DockerContainer::generate_name(session_id).as_str(),
         "npm",
         "install",
         "-g",
@@ -139,7 +139,7 @@ async fn install_in_container(
 /// The agent a session's Structured view spawns as, and its adapter binary.
 async fn session_adapter(
     state: &AppState,
-    instance: &crate::session::Instance,
+    instance: &aoe_core::session::Instance,
 ) -> (String, Result<String, SupervisorError>) {
     let agent = pick_agent(state, instance, instance.agent_name.as_deref()).await;
     let binary = state
@@ -186,14 +186,14 @@ pub async fn agent_install_info(
     let managed = !instance.is_sandboxed()
         && binary
             .as_deref()
-            .is_ok_and(crate::acp::adapters::is_bundled);
+            .is_ok_and(aoe_core::acp::adapters::is_bundled);
     let binary = binary.ok();
     let pinned = binary.clone().filter(|_| managed);
     let managed_by = managed.then(managed_block);
     let binary = binary.filter(|_| !managed);
     let package = binary
         .as_deref()
-        .and_then(crate::acp::install_hints::npm_package_for);
+        .and_then(aoe_core::acp::install_hints::npm_package_for);
     // A stopped container outranks the install setting: the screen offers to
     // start it even when installs are off. Only dashboards that can't respawn come first.
     let install_blocked = match install_block(&state) {
@@ -205,12 +205,12 @@ pub async fn agent_install_info(
         block => block,
     };
     Json(AgentInstallInfo {
-        display_name: crate::acp::display_name_for(&agent)
+        display_name: aoe_core::acp::display_name_for(&agent)
             .unwrap_or(&agent)
             .to_string(),
         install_command: binary
             .as_deref()
-            .and_then(crate::acp::install_hints::install_hint_for),
+            .and_then(aoe_core::acp::install_hints::install_hint_for),
         npm_installable: package.is_some(),
         install_allowed: install_blocked.is_none(),
         install_blocked,
@@ -248,9 +248,9 @@ fn doctor_command(adapter: &str) -> String {
 
 /// How a host Session gets its pinned adapter, which is never npm's.
 fn managed_block() -> InstallBlock {
-    if crate::acp::adapters::prebuilt_dir().is_some() {
+    if aoe_core::acp::adapters::prebuilt_dir().is_some() {
         InstallBlock::Prebuilt
-    } else if crate::session::Config::load_or_warn()
+    } else if aoe_core::session::Config::load_or_warn()
         .acp
         .auto_install_adapters
     {
@@ -267,7 +267,7 @@ fn install_block(state: &AppState) -> Option<InstallBlock> {
         Some(InstallBlock::ReadOnly)
     } else if state.cityhall_mode {
         Some(InstallBlock::Cityhall)
-    } else if !crate::session::Config::load_or_warn()
+    } else if !aoe_core::session::Config::load_or_warn()
         .acp
         .allow_agent_install
     {
@@ -347,12 +347,12 @@ pub async fn install_agent(
             );
         }
     };
-    if !instance.is_sandboxed() && crate::acp::adapters::is_bundled(&binary) {
+    if !instance.is_sandboxed() && aoe_core::acp::adapters::is_bundled(&binary) {
         return refusal(managed_block(), Some(&binary));
     }
-    let Some(package) = crate::acp::install_hints::npm_package_for(&binary) else {
+    let Some(package) = aoe_core::acp::install_hints::npm_package_for(&binary) else {
         let hint =
-            crate::acp::install_hints::install_hint_for(&binary).unwrap_or("(see project docs)");
+            aoe_core::acp::install_hints::install_hint_for(&binary).unwrap_or("(see project docs)");
         return (
             StatusCode::BAD_REQUEST,
             Json(serde_json::json!({
@@ -416,13 +416,13 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn install_info_describes_the_sessions_adapter() {
-        let _guard = crate::session::test_support::isolate_app_dir();
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let session = |id: &str, tool: &str, agent: Option<&str>, sandboxed: bool| {
-            let mut inst = crate::session::Instance::new(id, "/tmp/aoe-install-info");
+            let mut inst = aoe_core::session::Instance::new(id, "/tmp/aoe-install-info");
             inst.id = id.to_string();
             inst.tool = tool.to_string();
             inst.agent_name = agent.map(str::to_string);
-            inst.sandbox_info = sandboxed.then(|| crate::session::SandboxInfo {
+            inst.sandbox_info = sandboxed.then(|| aoe_core::session::SandboxInfo {
                 provider: None,
                 enabled: true,
                 container_id: None,
@@ -456,8 +456,8 @@ mod tests {
             (status, body)
         };
         let get = |id: &'static str| fetch(state.clone(), id);
-        crate::session::config::update_config(|c| {
-            c.sandbox.container_runtime = crate::session::config::ContainerRuntimeName::Podman
+        aoe_core::session::config::update_config(|c| {
+            c.sandbox.container_runtime = aoe_core::session::config::ContainerRuntimeName::Podman
         })
         .unwrap();
         let claude_npm = "npm install -g @agentclientprotocol/claude-agent-acp@latest";
@@ -471,7 +471,7 @@ mod tests {
                 "opencode",
                 "opencode",
                 "OpenCode",
-                crate::acp::install_hints::install_hint_for("opencode"),
+                aoe_core::acp::install_hints::install_hint_for("opencode"),
                 false,
                 false,
                 None,
@@ -521,7 +521,7 @@ mod tests {
         }
 
         // Where aoe can't install its copy itself, the screen names the manual step.
-        crate::session::config::update_config(|c| c.acp.auto_install_adapters = false).unwrap();
+        aoe_core::session::config::update_config(|c| c.acp.auto_install_adapters = false).unwrap();
         let (_, body) = get("override").await;
         assert_eq!(body["install_blocked"], "auto_install_off");
         assert_eq!(
@@ -529,7 +529,7 @@ mod tests {
             "aoe acp doctor --fix --adapter codex-acp"
         );
         let prebuilt = tempfile::tempdir().unwrap();
-        let _prebuilt = crate::session::test_support::EnvGuard::set(&[(
+        let _prebuilt = aoe_core::session::test_support::EnvGuard::set(&[(
             "AOE_ACP_ADAPTERS_DIR",
             prebuilt.path(),
         )]);
@@ -596,7 +596,8 @@ mod tests {
                 Some("read_only"),
             ),
         ] {
-            crate::session::config::update_config(|c| c.acp.allow_agent_install = setting).unwrap();
+            aoe_core::session::config::update_config(|c| c.acp.allow_agent_install = setting)
+                .unwrap();
             let body = fetch(state.clone(), id).await.1;
             let allowed = blocked.is_none();
             assert_eq!(body["install_allowed"], allowed, "{label}");

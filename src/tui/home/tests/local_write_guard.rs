@@ -37,12 +37,12 @@ async fn native_group_rpc_admission_waits_for_real_commit_and_applied_snapshot()
         if snapshot_first {
             apply_published(&mut view, &state).await;
         }
-        let submitted = drive(Ok(crate::daemon::MutationReceipt {
+        let submitted = drive(Ok(aoe_core::daemon::MutationReceipt {
             cursor: serde_json::from_value(reply["cursor"].clone()).unwrap(),
-            outcome: crate::daemon::NamespaceOutcome::Committed,
+            outcome: aoe_core::daemon::NamespaceOutcome::Committed,
         }))
         .expect("admitted group move");
-        let crate::daemon::NamespaceMutation::MoveGroup(body) = submitted else {
+        let aoe_core::daemon::NamespaceMutation::MoveGroup(body) = submitted else {
             panic!("expected group move")
         };
         assert_eq!(body.source.profile, "test");
@@ -178,7 +178,7 @@ async fn readonly_trash_restore_bulk_purge_and_force_remove_leave_persisted_owne
     row.lifecycle_reservation = Some(LifecycleReservation {
         op: LifecycleOperation::Purge,
         generation: 9,
-        at: crate::time::Timestamp::now(),
+        at: aoe_core::time::Timestamp::now(),
         owner: None,
     });
     seed_profile("test", std::slice::from_ref(&row));
@@ -233,7 +233,7 @@ async fn cityhall_refuses_profile_creation_without_creating_a_directory() {
         view.handle_key(key(KeyCode::Char(character)), None);
     }
     view.handle_key(key(KeyCode::Enter), None);
-    let path = crate::session::get_app_dir()
+    let path = aoe_core::session::get_app_dir()
         .unwrap()
         .join("profiles/cityhall-target");
     assert!(!path.exists());
@@ -247,8 +247,9 @@ async fn cityhall_refuses_profile_creation_without_creating_a_directory() {
     assert_eq!(status, axum::http::StatusCode::FORBIDDEN);
     let submitted =
         drive(Err(reply.to_string())).expect("profile RPC admitted without local side effects");
-    let crate::daemon::NamespaceMutation::Profile(crate::daemon::ProfileMutation::Create(body)) =
-        submitted
+    let aoe_core::daemon::NamespaceMutation::Profile(aoe_core::daemon::ProfileMutation::Create(
+        body,
+    )) = submitted
     else {
         panic!("expected create profile")
     };
@@ -272,7 +273,7 @@ async fn cityhall_group_policy_rejects_nonstructured_or_cross_profile_but_allows
         row.source_profile = "test".into();
         row.status = Status::Stopped;
         if structured {
-            row.view = crate::session::View::Structured;
+            row.view = aoe_core::session::View::Structured;
         }
         seed_profile("test", std::slice::from_ref(&row));
         seed_profile("target", &[]);
@@ -300,15 +301,15 @@ async fn cityhall_group_policy_rejects_nonstructured_or_cross_profile_but_allows
         let (status, reply) = request(&state,"PATCH","/api/groups",serde_json::json!({"source":{"profile":"test","path":"work"},"target":{"profile":target,"path":"renamed"}})).await;
         assert_eq!(status, expected);
         let result = if status.is_success() {
-            Ok(crate::daemon::MutationReceipt {
+            Ok(aoe_core::daemon::MutationReceipt {
                 cursor: serde_json::from_value(reply["cursor"].clone()).unwrap(),
-                outcome: crate::daemon::NamespaceOutcome::Committed,
+                outcome: aoe_core::daemon::NamespaceOutcome::Committed,
             })
         } else {
             Err(reply.to_string())
         };
         let submitted = drive(result).unwrap();
-        let crate::daemon::NamespaceMutation::MoveGroup(body) = submitted else {
+        let aoe_core::daemon::NamespaceMutation::MoveGroup(body) = submitted else {
             panic!("expected group move")
         };
         assert_eq!(body.source.profile, "test");

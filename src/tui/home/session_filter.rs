@@ -9,8 +9,8 @@ use std::path::Path;
 
 use super::bindings::{self, ActionId};
 use super::{HomeView, SessionFilterDialog, ViewMode};
-use crate::session::projects::{canonical_key, repo_label};
-use crate::session::{Instance, Status};
+use aoe_core::session::projects::{canonical_key, repo_label};
+use aoe_core::session::{Instance, Status};
 
 /// Statuses in the filter's order, as the web sidebar lists them.
 pub(super) const MENU_STATUSES: [Status; 9] = [
@@ -68,7 +68,7 @@ impl FilterCounts {
     /// The counts over `rows`, as the web counts the rows above its footer whatever else is on.
     pub(in crate::tui) fn of<'a>(
         rows: impl IntoIterator<Item = &'a Instance>,
-        registered: &[crate::session::Project],
+        registered: &[aoe_core::session::Project],
     ) -> Self {
         let mut statuses = [0usize; MENU_STATUSES.len()];
         let mut agents: Vec<(String, String, usize)> = Vec::new();
@@ -120,7 +120,7 @@ pub(super) fn sort_by_label(groups: &mut [(String, String, usize)]) {
 /// parent folder when two paths would read alike, as the web sidebar's `projectLabeller` does.
 fn project_labels(
     groups: &[(String, String, usize)],
-    registered: &[crate::session::Project],
+    registered: &[aoe_core::session::Project],
 ) -> Vec<String> {
     let name = |path: &str| {
         registered
@@ -153,7 +153,7 @@ fn parent_folder(path: &str) -> Option<String> {
 
 /// The Agent's display name, else its `tool` as written.
 pub(super) fn agent_label(tool: &str) -> String {
-    crate::agents::labels_for(tool)
+    aoe_core::agents::labels_for(tool)
         .map(|(label, _)| label)
         .unwrap_or_else(|| tool.to_string())
 }
@@ -232,7 +232,7 @@ mod tests {
 
     #[test]
     fn a_filter_section_keeps_every_row_while_empty_and_or_combines_picks() {
-        use crate::session::Status;
+        use aoe_core::session::Status;
 
         let mut running = Instance::new("running", "/tmp/a");
         running.status = Status::Running;

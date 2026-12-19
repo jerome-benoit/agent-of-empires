@@ -2,7 +2,7 @@
 /// default follows `default_attach_mode`, preserving historical behavior. An
 /// explicit mode applies only after creation.
 use super::*;
-use crate::session::config::{update_config, AttachMode, NewSessionMode};
+use aoe_core::session::config::{update_config, AttachMode, NewSessionMode};
 
 fn add_session(view: &mut HomeView, title: &str) -> String {
     let mut inst = Instance::new(title, "/tmp/test");
@@ -59,7 +59,7 @@ fn resolves_new_session_mode() {
     write_session_modes(AttachMode::LiveSend, NewSessionMode::MatchDefault);
     let id = add_session(&mut env.view, "acp-one");
     env.view.mutate_instance(&id, |inst| {
-        inst.view = crate::session::View::Structured;
+        inst.view = aoe_core::session::View::Structured;
     });
     assert!(
         env.view.new_session_attach_mode(&id).is_none(),

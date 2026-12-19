@@ -9,9 +9,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agent_of_empires::acp::acp_client::{AcpClient, SpawnConfig};
-use agent_of_empires::acp::agent_registry::AgentSpec;
-use agent_of_empires::acp::state::{AcpSessionId, Event};
+use aoe_core::acp::acp_client::{AcpClient, SpawnConfig};
+use aoe_core::acp::agent_registry::AgentSpec;
+use aoe_core::acp::state::{AcpSessionId, Event};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -34,7 +34,7 @@ fn ready() -> Result<(), String> {
         .output()
         .map_err(|error| format!("cannot run node: {error}"))?;
     let version = String::from_utf8_lossy(&output.stdout);
-    if !agent_of_empires::acp::node::supports_strip_types(version.trim()) {
+    if !aoe_core::acp::node::supports_strip_types(version.trim()) {
         return Err(format!("node {} cannot strip types", version.trim()));
     }
     if !agent_dir().join("node_modules").exists() {
@@ -341,7 +341,7 @@ fn tool_result<'a>(body: &'a serde_json::Value, id: &str) -> &'a serde_json::Val
 #[serial_test::parallel]
 async fn aoe_agent_tells_the_model_why_a_tool_call_failed() {
     if let Err(reason) = ready() {
-        agent_of_empires::test_require::skip_or_fail(&reason);
+        aoe_core::test_require::skip_or_fail(&reason);
         return;
     }
 

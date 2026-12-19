@@ -279,8 +279,8 @@ impl HomeView {
             return Err("No agent is available. Set one up before starting a suggestion");
         }
         let profile = self.config_profile();
-        let profiles =
-            crate::session::list_profiles_for_display().unwrap_or_else(|_| vec![profile.clone()]);
+        let profiles = aoe_core::session::list_profiles_for_display()
+            .unwrap_or_else(|_| vec![profile.clone()]);
         let mut dialog = NewSessionDialog::new(
             self.available_tools.clone(),
             self.all_group_paths(),

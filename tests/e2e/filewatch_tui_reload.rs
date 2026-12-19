@@ -7,8 +7,8 @@
 
 use std::time::Duration;
 
-use agent_of_empires::file_watch::FileWatchService;
-use agent_of_empires::session::{Instance, Storage};
+use aoe_core::file_watch::FileWatchService;
+use aoe_core::session::{Instance, Storage};
 use serial_test::serial;
 
 use crate::harness::{require_tmux, HomeGuard, TuiTestHarness};

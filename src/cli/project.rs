@@ -5,8 +5,8 @@ use clap::{ArgGroup, Args, Subcommand, ValueEnum, ValueHint};
 use reqwest::Method;
 use std::path::PathBuf;
 
-use crate::daemon::transport::path_segment;
-use crate::session::{Project, ProjectScope};
+use aoe_core::daemon::transport::path_segment;
+use aoe_core::session::{Project, ProjectScope};
 
 #[derive(Subcommand)]
 pub enum ProjectCommands {
@@ -205,7 +205,7 @@ async fn add(profile: &str, profile_explicit: bool, args: ProjectAddArgs) -> Res
         "overrides": { "default_tool": args.default_tool },
     });
     let value = super::runtime_write(Method::POST, "/api/projects", Some(body)).await?;
-    let saved: crate::daemon::ProjectResponse = serde_json::from_value(value)?;
+    let saved: aoe_core::daemon::ProjectResponse = serde_json::from_value(value)?;
     println!(
         "✓ Registered project '{}' [{}] at {}",
         saved.name,
@@ -267,7 +267,7 @@ async fn edit(profile: &str, profile_explicit: bool, args: ProjectEditArgs) -> R
     let path = project_path(&args.name_or_path, scope, profile.as_deref())?;
     let body = serde_json::json!({ "overrides": { "default_tool": args.default_tool } });
     let value = super::runtime_write(Method::PATCH, &path, Some(body)).await?;
-    let saved: crate::daemon::ProjectResponse = serde_json::from_value(value)?;
+    let saved: aoe_core::daemon::ProjectResponse = serde_json::from_value(value)?;
     match &saved.overrides.default_tool {
         Some(tool) => println!(
             "✓ Default tool: {} for project '{}' [{}]",
@@ -293,7 +293,7 @@ async fn remove(profile: &str, profile_explicit: bool, args: ProjectRemoveArgs) 
     };
     let path = project_path(&args.name_or_path, scope, profile.as_deref())?;
     let value = super::runtime_write(Method::DELETE, &path, None).await?;
-    let removed: crate::daemon::ProjectResponse = serde_json::from_value(value)?;
+    let removed: aoe_core::daemon::ProjectResponse = serde_json::from_value(value)?;
     println!(
         "✓ Removed project '{}' [{}] (was at {})",
         removed.name,
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn a_dot_relative_argument_selects_by_path_and_a_bare_one_stays_a_name() {
         let encode = |value: &str| {
-            crate::daemon::transport::path_segment(value)
+            aoe_core::daemon::transport::path_segment(value)
                 .unwrap()
                 .to_string()
         };
@@ -329,8 +329,8 @@ mod tests {
                 encode(&std::path::absolute(".").unwrap().to_string_lossy()),
             ),
         ] {
-            let path =
-                super::project_path(argument, crate::session::ProjectScope::Global, None).unwrap();
+            let path = super::project_path(argument, aoe_core::session::ProjectScope::Global, None)
+                .unwrap();
             assert!(
                 path.starts_with(&format!("/api/projects/{segment}?")),
                 "{argument}: {path}"

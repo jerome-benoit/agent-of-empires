@@ -41,7 +41,7 @@ fn init_repo(path: &Path) {
 #[parallel]
 fn add_project_keeps_local_dirty_checkout_diagnostics_multiline() {
     if which::which("git").is_err() {
-        agent_of_empires::test_require::skip_or_fail("git not available");
+        aoe_core::test_require::skip_or_fail("git not available");
         return;
     }
     let mut h = TuiTestHarness::new("add_project_dirty_diagnostic");
@@ -82,7 +82,7 @@ fn add_project_keeps_local_dirty_checkout_diagnostics_multiline() {
 fn failed_worktree_checkout_releases_branch_and_restores_agent() {
     crate::harness::require_tmux!();
     if which::which("git").is_err() {
-        agent_of_empires::test_require::skip_or_fail("git not available");
+        aoe_core::test_require::skip_or_fail("git not available");
         return;
     }
     let mut h = TuiTestHarness::new("add_project_checkout_failure");
@@ -110,7 +110,7 @@ fn failed_worktree_checkout_releases_branch_and_restores_agent() {
         "sleep 600",
     ]);
     h.run_cli_ok(&["session", "start", &id]);
-    let tmux = agent_of_empires::tmux::Session::generate_name(&id, "Live");
+    let tmux = aoe_core::tmux::Session::generate_name(&id, "Live");
     assert!(h.tmux_has_session(&tmux));
     wait_until(Duration::from_secs(8), Duration::from_millis(100), || {
         let row: serde_json::Value =
@@ -126,7 +126,7 @@ fn failed_worktree_checkout_releases_branch_and_restores_agent() {
         .unwrap();
     std::fs::write(Path::new(old).join("uncommitted"), "keep").unwrap();
     let stderr = h.run_cli_err(&["session", "add-project", &id, frontend.to_str().unwrap()]);
-    let branch_left = agent_of_empires::git::GitWorktree::new(frontend.clone())
+    let branch_left = aoe_core::git::GitWorktree::new(frontend.clone())
         .unwrap()
         .branch_exists("feat/recovery")
         .unwrap();
@@ -247,7 +247,7 @@ fn add_project_gates_an_existing_branch_behind_the_opt_in() {
 #[parallel]
 fn add_project_accepts_path_shaped_registry_names() {
     if which::which("git").is_err() {
-        agent_of_empires::test_require::skip_or_fail("git not available");
+        aoe_core::test_require::skip_or_fail("git not available");
         return;
     }
     let mut h = TuiTestHarness::new("add_project_path_shaped_names");

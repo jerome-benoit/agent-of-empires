@@ -5,13 +5,13 @@ use std::sync::Arc;
 use super::state::AppState;
 
 pub(super) fn repair_startup_profile_ownership(
-    file_watch: &Arc<crate::file_watch::FileWatchService>,
+    file_watch: &Arc<aoe_core::file_watch::FileWatchService>,
 ) -> anyhow::Result<()> {
-    let profiles = crate::session::list_profiles()?;
+    let profiles = aoe_core::session::list_profiles()?;
     let mut storages = Vec::with_capacity(profiles.len());
     let mut loads = Vec::with_capacity(profiles.len());
     for profile in profiles {
-        let storage = crate::session::Storage::open(&profile, file_watch.clone())?;
+        let storage = aoe_core::session::Storage::open(&profile, file_watch.clone())?;
         let (mut instances, _) = storage.load_complete_with_groups()?;
         for instance in &mut instances {
             instance.source_profile = profile.clone();
@@ -19,19 +19,19 @@ pub(super) fn repair_startup_profile_ownership(
         loads.push((profile.clone(), instances));
         storages.push((profile, storage));
     }
-    let loads_view: Vec<(&str, &[crate::session::Instance])> = loads
+    let loads_view: Vec<(&str, &[aoe_core::session::Instance])> = loads
         .iter()
         .map(|(profile, rows)| (profile.as_str(), rows.as_slice()))
         .collect();
-    let storages_view: Vec<(&str, &crate::session::Storage)> = storages
+    let storages_view: Vec<(&str, &aoe_core::session::Storage)> = storages
         .iter()
         .map(|(profile, storage)| (profile.as_str(), storage))
         .collect();
-    let outcome = crate::session::reconcile_profile_duplicates(&loads_view, &storages_view);
+    let outcome = aoe_core::session::reconcile_profile_duplicates(&loads_view, &storages_view);
     for report in &outcome.reports {
         tracing::warn!(target: "session.startup_recovery", ?report, "ambiguous profile identity retained for operator review");
     }
-    let _identity = crate::session::acquire_session_identity_lock()?;
+    let _identity = aoe_core::session::acquire_session_identity_lock()?;
     for (_, storage) in &storages {
         for mut row in storage.load_complete_with_groups()?.0 {
             if row.native_birth_checkpoint.is_some() {
@@ -42,7 +42,7 @@ pub(super) fn repair_startup_profile_ownership(
             }
         }
         let instances = storage.load_complete_with_groups()?.0;
-        let now = crate::time::Timestamp::now();
+        let now = aoe_core::time::Timestamp::now();
         // Purge and Trash owners survive until their teardown completes.
         let mut expired: Vec<String> = instances
             .iter()
@@ -50,10 +50,10 @@ pub(super) fn repair_startup_profile_ownership(
                 row.lifecycle_reservation
                     .as_ref()
                     .is_some_and(|reservation| {
-                        reservation.op != crate::session::LifecycleOperation::Purge
+                        reservation.op != aoe_core::session::LifecycleOperation::Purge
                             && row.terminal_handoff.is_none()
                             && !row.lifecycle_reservation_is_owned(
-                                crate::session::LifecycleOperation::Trash,
+                                aoe_core::session::LifecycleOperation::Trash,
                                 row.lifecycle_generation,
                             )
                     })
@@ -76,16 +76,16 @@ pub(super) fn repair_startup_profile_ownership(
                         .lifecycle_reservation
                         .as_ref()
                         .is_some_and(|reservation| {
-                            reservation.op != crate::session::LifecycleOperation::Purge
+                            reservation.op != aoe_core::session::LifecycleOperation::Purge
                                 && row.terminal_handoff.is_none()
                                 && !row.lifecycle_reservation_is_owned(
-                                    crate::session::LifecycleOperation::Trash,
+                                    aoe_core::session::LifecycleOperation::Trash,
                                     row.lifecycle_generation,
                                 )
                         })
                     {
                         row.clear_expired_lifecycle_reservation(
-                            crate::session::Instance::LIFECYCLE_RESERVATION_TTL,
+                            aoe_core::session::Instance::LIFECYCLE_RESERVATION_TTL,
                             now,
                         );
                     }
@@ -113,7 +113,7 @@ pub(super) async fn publish_startup_identity(state: &Arc<AppState>) {
         // instance in the view, so a per-item `list-sessions` fork scales with
         // the whole store, measured as the dominant tmux cost of this pass on
         // a store of a few hundred sessions.
-        let live = crate::tmux::LiveSessionSnapshot::new();
+        let live = aoe_core::tmux::LiveSessionSnapshot::new();
         {
             let mut set_batch: Vec<(String, String, String)> = Vec::new();
             let mut unset_batch: Vec<(String, String)> = Vec::new();
@@ -129,19 +129,19 @@ pub(super) async fn publish_startup_identity(state: &Arc<AppState>) {
 
                 set_batch.push((
                     tmux_name.clone(),
-                    crate::tmux::env::AOE_INSTANCE_ID_KEY.to_string(),
+                    aoe_core::tmux::env::AOE_INSTANCE_ID_KEY.to_string(),
                     inst.id.clone(),
                 ));
                 if let Some(ref sid) = inst.agent_session_id {
                     set_batch.push((
                         tmux_name,
-                        crate::tmux::env::AOE_CAPTURED_SESSION_ID_KEY.to_string(),
+                        aoe_core::tmux::env::AOE_CAPTURED_SESSION_ID_KEY.to_string(),
                         sid.clone(),
                     ));
                 } else {
                     unset_batch.push((
                         tmux_name,
-                        crate::tmux::env::AOE_CAPTURED_SESSION_ID_KEY.to_string(),
+                        aoe_core::tmux::env::AOE_CAPTURED_SESSION_ID_KEY.to_string(),
                     ));
                 }
             }
@@ -150,7 +150,7 @@ pub(super) async fn publish_startup_identity(state: &Arc<AppState>) {
                     .iter()
                     .map(|(s, k, v)| (s.as_str(), k.as_str(), v.as_str()))
                     .collect();
-                if let Err(e) = crate::tmux::env::set_hidden_env_batch(&batch_refs) {
+                if let Err(e) = aoe_core::tmux::env::set_hidden_env_batch(&batch_refs) {
                     tracing::warn!(target: "session.startup_recovery", "Batch env sync failed: {}", e);
                 }
             }
@@ -159,7 +159,7 @@ pub(super) async fn publish_startup_identity(state: &Arc<AppState>) {
                     .iter()
                     .map(|(s, k)| (s.as_str(), k.as_str()))
                     .collect();
-                if let Err(e) = crate::tmux::env::remove_hidden_env_batch(&batch_refs) {
+                if let Err(e) = aoe_core::tmux::env::remove_hidden_env_batch(&batch_refs) {
                     tracing::warn!(target: "tui.home", "Batch env unset failed: {}", e);
                 }
             }
@@ -176,15 +176,15 @@ pub(super) async fn daemon_startup_recovery_mark(
     state: Arc<AppState>,
     failed_repairs: &std::collections::HashSet<String>,
 ) -> Option<(
-    crate::session::recovery::RecoveryLock,
-    Vec<crate::session::Instance>,
+    aoe_core::session::recovery::RecoveryLock,
+    Vec<aoe_core::session::Instance>,
 )> {
     if state.read_only
-        || *state.canonical_health.read().await != crate::daemon::RuntimeHealth::Healthy
+        || *state.canonical_health.read().await != aoe_core::daemon::RuntimeHealth::Healthy
     {
         return None;
     }
-    let lock = match crate::session::recovery::try_acquire_recovery_lock() {
+    let lock = match aoe_core::session::recovery::try_acquire_recovery_lock() {
         Ok(Some(l)) => l,
         Ok(None) => {
             tracing::info!(
@@ -204,9 +204,9 @@ pub(super) async fn daemon_startup_recovery_mark(
     };
 
     let probe = tokio::task::spawn_blocking(|| {
-        crate::session::recovery::warm_tmux_server(crate::tmux::TMUX_COMMAND_TIMEOUT);
-        crate::tmux::refresh_session_cache();
-        crate::tmux::batch_pane_metadata()
+        aoe_core::session::recovery::warm_tmux_server(aoe_core::tmux::TMUX_COMMAND_TIMEOUT);
+        aoe_core::tmux::refresh_session_cache();
+        aoe_core::tmux::batch_pane_metadata()
     });
     // On probe failure we cannot distinguish "all panes dead" from "tmux unreachable", and
     // treating the latter as the former would trigger spurious recovery cascades that kill
@@ -223,15 +223,15 @@ pub(super) async fn daemon_startup_recovery_mark(
         }
     };
 
-    let mut candidates: Vec<crate::session::Instance> = {
+    let mut candidates: Vec<aoe_core::session::Instance> = {
         let instances = state.instances.read().await;
         instances
             .iter()
             .filter(|i| {
-                let session_name = crate::tmux::resolve_agent_session_name_in(
+                let session_name = aoe_core::tmux::resolve_agent_session_name_in(
                     &pane_meta,
                     &i.id,
-                    &crate::tmux::Session::generate_name(&i.id, &i.title),
+                    &aoe_core::tmux::Session::generate_name(&i.id, &i.title),
                 );
                 let has_live_tmux = pane_meta
                     .get(&session_name)
@@ -240,21 +240,21 @@ pub(super) async fn daemon_startup_recovery_mark(
                 !failed_repairs.contains(&i.id)
                     && (!state.cityhall_mode || i.is_structured())
                     && !has_live_tmux
-                    && crate::session::recovery::is_recovery_candidate(i)
+                    && aoe_core::session::recovery::is_recovery_candidate(i)
             })
             .cloned()
             .collect()
     };
 
     // #2994 (deterministic).
-    let attempted = crate::session::recovery::recovery_attempted_this_boot();
+    let attempted = aoe_core::session::recovery::recovery_attempted_this_boot();
     candidates.retain(|i| !attempted.contains(&i.id));
 
     // #2994 (defense-in-depth).
     if !candidates.is_empty() {
         let scan_input = candidates.clone();
         let orphan_flags = tokio::task::spawn_blocking(move || {
-            crate::session::recovery::orphaned_agents_alive(&scan_input)
+            aoe_core::session::recovery::orphaned_agents_alive(&scan_input)
         })
         .await
         .unwrap_or_else(|_| vec![true; candidates.len()]);
@@ -279,16 +279,16 @@ pub(super) async fn daemon_startup_recovery_mark(
 
     // Record the attempt *before* any worker runs `tmux new-session`, so a
     // mid-pass crash fails toward "already attempted" for the next pass.
-    crate::session::recovery::mark_recovery_attempted(
+    aoe_core::session::recovery::mark_recovery_attempted(
         &candidates.iter().map(|i| i.id.clone()).collect::<Vec<_>>(),
     );
 
     for inst in &candidates {
-        crate::session::recovery::mark_recently_restarted(&state.recently_restarted, &inst.id);
+        aoe_core::session::recovery::mark_recently_restarted(&state.recently_restarted, &inst.id);
     }
     // Seed the pending set so the refresher (spawned between Phase A and Phase B) keeps
     // these marks fresh while candidates wait on a STARTUP_RECOVERY_CONCURRENCY permit.
-    crate::session::recovery::seed_recovery_pending(
+    aoe_core::session::recovery::seed_recovery_pending(
         &state.recovery_pending,
         candidates.iter().map(|i| i.id.clone()),
     );
@@ -305,11 +305,11 @@ pub(super) async fn daemon_startup_recovery_mark(
 /// Phase B: drive the cascade workers for the pre-marked candidates.
 pub(super) async fn daemon_startup_recovery_cascade(
     state: Arc<AppState>,
-    lock: crate::session::recovery::RecoveryLock,
-    candidates: Vec<crate::session::Instance>,
+    lock: aoe_core::session::recovery::RecoveryLock,
+    candidates: Vec<aoe_core::session::Instance>,
 ) {
     let semaphore = Arc::new(tokio::sync::Semaphore::new(
-        crate::session::recovery::STARTUP_RECOVERY_CONCURRENCY,
+        aoe_core::session::recovery::STARTUP_RECOVERY_CONCURRENCY,
     ));
     // Captured up front for the completion sweep below; the worker loop
     // consumes `candidates`.
@@ -330,7 +330,7 @@ pub(super) async fn daemon_startup_recovery_cascade(
 
             // Re-check both `is_recovery_candidate` AND tmux liveness after acquiring the
             // lock.
-            let pane_meta = match crate::tmux::batch_pane_metadata() {
+            let pane_meta = match aoe_core::tmux::batch_pane_metadata() {
                 Ok(map) => map,
                 Err(e) => {
                     tracing::warn!(
@@ -339,7 +339,7 @@ pub(super) async fn daemon_startup_recovery_cascade(
                         error = %e,
                         "tmux probe failed during recovery re-check; skipping cascade",
                     );
-                    crate::session::recovery::drain_recovery_pending(
+                    aoe_core::session::recovery::drain_recovery_pending(
                         &inst_state.recovery_pending,
                         &inst_state.recently_restarted,
                         &id,
@@ -347,16 +347,16 @@ pub(super) async fn daemon_startup_recovery_cascade(
                     return;
                 }
             };
-            let recheck_inst: Option<crate::session::Instance> = {
+            let recheck_inst: Option<aoe_core::session::Instance> = {
                 let instances = inst_state.instances.read().await;
                 instances
                     .iter()
                     .find(|i| i.id == id)
                     .filter(|i| {
-                        let session_name = crate::tmux::resolve_agent_session_name_in(
+                        let session_name = aoe_core::tmux::resolve_agent_session_name_in(
                             &pane_meta,
                             &i.id,
-                            &crate::tmux::Session::generate_name(&i.id, &i.title),
+                            &aoe_core::tmux::Session::generate_name(&i.id, &i.title),
                         );
                         let has_live_tmux = pane_meta
                             .get(&session_name)
@@ -365,7 +365,7 @@ pub(super) async fn daemon_startup_recovery_cascade(
                         i.lifecycle_generation == inst.lifecycle_generation
                             && i.source_profile == inst.source_profile
                             && !has_live_tmux
-                            && crate::session::recovery::is_recovery_candidate(i)
+                            && aoe_core::session::recovery::is_recovery_candidate(i)
                     })
                     .cloned()
             };
@@ -374,7 +374,7 @@ pub(super) async fn daemon_startup_recovery_cascade(
                 Some(inst) => {
                     let generation = inst.lifecycle_generation;
                     let alive = tokio::task::spawn_blocking(move || {
-                        crate::session::recovery::orphaned_agent_process_alive(&inst)
+                        aoe_core::session::recovery::orphaned_agent_process_alive(&inst)
                     })
                     .await
                     .unwrap_or(true);
@@ -383,7 +383,7 @@ pub(super) async fn daemon_startup_recovery_cascade(
                 None => None,
             };
             let Some(generation) = generation else {
-                crate::session::recovery::drain_recovery_pending(
+                aoe_core::session::recovery::drain_recovery_pending(
                     &inst_state.recovery_pending,
                     &inst_state.recently_restarted,
                     &id,
@@ -394,7 +394,10 @@ pub(super) async fn daemon_startup_recovery_cascade(
             // Phase A already marked this id, but re-mark now to refresh the timestamp so
             // the suppression window covers the full cascade latency starting from this
             // point rather than from the (possibly older) Phase A snapshot.
-            crate::session::recovery::mark_recently_restarted(&inst_state.recently_restarted, &id);
+            aoe_core::session::recovery::mark_recently_restarted(
+                &inst_state.recently_restarted,
+                &id,
+            );
 
             drop(_guard);
             let response = crate::server::api::sessions::recovery_restart(
@@ -415,7 +418,7 @@ pub(super) async fn daemon_startup_recovery_cascade(
                     "canonical recovery restart refused or failed",
                 );
             }
-            crate::session::recovery::drain_recovery_pending(
+            aoe_core::session::recovery::drain_recovery_pending(
                 &inst_state.recovery_pending,
                 &inst_state.recently_restarted,
                 &id,
@@ -427,7 +430,7 @@ pub(super) async fn daemon_startup_recovery_cascade(
 
     // Completion sweep.
     for id in &all_ids {
-        crate::session::recovery::drain_recovery_pending(
+        aoe_core::session::recovery::drain_recovery_pending(
             &state.recovery_pending,
             &state.recently_restarted,
             id,
@@ -439,8 +442,8 @@ pub(super) async fn daemon_startup_recovery_cascade(
 #[cfg(test)]
 mod migrated_tui_ownership_tests {
     use super::repair_startup_profile_ownership;
-    use crate::session::test_support::{isolate_app_dir_at, AppDirGuard};
-    use crate::session::{
+    use aoe_core::session::test_support::{isolate_app_dir_at, AppDirGuard};
+    use aoe_core::session::{
         Group, Instance, LifecycleOperation, LifecycleReservation, Status, Storage,
     };
     use serial_test::serial;
@@ -471,9 +474,9 @@ mod migrated_tui_ownership_tests {
         })
         .unwrap();
         if with_journal {
-            crate::session::record_move_journal(
-                &crate::session::MoveJournalEntry {
-                    version: crate::session::MOVE_JOURNAL_VERSION,
+            aoe_core::session::record_move_journal(
+                &aoe_core::session::MoveJournalEntry {
+                    version: aoe_core::session::MOVE_JOURNAL_VERSION,
                     ids: vec![id.clone()],
                     source_profile: "alpha".to_string(),
                     target_profile: "beta".to_string(),
@@ -499,10 +502,11 @@ mod migrated_tui_ownership_tests {
     #[serial]
     async fn interrupted_move_with_journal_repairs_before_canonical_publish() {
         let (_temp, _guard, id) = boot_ambiguous_state(true);
-        repair_startup_profile_ownership(&crate::file_watch::FileWatchService::noop()).unwrap();
-        let loaded =
-            crate::server::reload::load_all_profiles(&crate::file_watch::FileWatchService::noop())
-                .unwrap();
+        repair_startup_profile_ownership(&aoe_core::file_watch::FileWatchService::noop()).unwrap();
+        let loaded = crate::server::reload::load_all_profiles(
+            &aoe_core::file_watch::FileWatchService::noop(),
+        )
+        .unwrap();
         assert_eq!(
             loaded.instances.iter().filter(|row| row.id == id).count(),
             1
@@ -569,11 +573,11 @@ mod migrated_tui_ownership_tests {
             row.status = Status::Starting;
             row.lifecycle_generation = 1;
             let at = if expired {
-                crate::time::Timestamp::now()
+                aoe_core::time::Timestamp::now()
                     - Instance::LIFECYCLE_RESERVATION_TTL
-                    - crate::time::Duration::seconds(1)
+                    - aoe_core::time::Duration::seconds(1)
             } else {
-                crate::time::Timestamp::now()
+                aoe_core::time::Timestamp::now()
             };
             row.lifecycle_reservation = Some(LifecycleReservation {
                 op: LifecycleOperation::Launch,
@@ -587,11 +591,12 @@ mod migrated_tui_ownership_tests {
                     Ok(())
                 })
                 .unwrap();
-            repair_startup_profile_ownership(&crate::file_watch::FileWatchService::noop()).unwrap();
+            repair_startup_profile_ownership(&aoe_core::file_watch::FileWatchService::noop())
+                .unwrap();
             let persisted = source.load().unwrap();
             assert_eq!(persisted[0].lifecycle_reservation.is_none(), expired);
             let loaded = crate::server::reload::load_all_profiles(
-                &crate::file_watch::FileWatchService::noop(),
+                &aoe_core::file_watch::FileWatchService::noop(),
             )
             .unwrap();
             let state = crate::server::test_support::build_test_app_state_with_policy(
@@ -653,11 +658,11 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn recovery_refuses_a_superseded_candidate_without_publishing() {
-        let _home = crate::session::test_support::isolate_app_dir();
-        let mut row = crate::session::Instance::new("superseded recovery", "/tmp/recovery");
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        let mut row = aoe_core::session::Instance::new("superseded recovery", "/tmp/recovery");
         row.source_profile = "test".into();
         row.lifecycle_generation = 1;
-        row.status = crate::session::Status::Stopped;
+        row.status = aoe_core::session::Status::Stopped;
         test_support::seed_instances_on_disk_for_test("test", vec![row.clone()]);
         let state = test_support::build_test_app_state(vec![row.clone()]);
         test_support::refresh_canonical_metadata_for_test(&state).await;
@@ -668,7 +673,7 @@ mod tests {
         assert!(rx.try_recv().is_err());
         let current = state.instances.read().await;
         assert_eq!(current[0].lifecycle_generation, 1);
-        assert_eq!(current[0].status, crate::session::Status::Stopped);
+        assert_eq!(current[0].status, aoe_core::session::Status::Stopped);
         assert!(current[0].lifecycle_reservation.is_none());
         let disk = test_support::load_instances_from_disk_for_test("test");
         assert_eq!(disk[0].lifecycle_generation, 1);
@@ -678,9 +683,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn recovery_refuses_structured_rows_without_mutation_or_launch() {
-        use crate::session::{Instance, Status, View};
-        let _home = crate::session::test_support::isolate_app_dir();
-        crate::session::config::update_app_state(|state| {
+        use aoe_core::session::{Instance, Status, View};
+        let _home = aoe_core::session::test_support::isolate_app_dir();
+        aoe_core::session::config::update_app_state(|state| {
             state.has_acknowledged_agent_hooks = true;
         })
         .unwrap();
@@ -733,7 +738,7 @@ mod tests {
                     axum::extract::State(state),
                     axum::extract::Path(row.id),
                     Ok(Some(axum::Json(
-                        crate::daemon::RestartSessionBody::default(),
+                        aoe_core::daemon::RestartSessionBody::default(),
                     ))),
                 )
                 .await;
@@ -749,8 +754,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn recovery_refuses_shelved_rows_after_the_candidate_snapshot() {
-        use crate::session::{Instance, Status, View};
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::session::{Instance, Status, View};
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for structured in [false, true] {
             for (shelve, code) in [
                 (Instance::archive as fn(&mut Instance), "session_archived"),
@@ -822,27 +827,27 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn daemon_recovery_ledger_and_scan_exclude_candidates() {
-        if !crate::tmux::is_tmux_available() {
-            crate::test_require::skip_or_fail("no tmux");
+        if !aoe_core::tmux::is_tmux_available() {
+            aoe_core::test_require::skip_or_fail("no tmux");
             return;
         }
 
         // The recovery lock lives in the app dir; the shared one can be held by
         // another process running this test or a daemon.
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let ledger_dir = tempfile::tempdir().expect("tempdir");
-        let _env = crate::session::test_support::EnvGuard::set(&[(
-            crate::session::recovery::RECOVERY_ATTEMPT_DIR_ENV,
+        let _env = aoe_core::session::test_support::EnvGuard::set(&[(
+            aoe_core::session::recovery::RECOVERY_ATTEMPT_DIR_ENV,
             ledger_dir.path(),
         )]);
 
         let unique = format!("{:012}", std::process::id());
-        let mut inst_a = crate::session::Instance::new("orphan-wire-a", "/tmp/aoe-test-2994");
+        let mut inst_a = aoe_core::session::Instance::new("orphan-wire-a", "/tmp/aoe-test-2994");
         inst_a.id = format!("wireA{unique}");
         inst_a.agent_session_id = Some(format!("55555555-5555-4555-8555-{unique}"));
         let id_a = inst_a.id.clone();
         assert!(
-            crate::session::recovery::is_recovery_candidate(&inst_a),
+            aoe_core::session::recovery::is_recovery_candidate(&inst_a),
             "precondition: the fixture must be a recovery candidate",
         );
 
@@ -860,7 +865,7 @@ mod tests {
 
         // Ledger case.
         let ledger_active =
-            crate::session::recovery::recovery_attempted_this_boot().contains(&id_a);
+            aoe_core::session::recovery::recovery_attempted_this_boot().contains(&id_a);
         if ledger_active {
             let state = test_support::build_test_app_state(vec![inst_a.clone()]);
             let picked =
@@ -874,13 +879,13 @@ mod tests {
 
         // Scan case.
         let sid_b = format!("66666666-6666-4666-8666-{unique}");
-        let mut inst_b = crate::session::Instance::new("orphan-wire-b", "/tmp/aoe-test-2994");
+        let mut inst_b = aoe_core::session::Instance::new("orphan-wire-b", "/tmp/aoe-test-2994");
         inst_b.id = format!("wireB{unique}");
         inst_b.tool = "opencode".to_string();
         inst_b.agent_session_id = Some(sid_b.clone());
         let id_b = inst_b.id.clone();
         assert!(
-            crate::session::recovery::is_recovery_candidate(&inst_b),
+            aoe_core::session::recovery::is_recovery_candidate(&inst_b),
             "precondition: inst_b must be a recovery candidate",
         );
 
@@ -898,7 +903,7 @@ mod tests {
 
         // Wait until the decoy's argv is observable before running recovery.
         for _ in 0..100 {
-            let flags = crate::process::processes_matching(
+            let flags = aoe_core::process::processes_matching(
                 &[String::new()],
                 &[Some(sid_b.clone())],
                 &[Vec::new()],

@@ -17,15 +17,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::{api_error, AppState};
-use crate::daemon::{
+use crate::server::auth::{handler_elevated, AuthenticatedBrowserSession};
+use crate::server::principal::{authorize, Capability, Principal};
+use aoe_core::daemon::{
     ApplyUpdateBody, InstallPreviewBody, PluginJob, PluginJobAccepted, PluginJobKind, PluginJobLog,
     PluginJobResponse, PluginJobStatus, StartInstallBody,
 };
-use crate::plugin;
-use crate::plugin::install::OperationLog;
-use crate::plugin::worker_requests::{WorkerRef, WorkerRequestError};
-use crate::server::auth::{handler_elevated, AuthenticatedBrowserSession};
-use crate::server::principal::{authorize, Capability, Principal};
+use aoe_core::plugin;
+use aoe_core::plugin::install::OperationLog;
+use aoe_core::plugin::worker_requests::{WorkerRef, WorkerRequestError};
 
 const CAP_COMPOSER_READ: &str = "composer.read";
 const CAP_SESSION_READ: &str = "session.read";
@@ -45,7 +45,7 @@ pub(super) async fn mutation_gate(
     }
     if !handler_elevated(state, session, authorize(local, Capability::SkipElevation)).await {
         return Err(super::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::ElevationRequired,
+            aoe_core::daemon::ApiErrorCode::ElevationRequired,
             "Re-enter the passphrase to continue",
         ));
     }
@@ -59,7 +59,7 @@ fn source_gate(source: &str, dev: bool, principal: Option<&Principal>) -> Result
         plugin::source::PluginSource::Local(path) => {
             if !authorize(principal, Capability::LocalPluginSource) {
                 return Err(super::api_error_with_code_header(
-                    crate::daemon::ApiErrorCode::LocalPluginSourceRequired,
+                    aoe_core::daemon::ApiErrorCode::LocalPluginSourceRequired,
                     "Local plugin directories require a verified local Unix socket peer",
                 ));
             }
@@ -84,7 +84,7 @@ fn source_gate(source: &str, dev: bool, principal: Option<&Principal>) -> Result
 }
 
 async fn update_source_gate(id: &str, principal: Option<&Principal>) -> Result<(), Response> {
-    let Ok(Ok(config)) = tokio::task::spawn_blocking(crate::session::Config::load).await else {
+    let Ok(Ok(config)) = tokio::task::spawn_blocking(aoe_core::session::Config::load).await else {
         return Err(api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "config_error",
@@ -537,11 +537,11 @@ pub async fn plugin_ui_state(
     let registry = plugin::registry();
     // Clients poll this route, so read the config only for a page that depends on a setting.
     let config = if registry.active().any(|p| p.has_conditional_page()) {
-        tokio::task::spawn_blocking(crate::session::Config::load_or_warn)
+        tokio::task::spawn_blocking(aoe_core::session::Config::load_or_warn)
             .await
             .unwrap_or_default()
     } else {
-        crate::session::Config::default()
+        aoe_core::session::Config::default()
     };
     let pages: Vec<_> = registry.active().flat_map(|p| p.pages(&config)).collect();
     let empty = || json!({ "entries": [], "notifications": [] });
@@ -556,7 +556,7 @@ pub async fn plugin_ui_state(
     };
     body["pages"] = json!(pages);
     body["registry_revision"] = json!(plugin::registry_revision());
-    body["config_revision"] = json!(crate::session::config::config_revision());
+    body["config_revision"] = json!(aoe_core::session::config::config_revision());
     mark_lazy_panes(&mut body);
     annotate_entry_plugin_names(&mut body);
     // The snapshot is ordered, so equal state serializes to equal bytes. `no-cache` makes the browser revalidate
@@ -710,7 +710,7 @@ pub async fn plugin_sessions(
     }
     let _namespace = state.profile_namespace.read().await;
     // The worker's `sessions.list` scope: the host's profile, and only structured sessions in CityHall.
-    let profile = crate::session::config::effective_profile(&state.served_profile());
+    let profile = aoe_core::session::config::effective_profile(&state.served_profile());
     let instances = state.instances.read().await;
     let sessions: Vec<_> = instances
         .iter()
@@ -1213,13 +1213,13 @@ pub async fn set_plugin_enabled(
             // without a daemon restart. reconcile is async, so it runs after
             // the sync spawn_blocking returns, never inside it.
             if let Some(host) = state.plugin_host.clone() {
-                host.reconcile(&crate::plugin::registry()).await;
+                host.reconcile(&aoe_core::plugin::registry()).await;
             }
             list_plugins(State(state)).await
         }
-        Ok(Err(e)) if e.is::<crate::daemon::lifecycle::TransactionBusy>() => {
+        Ok(Err(e)) if e.is::<aoe_core::daemon::lifecycle::TransactionBusy>() => {
             super::api_error_with_code_header(
-                crate::daemon::ApiErrorCode::LifecycleLocked,
+                aoe_core::daemon::ApiErrorCode::LifecycleLocked,
                 format!("{e:#}"),
             )
         }
@@ -1324,7 +1324,7 @@ impl PluginJobRegistry {
                 kind,
                 target,
                 status: PluginJobStatus::Running,
-                started_at: crate::time::Timestamp::now().as_unix_secs(),
+                started_at: aoe_core::time::Timestamp::now().as_unix_secs(),
                 finished_at: None,
             },
             log_path: log_path.clone(),
@@ -1339,14 +1339,14 @@ impl PluginJobRegistry {
         if let Some(tracked) = self.jobs.lock().unwrap().get_mut(id) {
             let duration_ms = tracked.started.elapsed().as_millis();
             let job = &mut tracked.job;
-            job.finished_at = Some(crate::time::Timestamp::now().as_unix_secs());
+            job.finished_at = Some(aoe_core::time::Timestamp::now().as_unix_secs());
             job.status = match result {
                 Ok(()) => {
                     tracing::info!(target: "plugin.install", job_id = %id, kind = ?job.kind, target = %job.target, duration_ms, "plugin job finished");
                     PluginJobStatus::Succeeded
                 }
                 Err(e) => {
-                    let error = crate::logging::redact(&format!("{e:#}"));
+                    let error = aoe_core::logging::redact(&format!("{e:#}"));
                     tracing::warn!(target: "plugin.install", job_id = %id, kind = ?job.kind, target = %job.target, duration_ms, %error, "plugin job finished");
                     PluginJobStatus::Failed { error }
                 }
@@ -1361,7 +1361,7 @@ impl PluginJobRegistry {
 
     /// Drop finished jobs older than the TTL and remove their log files.
     fn prune(&self) {
-        let cutoff = crate::time::Timestamp::now().as_unix_secs() - FINISHED_JOB_TTL_SECS;
+        let cutoff = aoe_core::time::Timestamp::now().as_unix_secs() - FINISHED_JOB_TTL_SECS;
         self.jobs.lock().unwrap().retain(|_, job| {
             let stale = job.job.finished_at.is_some_and(|t| t < cutoff);
             if stale {
@@ -1387,7 +1387,7 @@ where
 
     let Some((job_id, log_path)) = state.plugin_jobs.begin(kind, target) else {
         return super::api_error_with_code_header(
-            crate::daemon::ApiErrorCode::PluginJobActive,
+            aoe_core::daemon::ApiErrorCode::PluginJobActive,
             "Another plugin operation is already running",
         );
     };
@@ -1444,20 +1444,22 @@ fn preview_failure(error: anyhow::Error) -> Response {
     use plugin::install::ReservedNamespaceRefusal as Refusal;
     let already_installed = error.is::<plugin::install::PluginAlreadyInstalled>();
     let code = if already_installed {
-        crate::daemon::ApiErrorCode::PluginAlreadyInstalled
+        aoe_core::daemon::ApiErrorCode::PluginAlreadyInstalled
     } else {
         match error.downcast_ref::<Refusal>() {
-            Some(Refusal::Unlisted { .. }) => crate::daemon::ApiErrorCode::PluginReservedNamespace,
+            Some(Refusal::Unlisted { .. }) => {
+                aoe_core::daemon::ApiErrorCode::PluginReservedNamespace
+            }
             Some(Refusal::UnpinnedVersion { .. }) => {
-                crate::daemon::ApiErrorCode::PluginVersionUnpinned
+                aoe_core::daemon::ApiErrorCode::PluginVersionUnpinned
             }
             Some(Refusal::TreeHashMismatch { .. }) => {
-                crate::daemon::ApiErrorCode::PluginTreeHashMismatch
+                aoe_core::daemon::ApiErrorCode::PluginTreeHashMismatch
             }
-            None => crate::daemon::ApiErrorCode::PluginPreviewFailed,
+            None => aoe_core::daemon::ApiErrorCode::PluginPreviewFailed,
         }
     };
-    let cause = crate::logging::redact(&format!("{error:#}"));
+    let cause = aoe_core::logging::redact(&format!("{error:#}"));
     if already_installed {
         tracing::debug!(target: "plugin.install", error = %cause, "plugin install refused");
     } else {
@@ -1561,7 +1563,7 @@ pub async fn plugin_job_status(
             log: PluginJobLog {
                 path,
                 exists,
-                tail: crate::logging::redact(&lines.join("\n")),
+                tail: aoe_core::logging::redact(&lines.join("\n")),
                 lines_returned: lines.len(),
                 truncated,
             },
@@ -1579,8 +1581,8 @@ pub async fn plugin_job_status(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugin::install::UpdatePreview;
-    use crate::session::{update_config, CapabilityGrant, Config, PluginConfig};
+    use aoe_core::plugin::install::UpdatePreview;
+    use aoe_core::session::{update_config, CapabilityGrant, Config, PluginConfig};
     use aoe_plugin_api::{PluginManifest, UiSlot};
 
     #[cfg(unix)]
@@ -1591,7 +1593,7 @@ mod tests {
             panic!("private-panic-payload");
         }
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         for during_poll in [false, true] {
             let response = start_job(
@@ -1636,7 +1638,7 @@ mod tests {
 
         let _reload = plugin::ReloadRegistryOnDrop;
         for boundary in ["stage", "install", "update"] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let source = tempfile::tempdir().unwrap();
             let manifest = source.path().join("aoe-plugin.toml");
             let base = "id = \"acme.blocking\"\nname = \"Blocking panic\"\nversion = \"1.0.0\"\napi_version = 2\n";
@@ -1660,7 +1662,7 @@ mod tests {
                     .unwrap()
                     .fingerprint
             };
-            let root = crate::session::get_app_dir().unwrap();
+            let root = aoe_core::session::get_app_dir().unwrap();
             let plugins = plugin::plugins_dir().unwrap();
             let final_dir = plugins.join("acme.blocking");
             let before = serde_json::to_value(Config::load().unwrap().plugins).unwrap();
@@ -1742,7 +1744,7 @@ mod tests {
                 "{boundary}: staging was removed during unwind"
             );
             assert!(
-                crate::session::try_acquire_storage_flock(&root, ".plugin-operation.lock")
+                aoe_core::session::try_acquire_storage_flock(&root, ".plugin-operation.lock")
                     .unwrap()
                     .is_none(),
                 "{boundary}: mutation exclusion was released"
@@ -1787,7 +1789,7 @@ mod tests {
     #[serial_test::serial]
     async fn malformed_preview_warns_with_redacted_cause_and_fixed_header() {
         use tracing::instrument::WithSubscriber;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let source = tempfile::tempdir().unwrap();
         std::fs::write(source.path().join("aoe-plugin.toml"),
             "id = [\"https://alice:private-password@example.test/?token=private-token\", \"ghp_privatebaretoken\"]\n").unwrap();
@@ -1809,8 +1811,12 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
         assert_eq!(
-            crate::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false),
-            Some(crate::daemon::ApiErrorCode::PluginPreviewFailed)
+            aoe_core::daemon::ApiErrorCode::from_headers(
+                response.status(),
+                response.headers(),
+                false
+            ),
+            Some(aoe_core::daemon::ApiErrorCode::PluginPreviewFailed)
         );
         let warning = std::fs::read_to_string(logs.path()).unwrap();
         assert!(
@@ -1832,7 +1838,7 @@ mod tests {
     #[serial_test::serial]
     async fn failed_job_reports_actual_host_log_beyond_bounded_tail() {
         use std::io::Write;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let response = start_job(
             state.clone(),
@@ -1888,7 +1894,7 @@ mod tests {
     #[serial_test::serial]
     async fn provider_call_endpoint_serves_only_active_declared_calls() {
         let _reload = plugin::ReloadRegistryOnDrop;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         plugin::install_test_plugin(
             "acme.quiet",
             8,
@@ -1914,7 +1920,7 @@ mod tests {
             crate::server::test_support::build_test_app_state_configured(Vec::new(), |state| {
                 state.plugin_host = Some(
                     plugin::host::PluginHost::new(
-                        &crate::session::get_app_dir().unwrap(),
+                        &aoe_core::session::get_app_dir().unwrap(),
                         "default",
                         None,
                         state.runtime.work.clone(),
@@ -1929,7 +1935,7 @@ mod tests {
             let response = call(&state, id).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{id}");
             assert_eq!(
-                response.headers()[crate::daemon::ERROR_CODE_HEADER],
+                response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
                 code,
                 "{id}"
             );
@@ -1971,8 +1977,8 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn local_plugin_jobs_pin_consent_and_preserve_dev_source() {
-        let _reload = crate::plugin::ReloadRegistryOnDrop;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _reload = aoe_core::plugin::ReloadRegistryOnDrop;
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let source = tempfile::tempdir().unwrap();
         let input = source.path().to_str().unwrap();
         let manifest = source.path().join("aoe-plugin.toml");
@@ -1985,7 +1991,7 @@ mod tests {
         )
         .unwrap();
         let node_calls = effects.path().join("node.calls");
-        let _node_env = crate::session::test_support::EnvGuard::set(&[("AOE_ACP_NODE", &node)]);
+        let _node_env = aoe_core::session::test_support::EnvGuard::set(&[("AOE_ACP_NODE", &node)]);
         let write = |version, build: bool| {
             let runtime = if build {
                 format!("capabilities = [\"runtime.worker\"]\n[runtime]\nkind = \"command\"\ncommand = [\"sh\"]\nsystem = true\n[[runtime.build]]\ncommand = [\"touch\", {}]\n", serde_json::to_string(built.to_str().unwrap()).unwrap())
@@ -2077,8 +2083,12 @@ mod tests {
         let response = preview(state.clone()).await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(
-            crate::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false,),
-            Some(crate::daemon::ApiErrorCode::PluginAlreadyInstalled),
+            aoe_core::daemon::ApiErrorCode::from_headers(
+                response.status(),
+                response.headers(),
+                false,
+            ),
+            Some(aoe_core::daemon::ApiErrorCode::PluginAlreadyInstalled),
         );
         assert_eq!(Config::load().unwrap().plugins["aoe.dev-fixture"], before);
         assert_eq!(std::fs::read(&node_calls).unwrap(), calls);
@@ -2150,7 +2160,7 @@ mod tests {
         use futures_util::FutureExt;
 
         let _reload = plugin::ReloadRegistryOnDrop;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let source = tempfile::tempdir().unwrap();
         let effects = tempfile::tempdir().unwrap();
         let pid_file = effects.path().join("worker-pid");
@@ -2175,7 +2185,7 @@ mod tests {
             crate::server::test_support::build_test_app_state_configured(Vec::new(), |state| {
                 state.plugin_host = Some(
                     plugin::host::PluginHost::new(
-                        &crate::session::get_app_dir().unwrap(),
+                        &aoe_core::session::get_app_dir().unwrap(),
                         "default",
                         None,
                         state.runtime.work.clone(),
@@ -2228,7 +2238,7 @@ mod tests {
             .await
             .unwrap();
             let pid = std::fs::read_to_string(&pid_file).unwrap().parse().unwrap();
-            assert!(crate::process::worker::is_process_group_alive(pid));
+            assert!(aoe_core::process::worker::is_process_group_alive(pid));
             let response =
                 start_plugin_uninstall(State(state.clone()), None, peer, Path("acme.live".into()))
                     .await;
@@ -2241,7 +2251,7 @@ mod tests {
                     .notify_worker("acme.live", "fixture.ping", json!({}))
                     .await
             );
-            assert!(!crate::process::worker::is_process_group_alive(pid));
+            assert!(!aoe_core::process::worker::is_process_group_alive(pid));
         })
         .catch_unwind()
         .await;
@@ -2255,7 +2265,7 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn plugin_sources_require_owner_authority_and_mutation_policy() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let source = tempfile::tempdir().unwrap();
         let input = source.path().to_str().unwrap();
         std::fs::write(
@@ -2317,15 +2327,15 @@ mod tests {
         ] {
             assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
             assert_eq!(
-                crate::daemon::ApiErrorCode::from_headers(
+                aoe_core::daemon::ApiErrorCode::from_headers(
                     response.status(),
                     response.headers(),
                     false,
                 ),
-                Some(crate::daemon::ApiErrorCode::PluginPreviewFailed),
+                Some(aoe_core::daemon::ApiErrorCode::PluginPreviewFailed),
             );
         }
-        crate::session::update_config(|config| {
+        aoe_core::session::update_config(|config| {
             config.plugins.insert(
                 "acme.local".into(),
                 PluginConfig {
@@ -2340,12 +2350,12 @@ mod tests {
                 plugin_update_preview(State(normal.clone()), peer, Path("acme.local".into())).await;
             assert_eq!(response.status(), StatusCode::FORBIDDEN);
             assert_eq!(
-                crate::daemon::ApiErrorCode::from_headers(
+                aoe_core::daemon::ApiErrorCode::from_headers(
                     response.status(),
                     response.headers(),
                     false
                 ),
-                Some(crate::daemon::ApiErrorCode::LocalPluginSourceRequired),
+                Some(aoe_core::daemon::ApiErrorCode::LocalPluginSourceRequired),
             );
             let response = apply_plugin_update(
                 State(normal.clone()),
@@ -2382,8 +2392,12 @@ mod tests {
         .await;
         assert_eq!(response.status(), StatusCode::CONFLICT);
         assert_eq!(
-            crate::daemon::ApiErrorCode::from_headers(response.status(), response.headers(), false,),
-            Some(crate::daemon::ApiErrorCode::PluginJobActive),
+            aoe_core::daemon::ApiErrorCode::from_headers(
+                response.status(),
+                response.headers(),
+                false,
+            ),
+            Some(aoe_core::daemon::ApiErrorCode::PluginJobActive),
         );
         normal.plugin_jobs.finish(&running, Ok(()));
         for state in [normal, read_only, cityhall] {
@@ -2620,23 +2634,23 @@ mod tests {
         // USERPROFILE and releases the shared env lock first, then `_reload`
         // reloads the registry against the restored dirs, then `_temp` deletes
         // the tempdir (#2864, #2600).
-        _env: crate::session::test_support::EnvGuard,
-        _reload: crate::plugin::ReloadRegistryOnDrop,
+        _env: aoe_core::session::test_support::EnvGuard,
+        _reload: aoe_core::plugin::ReloadRegistryOnDrop,
         _temp: tempfile::TempDir,
     }
 
     impl AppDirEnvGuard {
         fn new() -> Self {
             let temp = tempfile::tempdir().expect("tempdir");
-            let env = crate::session::test_support::EnvGuard::set(&[
+            let env = aoe_core::session::test_support::EnvGuard::set(&[
                 ("XDG_CONFIG_HOME", temp.path().to_path_buf()),
                 ("HOME", temp.path().to_path_buf()),
                 ("USERPROFILE", temp.path().to_path_buf()),
             ]);
-            crate::plugin::reload_registry();
+            aoe_core::plugin::reload_registry();
             Self {
                 _env: env,
-                _reload: crate::plugin::ReloadRegistryOnDrop,
+                _reload: aoe_core::plugin::ReloadRegistryOnDrop,
                 _temp: temp,
             }
         }
@@ -2661,7 +2675,7 @@ slot = "composer-action"
 id = "voice"
 "#
         );
-        let dir = crate::plugin::plugins_dir()
+        let dir = aoe_core::plugin::plugins_dir()
             .expect("plugins dir")
             .join(dir_name);
         std::fs::create_dir_all(&dir).expect("create plugin dir");
@@ -2675,7 +2689,7 @@ id = "voice"
         for &(id, granted) in plugins {
             let mut manifest =
                 format!("id = \"{id}\"\nname = \"Board\"\nversion = \"1.0.0\"\napi_version = 16\n");
-            let dir = crate::plugin::plugins_dir().unwrap().join(id);
+            let dir = aoe_core::plugin::plugins_dir().unwrap().join(id);
             std::fs::create_dir_all(dir.join("dist")).unwrap();
             for page in pages {
                 manifest.push_str(&format!(
@@ -2696,7 +2710,7 @@ id = "voice"
                             manifest_hash: PluginManifest::hash_bytes(manifest.as_bytes()),
                             capabilities: Vec::new(),
                             env_policy: None,
-                            granted_at: crate::time::Timestamp::now(),
+                            granted_at: aoe_core::time::Timestamp::now(),
                         }),
                         ..PluginConfig::default()
                     },
@@ -2704,7 +2718,7 @@ id = "voice"
             }
         }
         update_config(|c| *c = config).expect("save config");
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
     }
 
     #[tokio::test]
@@ -2812,7 +2826,7 @@ id = "voice"
         let _app_dir = AppDirEnvGuard::new();
         let manifest =
             "id = \"acme.quiet\"\nname = \"Quiet\"\nversion = \"1.0.0\"\napi_version = 16\n";
-        let dir = crate::plugin::plugins_dir().unwrap().join("acme.quiet");
+        let dir = aoe_core::plugin::plugins_dir().unwrap().join("acme.quiet");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("aoe-plugin.toml"), manifest).unwrap();
         update_config(|c| {
@@ -2823,14 +2837,14 @@ id = "voice"
                         manifest_hash: PluginManifest::hash_bytes(manifest.as_bytes()),
                         capabilities: Vec::new(),
                         env_policy: None,
-                        granted_at: crate::time::Timestamp::now(),
+                        granted_at: aoe_core::time::Timestamp::now(),
                     }),
                     ..PluginConfig::default()
                 },
             );
         })
         .expect("save config");
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let snapshot = || {
             let state = state.clone();
@@ -2866,7 +2880,7 @@ id = "voice"
         let config_revision =
             |state: &serde_json::Value| state["config_revision"].as_u64().expect("revision");
         assert!(config_revision(&configured) > config_revision(&enabled));
-        crate::session::config::update_app_state(|state| state.home_list_width = Some(240))
+        aoe_core::session::config::update_app_state(|state| state.home_list_width = Some(240))
             .expect("save state");
         let state_saved = snapshot().await;
         assert_eq!(config_revision(&state_saved), config_revision(&configured));
@@ -2877,7 +2891,7 @@ id = "voice"
             "id = \"{id}\"\nname = \"Lazy\"\nversion = \"1.0.0\"\napi_version = 29\ncapabilities = [\"browser_open\"]\n\n\
              [[ui]]\nslot = \"pane\"\nid = \"lazy\"\nlazy = true\n\n[[ui]]\nslot = \"pane\"\nid = \"eager\"\n"
         );
-        let dir = crate::plugin::plugins_dir().unwrap().join(id);
+        let dir = aoe_core::plugin::plugins_dir().unwrap().join(id);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("aoe-plugin.toml"), &manifest).unwrap();
         update_config(|c| {
@@ -2888,27 +2902,27 @@ id = "voice"
                         manifest_hash: PluginManifest::hash_bytes(manifest.as_bytes()),
                         capabilities: vec!["browser_open".into()],
                         env_policy: None,
-                        granted_at: crate::time::Timestamp::now(),
+                        granted_at: aoe_core::time::Timestamp::now(),
                     }),
                     ..PluginConfig::default()
                 },
             );
         })
         .expect("save config");
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
     }
 
     #[tokio::test]
     #[serial_test::serial]
     async fn a_lazy_pane_is_rendered_by_the_worker_and_each_failure_has_its_own_status() {
-        use crate::plugin::worker_requests::WorkerRequestError as E;
+        use aoe_core::plugin::worker_requests::WorkerRequestError as E;
         use tower::ServiceExt;
         let _app_dir = AppDirEnvGuard::new();
         let id = "acme.lazy";
         install_lazy_plugin(id);
         let manifest_hash = plugin::registry().get(id).unwrap().manifest_hash.clone();
 
-        let inst = crate::session::Instance::new("alpha", "/tmp/alpha");
+        let inst = aoe_core::session::Instance::new("alpha", "/tmp/alpha");
         let session_id = inst.id.clone();
         let state = crate::server::test_support::build_test_app_state_with_policy_configured(
             vec![inst],
@@ -2918,7 +2932,7 @@ id = "voice"
             |state| {
                 state.plugin_host = Some(
                     plugin::host::PluginHost::new(
-                        &crate::session::get_app_dir().unwrap(),
+                        &aoe_core::session::get_app_dir().unwrap(),
                         "default",
                         None,
                         state.runtime.work.clone(),
@@ -3010,7 +3024,7 @@ id = "voice"
             |state| {
                 state.plugin_host = Some(
                     plugin::host::PluginHost::new(
-                        &crate::session::get_app_dir().unwrap(),
+                        &aoe_core::session::get_app_dir().unwrap(),
                         "default",
                         None,
                         state.runtime.work.clone(),
@@ -3113,7 +3127,7 @@ id = "voice"
             crate::server::test_support::build_test_app_state_configured(Vec::new(), |state| {
                 state.plugin_host = Some(
                     plugin::host::PluginHost::new(
-                        &crate::session::get_app_dir().unwrap(),
+                        &aoe_core::session::get_app_dir().unwrap(),
                         "default",
                         None,
                         state.runtime.work.clone(),
@@ -3230,7 +3244,7 @@ id = "voice"
                  [[ui]]\nslot = \"page\"\nid = \"{key}\"\ntitle = \"Desk\"\nentry = \"desk.html\"\nvisible_when = \"{key}\"\n"
             ));
         }
-        let dir = crate::plugin::plugins_dir().unwrap().join(id);
+        let dir = aoe_core::plugin::plugins_dir().unwrap().join(id);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("aoe-plugin.toml"), &manifest).unwrap();
         update_config(|c| {
@@ -3241,14 +3255,14 @@ id = "voice"
                         manifest_hash: PluginManifest::hash_bytes(manifest.as_bytes()),
                         capabilities: Vec::new(),
                         env_policy: None,
-                        granted_at: crate::time::Timestamp::now(),
+                        granted_at: aoe_core::time::Timestamp::now(),
                     }),
                     ..PluginConfig::default()
                 },
             );
         })
         .expect("save config");
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
 
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let hidden = || async {
@@ -3292,7 +3306,7 @@ id = "voice"
         let _app_dir = AppDirEnvGuard::new();
         install_page_plugins(&[("acme.board", true)], &["board"]);
         std::fs::write(
-            crate::plugin::plugins_dir()
+            aoe_core::plugin::plugins_dir()
                 .unwrap()
                 .join("acme.board/dist/board.html"),
             "<script src=\"/plugin-page-bridge.js\"></script><script src=/plugin-page-bridge.js></script>",
@@ -3346,7 +3360,7 @@ id = "voice"
     async fn an_installed_icon_loads_on_an_unbound_session_under_passphrase_auth() {
         use tower::ServiceExt;
         let _app_dir = AppDirEnvGuard::new();
-        let dir = crate::plugin::plugins_dir().unwrap().join("acme.logo");
+        let dir = aoe_core::plugin::plugins_dir().unwrap().join("acme.logo");
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::write(
             dir.join("aoe-plugin.toml"),
@@ -3354,7 +3368,7 @@ id = "voice"
         )
         .unwrap();
         std::fs::write(dir.join("assets/icon.png"), b"png-bytes").unwrap();
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
 
         let login = std::sync::Arc::new(crate::server::login::LoginManager::new(Some("pw")));
         let session = login.create_session(&[7u8; 32], "203.0.113.7", "t").await;
@@ -3415,7 +3429,7 @@ id = "voice"
                     manifest_hash: reader_hash,
                     capabilities: reader_caps.iter().map(|cap| cap.to_string()).collect(),
                     env_policy: None,
-                    granted_at: crate::time::Timestamp::now(),
+                    granted_at: aoe_core::time::Timestamp::now(),
                 }),
                 ..PluginConfig::default()
             },
@@ -3427,13 +3441,13 @@ id = "voice"
                     manifest_hash: plain_hash,
                     capabilities: plain_caps.iter().map(|cap| cap.to_string()).collect(),
                     env_policy: None,
-                    granted_at: crate::time::Timestamp::now(),
+                    granted_at: aoe_core::time::Timestamp::now(),
                 }),
                 ..PluginConfig::default()
             },
         );
         update_config(|c| *c = config).expect("save config");
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
 
         let mut reader_params = json!({
             "composer": {"text": "secret draft", "selection_start": 0, "selection_end": 6},
@@ -3471,19 +3485,19 @@ id = "voice"
                         manifest_hash: hash,
                         capabilities: caps.iter().map(|cap| cap.to_string()).collect(),
                         env_policy: None,
-                        granted_at: crate::time::Timestamp::now(),
+                        granted_at: aoe_core::time::Timestamp::now(),
                     }),
                     ..PluginConfig::default()
                 },
             );
         }
         update_config(|c| *c = config).expect("save config");
-        crate::plugin::reload_registry();
+        aoe_core::plugin::reload_registry();
 
-        let mut inst = crate::session::Instance::new("alpha", "/tmp/alpha");
+        let mut inst = aoe_core::session::Instance::new("alpha", "/tmp/alpha");
         inst.source_profile = "test".into();
-        let expected = json!([crate::plugin::host_api::session_summary(&inst)]);
-        let mut other = crate::session::Instance::new("beta", "/tmp/beta");
+        let expected = json!([aoe_core::plugin::host_api::session_summary(&inst)]);
+        let mut other = aoe_core::session::Instance::new("beta", "/tmp/beta");
         other.source_profile = "other".into();
         let state = crate::server::test_support::build_test_app_state(vec![inst, other]);
         let app = crate::server::test_support::build_router_for_test(state);
@@ -3518,7 +3532,7 @@ id = "voice"
     #[tokio::test]
     #[serial_test::serial]
     async fn plugin_reads_answer_while_an_operation_runs() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let state = crate::server::test_support::build_test_app_state(Vec::new());
         let _operation = plugin::install::begin_operation().unwrap();
         let reads = async {

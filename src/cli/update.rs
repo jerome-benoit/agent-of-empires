@@ -5,10 +5,10 @@ use clap::Args;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
-use crate::update::install::{
+use aoe_core::update::install::{
     detect_install_method, format_prompt_block, parent_is_writable, perform_update, InstallMethod,
 };
-use crate::update::{
+use aoe_core::update::{
     check_for_update_with_nightly, needs_migration_warning, resolve_target, Channel, Target,
     UpdateInfo,
 };

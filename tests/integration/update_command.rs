@@ -256,7 +256,7 @@ fn update_channel_nightly_replaces_a_tarball_install() {
     use std::os::unix::fs::PermissionsExt;
 
     const NIGHTLY: &str = "999.0.0-nightly.29990102";
-    let platform = agent_of_empires::update::install::current_platform_string().unwrap();
+    let platform = aoe_core::update::install::current_platform_string().unwrap();
 
     let build = tempfile::TempDir::new().unwrap();
     let script = build.path().join(format!("aoe-{platform}"));

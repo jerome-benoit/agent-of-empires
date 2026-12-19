@@ -2,7 +2,7 @@
 /// API transport. Absolute HTTP(S) links pass through. Keep bootstrap query
 /// parameters such as `token` when resolving a relative link.
 pub(super) fn resolve_href(dashboard_url: Option<&str>, href: &str) -> std::io::Result<String> {
-    if crate::util::is_http_url(href) {
+    if aoe_core::util::is_http_url(href) {
         return Ok(href.to_string());
     }
     let dashboard_url = dashboard_url.ok_or_else(|| {

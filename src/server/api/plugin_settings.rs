@@ -14,7 +14,7 @@ use axum::response::IntoResponse;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::session::config::settings_schema::{OptionSource, SelectOption};
+use aoe_core::session::config::settings_schema::{OptionSource, SelectOption};
 
 use super::super::AppState;
 
@@ -102,7 +102,7 @@ pub async fn resolve_option_source(
 /// `{value,label}`. Split out so the install filter is unit-testable without
 /// depending on the test host's PATH.
 fn installed_agent_options<'a>(
-    entries: impl IntoIterator<Item = (&'a String, &'a crate::acp::AgentSpec)>,
+    entries: impl IntoIterator<Item = (&'a String, &'a aoe_core::acp::AgentSpec)>,
     present: impl Fn(&str) -> bool,
 ) -> Vec<SelectOption> {
     entries
@@ -120,22 +120,24 @@ fn installed_agent_options<'a>(
 /// The registry filter mirrors `list_agents`, so the picker never lists
 /// uninstalled harnesses.
 async fn acp_agent_options(state: &AppState) -> Vec<SelectOption> {
-    let registry = crate::acp::AgentRegistry::with_defaults();
-    let mut opts =
-        installed_agent_options(registry.list(), crate::acp::command_lookup::command_present);
+    let registry = aoe_core::acp::AgentRegistry::with_defaults();
+    let mut opts = installed_agent_options(
+        registry.list(),
+        aoe_core::acp::command_lookup::command_present,
+    );
 
     // Custom ACP agents live in the per-profile config, so resolve the profile
     // and keep entries whose command parses as a valid ACP adapter.
     let custom = state
         .blocking_on_served_profile(|profile| {
             let session =
-                crate::session::config::profile_config::resolve_config_or_warn(profile).session;
+                aoe_core::session::config::profile_config::resolve_config_or_warn(profile).session;
             let detect_as = &session.agent_detect_as;
             session
                 .agent_acp_cmd
                 .iter()
                 .filter(|(name, cmd)| {
-                    !name.is_empty() && crate::acp::AgentSpec::from_acp_cmd(name, cmd).is_ok()
+                    !name.is_empty() && aoe_core::acp::AgentSpec::from_acp_cmd(name, cmd).is_ok()
                 })
                 .map(|(name, _)| name.clone())
                 // Plus custom agents inheriting a registry-backed base via
@@ -145,7 +147,7 @@ async fn acp_agent_options(state: &AppState) -> Vec<SelectOption> {
                         .keys()
                         .filter(|name| {
                             !name.is_empty()
-                                && crate::acp::inherited_acp_base(name, detect_as).is_some()
+                                && aoe_core::acp::inherited_acp_base(name, detect_as).is_some()
                         })
                         .cloned(),
                 )
@@ -184,7 +186,7 @@ async fn catalog_options_probing(
         return first;
     };
     // Already discovered, so this category is genuinely empty: do not respawn.
-    if crate::acp::option_catalog::load()
+    if aoe_core::acp::option_catalog::load()
         .agents
         .contains_key(agent)
     {
@@ -192,7 +194,7 @@ async fn catalog_options_probing(
     }
     // Only registry agents are blind-probed; a custom agent's command can carry
     // secrets, so it stays populated only by real runs.
-    if crate::acp::AgentRegistry::with_defaults()
+    if aoe_core::acp::AgentRegistry::with_defaults()
         .get(agent)
         .is_none()
     {
@@ -200,7 +202,7 @@ async fn catalog_options_probing(
     }
     // ponytail: one handshake spawn per undiscovered agent; an agent that
     // advertises no options at all re-probes on each open (rare, cheap).
-    match crate::acp::capability_probe::probe_agent(agent).await {
+    match aoe_core::acp::capability_probe::probe_agent(agent).await {
         Ok(true) => catalog_options(Some(agent), category),
         _ => first,
     }
@@ -213,13 +215,13 @@ fn catalog_options(agent: Option<&String>, category: CatalogCategory) -> Vec<Sel
     let Some(agent) = agent.filter(|a| !a.is_empty()) else {
         return Vec::new();
     };
-    let catalog = crate::acp::option_catalog::load();
+    let catalog = aoe_core::acp::option_catalog::load();
     let Some(entry) = catalog.agents.get(agent) else {
         return Vec::new();
     };
     let want = match category {
-        CatalogCategory::Model => crate::acp::state::ConfigOptionCategory::Model,
-        CatalogCategory::Mode => crate::acp::state::ConfigOptionCategory::Mode,
+        CatalogCategory::Model => aoe_core::acp::state::ConfigOptionCategory::Model,
+        CatalogCategory::Mode => aoe_core::acp::state::ConfigOptionCategory::Mode,
     };
     entry
         .options
@@ -232,7 +234,7 @@ fn catalog_options(agent: Option<&String>, category: CatalogCategory) -> Vec<Sel
 
 async fn project_options(state: &AppState) -> anyhow::Result<Vec<SelectOption>> {
     let projects = state
-        .blocking_on_served_profile(crate::session::projects::load_merged)
+        .blocking_on_served_profile(aoe_core::session::projects::load_merged)
         .await??;
     Ok(projects
         .into_iter()
@@ -256,8 +258,8 @@ async fn group_options(state: &Arc<AppState>) -> Vec<SelectOption> {
 /// A plain `model` without `pin_model` is a default an explicit request still
 /// beats at creation, so it yields `None` and the picker keeps the full catalog.
 fn pinned_model_for_agent(profile: &str, agent: &str) -> Option<String> {
-    crate::acp::pinned_model_for_tool(
-        &crate::session::config::profile_config::resolve_config_or_warn(profile),
+    aoe_core::acp::pinned_model_for_tool(
+        &aoe_core::session::config::profile_config::resolve_config_or_warn(profile),
         agent,
         None,
     )
@@ -266,12 +268,12 @@ fn pinned_model_for_agent(profile: &str, agent: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::Instance;
+    use aoe_core::session::Instance;
 
     #[tokio::test]
     #[serial_test::serial]
     async fn resolves_agents_models_and_groups() {
-        let _app_dir = crate::session::test_support::isolate_app_dir();
+        let _app_dir = aoe_core::session::test_support::isolate_app_dir();
         let mut a = Instance::new("one", "/tmp/p");
         a.group_path = "work/backend".to_string();
         let mut b = Instance::new("two", "/tmp/q");
@@ -282,7 +284,7 @@ mod tests {
         let agents = resolve_option_source(&state, OptionSource::AcpAgents, &[])
             .await
             .expect("agents");
-        let registry = crate::acp::AgentRegistry::with_defaults();
+        let registry = aoe_core::acp::AgentRegistry::with_defaults();
         assert!(agents.iter().all(|o| registry.get(&o.value).is_some()));
 
         // Models with no selected agent: empty (nothing to resolve yet).

@@ -2,27 +2,27 @@
 // event. Fails closed: anything it cannot inspect runs macOS.
 
 const PREFIXES = [
-  'src/process/', 'src/git/', 'src/migrations/', 'src/containers/',
-  'src/tmux/', 'src/acp/', 'src/daemon/',
-  'src/session/config/container_config/',
+  'aoe-core/src/process/', 'aoe-core/src/git/', 'aoe-core/src/migrations/', 'aoe-core/src/containers/',
+  'aoe-core/src/tmux/', 'aoe-core/src/acp/', 'aoe-core/src/daemon/',
+  'aoe-core/src/session/config/container_config/',
   '.github/actions/rust-toolchain/',
 ];
 // Compiled only for Linux, so macOS never builds it.
-const LINUX_ONLY = ['src/process/linux.rs'];
+const LINUX_ONLY = ['aoe-core/src/process/linux.rs'];
 // Existing macOS-only bodies can change without touching their cfg.
 const EXACT = [
-  'src/hooks/dir_guard.rs',
+  'aoe-core/src/hooks/dir_guard.rs',
   'src/cli/serve.rs', 'src/server/peer.rs', 'src/server/startup.rs',
-  'src/status_hooks.rs',
-  'src/session/storage.rs', 'src/session/deletion.rs', 'src/session/trash.rs',
-  'src/session/purge_owners.rs', 'src/session/projects.rs',
-  'src/server/api/sessions/file_edit.rs', 'src/session/anchored_fs.rs',
-  'src/session/mod.rs', 'src/sound/playback.rs',
-  'src/tui/clipboard.rs', 'src/util/open_url.rs',
-  'src/session/config/container_config.rs',
-  'src/session/instance/container.rs',
-  'src/session/sandbox_store_reclaim.rs',
-  'build.rs', 'rust-toolchain.toml',
+  'aoe-core/src/status_hooks.rs',
+  'aoe-core/src/session/storage.rs', 'aoe-core/src/session/deletion.rs', 'aoe-core/src/session/trash.rs',
+  'aoe-core/src/session/purge_owners.rs', 'aoe-core/src/session/projects.rs',
+  'src/server/api/sessions/file_edit.rs', 'aoe-core/src/session/anchored_fs.rs',
+  'aoe-core/src/session/mod.rs', 'aoe-core/src/sound/playback.rs',
+  'src/tui/clipboard.rs', 'aoe-core/src/util/open_url.rs',
+  'aoe-core/src/session/config/container_config.rs',
+  'aoe-core/src/session/instance/container.rs',
+  'aoe-core/src/session/sandbox_store_reclaim.rs',
+  'build.rs', 'aoe-core/build.rs', 'aoe-core/Cargo.toml', 'rust-toolchain.toml',
 ];
 // A PR lockfile bump runs post-merge; the queue still checks it.
 const QUEUE_ONLY = ['Cargo.lock'];

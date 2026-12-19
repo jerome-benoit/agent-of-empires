@@ -256,11 +256,11 @@ mod tests {
         DiffView::test_default()
     }
 
-    fn diff_file(path: &str) -> crate::git::diff::DiffFile {
-        crate::git::diff::DiffFile {
+    fn diff_file(path: &str) -> aoe_core::git::diff::DiffFile {
+        aoe_core::git::diff::DiffFile {
             path: std::path::PathBuf::from(path),
             old_path: None,
-            status: crate::git::diff::FileStatus::Modified,
+            status: aoe_core::git::diff::FileStatus::Modified,
             additions: 0,
             deletions: 0,
         }
@@ -269,10 +269,10 @@ mod tests {
     fn cache_file_contents(view: &mut DiffView, path: &str, is_binary: bool) {
         view.file_contents_cache.insert(
             std::path::PathBuf::from(path),
-            crate::git::diff::FileContents {
+            aoe_core::git::diff::FileContents {
                 path: std::path::PathBuf::from(path),
                 old_path: None,
-                status: crate::git::diff::FileStatus::Modified,
+                status: aoe_core::git::diff::FileStatus::Modified,
                 old_content: String::new(),
                 new_content: "# Preview".to_string(),
                 patch: String::new(),
@@ -309,14 +309,14 @@ mod tests {
 
     #[test]
     fn y_key_sets_copied_confirmation() {
-        if !crate::process::test_support::isolated_test_process(
+        if !aoe_core::process::test_support::isolated_test_process(
             "tui::diff::input::tests::y_key_sets_copied_confirmation",
             std::time::Duration::from_secs(5),
         ) {
             return;
         }
         let empty_bin = tempfile::tempdir().unwrap();
-        let _env = crate::session::test_support::EnvGuard::set(&[("PATH", empty_bin.path())]);
+        let _env = aoe_core::session::test_support::EnvGuard::set(&[("PATH", empty_bin.path())]);
         // Native clipboard tools cannot launch; OSC52 goes to captured output.
         let mut view = make_diff_view_no_warning();
         view.files = vec![diff_file("src/app/foo.rs")];

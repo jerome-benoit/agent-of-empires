@@ -19,17 +19,17 @@ fn install_live_for_first_session(env: &mut TestEnv) -> String {
         .flat_items
         .iter()
         .find_map(|item| match item {
-            crate::session::Item::Session { id, .. } => Some(id.clone()),
+            aoe_core::session::Item::Session { id, .. } => Some(id.clone()),
             _ => None,
         })
         .expect("test env has no sessions; use install_live_orphan instead");
     let inst = env.view.get_instance(&id).unwrap().clone();
-    let tmux_name = crate::tmux::Session::generate_name(&inst.id, &inst.title);
+    let tmux_name = aoe_core::tmux::Session::generate_name(&inst.id, &inst.title);
     // CI runs the e2e suite in the same `cargo test` invocation, which populates the global
     // tmux session cache, so the drift check would see this fake name as not in tmux and
     // clear live_send mid-test. Pre-inject it; orphan tests skip this so the
     // instance-missing branch fires instead.
-    crate::tmux::test_inject_session_into_cache(&tmux_name);
+    aoe_core::tmux::test_inject_session_into_cache(&tmux_name);
     env.view.live_send = Some(LiveSendState {
         session_id: inst.id.clone(),
         title: inst.title,
@@ -150,10 +150,10 @@ fn a_takeover_ends_live_mode_with_a_footer_line_not_a_dialog() {
 #[test]
 #[serial]
 fn live_mode_ends_once_a_shell_replaced_the_agent() {
-    use crate::tmux::test_helpers::{
+    use crate::tui::home::live_send::LiveSendWorker;
+    use aoe_core::tmux::test_helpers::{
         only_pane_id, require_tmux, settle_server, wait_for_pane_command, TmuxTestSession,
     };
-    use crate::tui::home::live_send::LiveSendWorker;
     require_tmux!();
     settle_server();
     let mut env = create_test_env_with_sessions(1);
@@ -161,13 +161,13 @@ fn live_mode_ends_once_a_shell_replaced_the_agent() {
     install_live_for_first_session(&mut env);
     let fixture = TmuxTestSession::new("aoe_test_live_replaced");
     let tmux = |args: &[&str]| {
-        let status = crate::tmux::tmux_command().args(args).status().unwrap();
+        let status = aoe_core::tmux::tmux_command().args(args).status().unwrap();
         assert!(status.success(), "{args:?}");
     };
     tmux(&["new-session", "-d", "-s", fixture.name(), "exec cat"]);
     let pane = only_pane_id(fixture.name());
     wait_for_pane_command(&pane, "cat");
-    let session = crate::tmux::Session::from_name(fixture.name());
+    let session = aoe_core::tmux::Session::from_name(fixture.name());
     env.view.live_send_worker = Some(LiveSendWorker::spawn_for_pane(
         fixture.name().to_string(),
         None,
@@ -245,8 +245,8 @@ fn drift_check_auto_exits_when_session_renamed() {
         inst.title = "renamed-after-entry".to_string();
     });
     let inst = env.view.get_instance(&id).unwrap().clone();
-    let renamed = crate::tmux::Session::generate_name(&inst.id, &inst.title);
-    let guard = crate::tmux::SessionCacheGuard::capture();
+    let renamed = aoe_core::tmux::Session::generate_name(&inst.id, &inst.title);
+    let guard = aoe_core::tmux::SessionCacheGuard::capture();
     guard.force_present(&[renamed.as_str()]);
 
     env.view
@@ -285,12 +285,12 @@ fn paste_routes_to_rename_dialog_opened_over_live_send() {
 #[test]
 #[serial]
 fn recovered_live_send_previews_and_types_into_the_same_pane() {
-    use crate::tmux::test_helpers::{
+    use crate::tui::home::live_send::LiveSendTarget;
+    use crate::tui::session_feed::NativeLease;
+    use aoe_core::tmux::test_helpers::{
         only_pane_id, require_tmux, settle_server, split_pane, wait_for_pane_command,
         TmuxTestSession,
     };
-    use crate::tui::home::live_send::LiveSendTarget;
-    use crate::tui::session_feed::NativeLease;
     use std::time::{Duration, Instant};
 
     fn wait_for_screen(view: &mut HomeView, wanted: &str, forbidden: Option<&str>) {
@@ -319,7 +319,8 @@ fn recovered_live_send_previews_and_types_into_the_same_pane() {
     let _native = env.view.session_feed.terminal_driver_for_test();
     let inst = env.view.instance_at(0);
     let id = inst.id.clone();
-    let fixture = TmuxTestSession::from_name(crate::tmux::Session::generate_name(&id, &inst.title));
+    let fixture =
+        TmuxTestSession::from_name(aoe_core::tmux::Session::generate_name(&id, &inst.title));
     let name = fixture.name();
     env.view
         .mutate_instance(&id, |inst| inst.tool = "claude".into());
@@ -342,8 +343,8 @@ fn recovered_live_send_previews_and_types_into_the_same_pane() {
     ]
     .map(String::from)
     .into();
-    crate::tmux::utils::append_pane_base_index_args(&mut args, name);
-    assert!(crate::tmux::tmux_command()
+    aoe_core::tmux::utils::append_pane_base_index_args(&mut args, name);
+    assert!(aoe_core::tmux::tmux_command()
         .args(args)
         .status()
         .unwrap()
@@ -355,7 +356,7 @@ fn recovered_live_send_previews_and_types_into_the_same_pane() {
     );
     wait_for_pane_command(&first, "cat");
     wait_for_pane_command(&receipt, "cat");
-    let present = crate::tmux::SessionCacheGuard::capture();
+    let present = aoe_core::tmux::SessionCacheGuard::capture();
     present.force_present(&[name]);
 
     // Warm the actual window cache before pinning another pane in that same window.
@@ -367,9 +368,9 @@ fn recovered_live_send_previews_and_types_into_the_same_pane() {
             name,
             LiveSendTarget::Agent,
             NativeLease::valid_for_test(),
-            Some(crate::tmux::test_helpers::observe_test_agent(name, pane)),
+            Some(aoe_core::tmux::test_helpers::observe_test_agent(name, pane)),
             Some(
-                crate::tmux::Session::from_name(name)
+                aoe_core::tmux::Session::from_name(name)
                     .observe_input_pane(pane)
                     .unwrap(),
             ),
@@ -388,7 +389,7 @@ fn recovered_live_send_previews_and_types_into_the_same_pane() {
     }
     env.view.handle_key(key(KeyCode::Enter), None);
     wait_for_screen(&mut env.view, "typed-marker", Some("DEFAULT_PANEL"));
-    let tmux = crate::tmux::Session::from_name(name);
+    let tmux = aoe_core::tmux::Session::from_name(name);
     assert!(tmux
         .capture_pane_at(&receipt, 30)
         .unwrap()
@@ -405,7 +406,7 @@ fn recovered_live_send_previews_and_types_into_the_same_pane() {
         extent: (1, 0),
         finalized: true,
     });
-    assert!(crate::tmux::tmux_command()
+    assert!(aoe_core::tmux::tmux_command()
         .args(["kill-pane", "-t", &first])
         .status()
         .unwrap()
@@ -572,7 +573,7 @@ fn tool_admission_rejects_reserved_rows_and_uses_fresh_configuration() {
             .status()
             .is_ok_and(|status| status.success())
         {
-            crate::test_require::skip_or_fail("tmux not available");
+            aoe_core::test_require::skip_or_fail("tmux not available");
             return;
         }
         let home = TempDir::new().unwrap();
@@ -603,7 +604,7 @@ fn tool_admission_rejects_reserved_rows_and_uses_fresh_configuration() {
         .try_acquire_lifecycle_reservation(
             LifecycleOperation::Purge,
             Instance::LIFECYCLE_RESERVATION_TTL,
-            crate::time::Timestamp::now(),
+            aoe_core::time::Timestamp::now(),
         )
         .unwrap();
     storage
@@ -616,30 +617,31 @@ fn tool_admission_rejects_reserved_rows_and_uses_fresh_configuration() {
     let fresh_marker = project.join("fresh-command");
     env.view.tool_configs.insert(
         "probe".into(),
-        crate::session::config::ToolSessionConfig {
+        aoe_core::session::config::ToolSessionConfig {
             command: format!(
                 "printf stale > {}; exec sleep 120",
-                crate::session::environment::shell_escape(&stale_marker.to_string_lossy())
+                aoe_core::session::environment::shell_escape(&stale_marker.to_string_lossy())
             ),
             ..Default::default()
         },
     );
-    crate::session::config::update_config(|config| {
+    aoe_core::session::config::update_config(|config| {
         config.tools.insert(
             "probe".into(),
-            crate::session::config::ToolSessionConfig {
+            aoe_core::session::config::ToolSessionConfig {
                 command: format!(
                     "printf fresh > {}; exec sleep 120",
-                    crate::session::environment::shell_escape(&fresh_marker.to_string_lossy())
+                    aoe_core::session::environment::shell_escape(&fresh_marker.to_string_lossy())
                 ),
                 ..Default::default()
             },
         );
     })
     .unwrap();
-    crate::tmux::tool_retirement::initialize(&crate::session::get_app_dir().unwrap()).unwrap();
-    let name = crate::tmux::ToolSession::generate_name(&id, &instance.title, "probe");
-    let _tool = crate::tmux::test_helpers::TmuxTestSession::from_name(name.clone());
+    aoe_core::tmux::tool_retirement::initialize(&aoe_core::session::get_app_dir().unwrap())
+        .unwrap();
+    let name = aoe_core::tmux::ToolSession::generate_name(&id, &instance.title, "probe");
+    let _tool = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(name.clone());
     // The daemon prepares panes through `start_tool_with_size_in`, so the
     // reservation guard is asserted on that entry point.
     let mut reserved = env.view.get_instance(&id).cloned().expect("instance");
@@ -649,7 +651,7 @@ fn tool_admission_rejects_reserved_rows_and_uses_fresh_configuration() {
             .is_err(),
         "a reserved purge admitted a tool"
     );
-    assert!(!crate::tmux::Session::from_name(&name).exists());
+    assert!(!aoe_core::tmux::Session::from_name(&name).exists());
     storage
         .update(|rows, _| {
             rows[0].lifecycle_reservation = None;
@@ -683,8 +685,8 @@ fn a_pending_send(
 ) -> (
     TestEnv,
     impl FnMut(
-        Result<crate::daemon::RuntimeCursor, String>,
-        Option<crate::daemon::TerminalTarget>,
+        Result<aoe_core::daemon::RuntimeCursor, String>,
+        Option<aoe_core::daemon::TerminalTarget>,
     ) -> Option<crate::tui::session_feed::SessionRequest>,
     Vec<String>,
 ) {
@@ -730,7 +732,7 @@ fn recovered_send_keeps_the_draft_when_the_agent_changes_before_delivery() {
     let id = inst.id.clone();
     let receipt = RecoveryPane {
         generation: inst.lifecycle_generation,
-        identity: crate::tmux::test_helpers::test_agent_identity("%42"),
+        identity: aoe_core::tmux::test_helpers::test_agent_identity("%42"),
     };
     Storage::new_unwatched("test")
         .unwrap()
@@ -821,7 +823,7 @@ fn a_refused_send_keeps_its_text() {
         (
             "start-blocked",
             Refused::StartBlocked,
-            &*crate::session::StartBlocked::Archived.to_string(),
+            &*aoe_core::session::StartBlocked::Archived.to_string(),
         ),
         ("session-gone", Refused::SessionGone, SESSION_GONE),
         ("input-lock", Refused::InputLock, "session no longer exists"),
@@ -829,7 +831,7 @@ fn a_refused_send_keeps_its_text() {
         (
             "daemon",
             Refused::Daemon,
-            &*crate::session::StartBlocked::Archived.to_string(),
+            &*aoe_core::session::StartBlocked::Archived.to_string(),
         ),
         (
             "native-unavailable-at-receipt",
@@ -934,7 +936,8 @@ fn a_refused_send_keeps_its_text() {
             };
             let (mut env, native, ids) = a_pending_send(sessions, "hello");
             let id = ids[0].clone();
-            let trashed = |row: &mut Instance| row.trashed_at = Some(crate::time::Timestamp::now());
+            let trashed =
+                |row: &mut Instance| row.trashed_at = Some(aoe_core::time::Timestamp::now());
             match refused {
                 Refused::NativeWhilePreparing => {
                     drop(native);
@@ -1081,7 +1084,7 @@ fn a_refused_send_keeps_its_text() {
                         };
                         let next = std::sync::Arc::make_mut(&mut snapshot);
                         next.contents.sessions[0].trashed_at =
-                            trash.then(|| crate::time::Timestamp::now().to_rfc3339());
+                            trash.then(|| aoe_core::time::Timestamp::now().to_rfc3339());
                         next.contents.sessions[0].lifecycle_generation += 1;
                         env.view
                             .session_feed
@@ -1133,8 +1136,8 @@ fn a_refused_send_keeps_its_text() {
             _ => inst.id.clone(),
         };
         match refused {
-            Refused::StartBlocked => inst.archived_at = Some(crate::time::Timestamp::now()),
-            Refused::Prepare => inst.trashed_at = Some(crate::time::Timestamp::now()),
+            Refused::StartBlocked => inst.archived_at = Some(aoe_core::time::Timestamp::now()),
+            Refused::Prepare => inst.trashed_at = Some(aoe_core::time::Timestamp::now()),
             _ => {}
         }
         if !matches!(refused, Refused::SessionGone | Refused::Daemon) {
@@ -1175,9 +1178,9 @@ fn a_refused_send_keeps_its_text() {
                     .prepare_send_target(&id, LiveSendTarget::Agent, "hello".into(), None)
                     .expect("an archived row passes the local checks");
                 assert!(env.view.info_dialog.is_none(), "{case}: refused locally");
-                let target = crate::daemon::TerminalTarget {
+                let target = aoe_core::daemon::TerminalTarget {
                     tmux_session: "unused".into(),
-                    status: crate::daemon::TerminalTargetStatus::Alive,
+                    status: aoe_core::daemon::TerminalTargetStatus::Alive,
                     agent_process_confirmed: false,
                     agent_pane_id: None,
                     agent_pane_identity: None,
@@ -1493,9 +1496,9 @@ fn a_send_draft_belongs_to_its_session_until_sent() {
                 else {
                     unreachable!()
                 };
-                let target = crate::daemon::TerminalTarget {
+                let target = aoe_core::daemon::TerminalTarget {
                     tmux_session: "unused".into(),
-                    status: crate::daemon::TerminalTargetStatus::Alive,
+                    status: aoe_core::daemon::TerminalTargetStatus::Alive,
                     agent_process_confirmed: false,
                     agent_pane_id: None,
                     agent_pane_identity: None,
@@ -1563,7 +1566,7 @@ fn a_send_draft_belongs_to_its_session_until_sent() {
                 let next = std::sync::Arc::make_mut(&mut snapshot);
                 if case == "row-trashed" {
                     next.contents.sessions[0].trashed_at =
-                        Some(crate::time::Timestamp::now().to_rfc3339());
+                        Some(aoe_core::time::Timestamp::now().to_rfc3339());
                     next.contents.sessions[0].lifecycle_generation += 1;
                 } else {
                     next.contents.sessions.retain(|row| row.id != id);

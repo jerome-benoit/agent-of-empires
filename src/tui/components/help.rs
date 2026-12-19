@@ -10,8 +10,8 @@ use ratatui::prelude::*;
 use ratatui::widgets::*;
 use unicode_width::UnicodeWidthStr;
 
-use crate::session::config::SortOrder;
 use crate::tui::styles::Theme;
+use aoe_core::session::config::SortOrder;
 
 /// Width of the key column, in cells. 11 fits the longest key strings
 /// in either keymap (`Home/End/G`, `Shift+drag` = 10 cells) with one
@@ -58,7 +58,7 @@ fn shortcuts(strict: bool, live_on_enter: bool) -> Vec<(&'static str, Vec<(Strin
         // help overlay shouldn't advertise a dead key (unlike the sort-gated
         // Attention rows, which stay listed because that's a transient view
         // state, not a disabled feature).
-        if b.id == bindings::ActionId::ToggleUnread && !crate::session::unread_enabled() {
+        if b.id == bindings::ActionId::ToggleUnread && !aoe_core::session::unread_enabled() {
             continue;
         }
         let label = bindings::label(b.id, strict);

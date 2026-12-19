@@ -24,12 +24,12 @@ pub(super) async fn reap_idle_sessions(
     *last_reap = Some(std::time::Instant::now());
 
     // Live attach state.
-    let attached = match tokio::task::spawn_blocking(crate::tmux::attached_session_names).await {
+    let attached = match tokio::task::spawn_blocking(aoe_core::tmux::attached_session_names).await {
         Ok(Ok(set)) => set,
         _ => return,
     };
 
-    let now = crate::time::Timestamp::now();
+    let now = aoe_core::time::Timestamp::now();
     let instances = { state.instances.read().await.clone() };
 
     // Resolve each distinct profile's threshold once, off the async runtime.
@@ -45,9 +45,10 @@ pub(super) async fn reap_idle_sessions(
             profiles
                 .into_iter()
                 .map(|p| {
-                    let secs = crate::session::config::profile_config::resolve_config_or_warn(&p)
-                        .session
-                        .auto_stop_idle_secs;
+                    let secs =
+                        aoe_core::session::config::profile_config::resolve_config_or_warn(&p)
+                            .session
+                            .auto_stop_idle_secs;
                     (p, secs)
                 })
                 .collect()
@@ -56,7 +57,7 @@ pub(super) async fn reap_idle_sessions(
         .unwrap_or_default();
 
     let candidates =
-        crate::session::idle_reap::idle_reap_candidates(&instances, now, &attached, |p| {
+        aoe_core::session::idle_reap::idle_reap_candidates(&instances, now, &attached, |p| {
             thresholds.get(p).copied().unwrap_or(0)
         });
 
@@ -72,7 +73,7 @@ pub(super) async fn reap_idle_sessions(
                 let cand = cand.clone();
                 let file_watch = file_watch.clone();
                 tokio::task::spawn_blocking(move || {
-                    crate::session::idle_reap::claim_idle_stop(
+                    aoe_core::session::idle_reap::claim_idle_stop(
                         &cand.profile,
                         file_watch,
                         &cand.session_id,
@@ -88,12 +89,13 @@ pub(super) async fn reap_idle_sessions(
                 // storage error already logged downstream: nothing to do.
                 _ => return,
             };
-            let req = crate::session::stop::StopRequest {
+            let req = aoe_core::session::stop::StopRequest {
                 session_id: cand.session_id.clone(),
                 instance,
             };
             let result =
-                tokio::task::spawn_blocking(move || crate::session::stop::perform_stop(&req)).await;
+                tokio::task::spawn_blocking(move || aoe_core::session::stop::perform_stop(&req))
+                    .await;
             match result {
                 Ok(r) if r.success => {
                     tracing::info!(
@@ -114,10 +116,10 @@ pub(super) async fn reap_idle_sessions(
                     let file_watch_for_storage = file_watch.clone();
                     let persisted = tokio::task::spawn_blocking(move || {
                         let storage =
-                            crate::session::Storage::new(&profile, file_watch_for_storage)?;
+                            aoe_core::session::Storage::new(&profile, file_watch_for_storage)?;
                         storage.update(|instances, _groups| {
                             if let Some(inst) = instances.iter_mut().find(|i| i.id == id) {
-                                inst.status = crate::session::Status::Error;
+                                inst.status = aoe_core::session::Status::Error;
                             }
                             Ok(())
                         })

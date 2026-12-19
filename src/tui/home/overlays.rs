@@ -354,10 +354,10 @@ impl HomeView {
     }
 
     fn open_link_with_fallback(&mut self, url: &str, copy_on_failure: bool) {
-        let opened = if crate::util::is_http_url(url) {
-            crate::util::open_url::open_url(url)
-        } else if crate::util::is_openable_link(url, &self.preview_link_prefixes) {
-            crate::util::open_url::open_with_system(url).map(|exit| {
+        let opened = if aoe_core::util::is_http_url(url) {
+            aoe_core::util::open_url::open_url(url)
+        } else if aoe_core::util::is_openable_link(url, &self.preview_link_prefixes) {
+            aoe_core::util::open_url::open_with_system(url).map(|exit| {
                 if let Some(rx) = exit {
                     self.opener_exits.push((url.to_string(), rx));
                 }

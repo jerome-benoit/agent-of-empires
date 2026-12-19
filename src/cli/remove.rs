@@ -3,13 +3,13 @@
 use anyhow::Result;
 use clap::Args;
 
-use crate::acp::client::HttpClient;
 use crate::cli::daemon_start::require_daemon;
-use crate::daemon::{
+use aoe_core::acp::client::HttpClient;
+use aoe_core::daemon::{
     DeleteSessionBody, PurgeOutcome, RuntimeHealth, SessionResponse, TrashRelocationOutcome,
     TrashSessionBody, RUNTIME_PROTOCOL_VERSION,
 };
-use crate::session::deletion::CleanupIntent;
+use aoe_core::session::deletion::CleanupIntent;
 
 #[derive(Args)]
 pub struct RemoveArgs {
@@ -78,7 +78,7 @@ pub async fn run(profile: &str, args: RemoveArgs) -> Result<()> {
             .lifecycle_reservation
             .as_ref()
             .is_some_and(|reservation| {
-                reservation.op == crate::session::LifecycleOperation::Trash
+                reservation.op == aoe_core::session::LifecycleOperation::Trash
                     && reservation.generation == session.lifecycle_generation
             });
     if !args.purge && (session.cleanup_defaults.delete_to_trash || retrying_trash) {
@@ -177,7 +177,7 @@ fn purge_body(session: &SessionResponse, args: &RemoveArgs) -> Result<DeleteSess
         (&session.trashed_at, &session.trash_lifecycle_id)
     {
         body.expected_trash = true;
-        body.expected_trashed_at = Some(crate::time::Timestamp::parse_rfc3339(trashed_at)?);
+        body.expected_trashed_at = Some(aoe_core::time::Timestamp::parse_rfc3339(trashed_at)?);
         body.expected_trash_lifecycle_id = Some(lifecycle_id.clone());
         body.expected_generation = Some(session.lifecycle_generation);
     }

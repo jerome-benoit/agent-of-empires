@@ -6,10 +6,10 @@ use reqwest::StatusCode;
 
 use super::api::acp_replay;
 use super::{test_support, AppState};
-use crate::acp::client::passphrase_session::PassphraseSessionCache;
-use crate::acp::client::{HttpClient, HttpError};
-use crate::acp::protocol::ReplayResponse;
-use crate::daemon::{DaemonEndpoint, Source};
+use aoe_core::acp::client::passphrase_session::PassphraseSessionCache;
+use aoe_core::acp::client::{HttpClient, HttpError};
+use aoe_core::acp::protocol::ReplayResponse;
+use aoe_core::daemon::{DaemonEndpoint, Source};
 
 fn endpoint(base: &str, token: Option<&str>) -> DaemonEndpoint {
     DaemonEndpoint::new(base.to_string(), token.map(str::to_string), Source::Env)
@@ -17,12 +17,12 @@ fn endpoint(base: &str, token: Option<&str>) -> DaemonEndpoint {
 
 #[tokio::test]
 async fn replay_streams_large_pages_and_individual_tool_rows() {
-    use crate::acp::state::{Event, ToolOutputBlock};
+    use aoe_core::acp::state::{Event, ToolOutputBlock};
     use axum::{middleware, response::IntoResponse, routing::get, Router};
     use futures_util::StreamExt;
 
-    let baseline = crate::session::Instance::new("baseline", "/tmp");
-    let large = crate::session::Instance::new("large", "/tmp");
+    let baseline = aoe_core::session::Instance::new("baseline", "/tmp");
+    let large = aoe_core::session::Instance::new("large", "/tmp");
     let baseline_id = baseline.id.clone();
     let large_id = large.id.clone();
     let state = test_support::build_test_app_state(vec![baseline, large]);
@@ -55,7 +55,7 @@ async fn replay_streams_large_pages_and_individual_tool_rows() {
     let output = vec![ToolOutputBlock::Text {
         text: "structured output".into(),
     }];
-    let completed_at = crate::time::Timestamp::from_unix_secs(1_700_000_000).unwrap();
+    let completed_at = aoe_core::time::Timestamp::from_unix_secs(1_700_000_000).unwrap();
     state
         .acp_event_store
         .record(
@@ -163,12 +163,12 @@ async fn replay_streams_large_pages_and_individual_tool_rows() {
         } else {
             assert!(response.content_length().unwrap() > 16 * 1024 * 1024);
         }
-        let error = crate::daemon::decode_json::<ReplayResponse>(response)
+        let error = aoe_core::daemon::decode_json::<ReplayResponse>(response)
             .await
             .unwrap_err();
         assert!(matches!(
             error,
-            crate::daemon::DaemonClientError::ResponseTooLarge { .. }
+            aoe_core::daemon::DaemonClientError::ResponseTooLarge { .. }
         ));
         server.abort();
         let _ = server.await;
@@ -177,17 +177,17 @@ async fn replay_streams_large_pages_and_individual_tool_rows() {
 
 #[tokio::test]
 async fn retained_replay_preserves_reducer_state_across_pages() {
-    use crate::acp::{
+    use aoe_core::acp::{
         approvals::Nonce,
         elicitations::Elicitation,
         state::{Event, ToolCall},
         transcript::TranscriptRowKind,
     };
     use axum::{routing::get, Router};
-    let inst = crate::session::Instance::new("retained state", "/tmp");
+    let inst = aoe_core::session::Instance::new("retained state", "/tmp");
     let id = inst.id.clone();
     let state = test_support::build_test_app_state(vec![inst]);
-    let at = crate::time::Timestamp::from_unix_secs(100).unwrap();
+    let at = aoe_core::time::Timestamp::from_unix_secs(100).unwrap();
     let completed = |tool_call_id: &str| Event::ToolCallCompleted {
         tool_call_id: tool_call_id.into(),
         is_error: false,
@@ -234,7 +234,7 @@ async fn retained_replay_preserves_reducer_state_across_pages() {
                 title: None,
                 description: None,
                 tool_call_id: Some("question".into()),
-                kind: crate::acp::elicitations::ElicitationKind::Form {
+                kind: aoe_core::acp::elicitations::ElicitationKind::Form {
                     questions: Vec::new(),
                 },
                 requested_at: at,
@@ -311,9 +311,9 @@ async fn retained_replay_preserves_reducer_state_across_pages() {
 
 #[tokio::test]
 async fn retained_endpoint_returns_raw_conflict_for_stale_identity() {
-    use crate::acp::state::Event;
+    use aoe_core::acp::state::Event;
     use axum::{routing::get, Router};
-    let instance = crate::session::Instance::new("stale retained identity", "/tmp");
+    let instance = aoe_core::session::Instance::new("stale retained identity", "/tmp");
     let id = instance.id.clone();
     let state = test_support::build_test_app_state(vec![instance]);
     state
@@ -364,7 +364,7 @@ async fn retained_endpoint_returns_raw_conflict_for_stale_identity() {
 
 #[tokio::test]
 async fn retained_replay_rejects_content_changes_during_pagination() {
-    use crate::acp::{protocol::ReplayQuery, state::Event};
+    use aoe_core::acp::{protocol::ReplayQuery, state::Event};
     use axum::{
         extract::{Path, Query, State},
         routing::get,
@@ -374,7 +374,7 @@ async fn retained_replay_rejects_content_changes_during_pagination() {
         atomic::{AtomicBool, Ordering},
         Arc,
     };
-    let inst = crate::session::Instance::new("concurrent retained output", "/tmp");
+    let inst = aoe_core::session::Instance::new("concurrent retained output", "/tmp");
     let id = inst.id.clone();
     let state = test_support::build_test_app_state(vec![inst]);
     for seq in 1..=3 {
@@ -443,7 +443,7 @@ async fn retained_replay_rejects_content_changes_during_pagination() {
 
 #[tokio::test]
 async fn retained_snapshot_tolerates_appends_and_stays_inside_the_first_high_water_mark() {
-    use crate::acp::{protocol::ReplayQuery, state::Event};
+    use aoe_core::acp::{protocol::ReplayQuery, state::Event};
     use axum::{
         extract::{Path, Query, State},
         routing::get,
@@ -453,7 +453,7 @@ async fn retained_snapshot_tolerates_appends_and_stays_inside_the_first_high_wat
         atomic::{AtomicBool, Ordering},
         Arc,
     };
-    let inst = crate::session::Instance::new("append tolerant snapshot", "/tmp");
+    let inst = aoe_core::session::Instance::new("append tolerant snapshot", "/tmp");
     let id = inst.id.clone();
     let state = test_support::build_test_app_state(vec![inst]);
     let chunk = |text: String| Event::AgentMessageChunk {
@@ -517,11 +517,11 @@ async fn retained_snapshot_tolerates_appends_and_stays_inside_the_first_high_wat
 
 #[tokio::test]
 async fn retained_replay_marks_pinned_sequence_gaps() {
-    use crate::acp::{event_store::EventStore, state::Event};
+    use aoe_core::acp::{event_store::EventStore, state::Event};
     use axum::{routing::get, Router};
     let dir = tempfile::tempdir().unwrap();
     let store = std::sync::Arc::new(EventStore::open(&dir.path().join("events.db"), 3).unwrap());
-    let inst = crate::session::Instance::new("pinned metadata", "/tmp");
+    let inst = aoe_core::session::Instance::new("pinned metadata", "/tmp");
     let id = inst.id.clone();
     store
         .record(
@@ -594,10 +594,11 @@ async fn a_bearer_falls_back_to_a_passphrase_login_on_a_real_router() {
     _env.bind(dir.path());
     let phrase = "http client second factor";
     let token = "b".repeat(64);
-    let _phrase = crate::session::test_support::EnvGuard::set(&[("AOE_DAEMON_PASSPHRASE", phrase)]);
-    let mut row = crate::session::Instance::new("Original", "/tmp/isolated-pin");
+    let _phrase =
+        aoe_core::session::test_support::EnvGuard::set(&[("AOE_DAEMON_PASSPHRASE", phrase)]);
+    let mut row = aoe_core::session::Instance::new("Original", "/tmp/isolated-pin");
     row.source_profile = "main".into();
-    let storage = crate::session::Storage::new_unwatched("main").unwrap();
+    let storage = aoe_core::session::Storage::new_unwatched("main").unwrap();
     storage
         .update(|rows, _| {
             rows.push(row.clone());
@@ -647,7 +648,7 @@ async fn a_bearer_falls_back_to_a_passphrase_login_on_a_real_router() {
     // Forget the login, also on disk, so the mutation client has to log in itself.
     PassphraseSessionCache::default().invalidate(&endpoint(&base, Some(&token)));
     let client = HttpClient::new(endpoint(&base, Some(&token))).unwrap();
-    use crate::daemon::{DaemonClientError, SessionLookupError, UpdatePinBody};
+    use aoe_core::daemon::{DaemonClientError, SessionLookupError, UpdatePinBody};
     let (daemon, _, before) = client.runtime_mutation_client().await.unwrap();
     let selection = |selector: &str, select_pinned| UpdatePinBody::Scoped {
         profile: "main".into(),
@@ -680,12 +681,12 @@ async fn a_bearer_falls_back_to_a_passphrase_login_on_a_real_router() {
 #[tokio::test]
 #[serial_test::serial]
 async fn sandbox_image_status_pull_and_cancel_round_trip() {
-    use crate::containers::image_pull::{self, PullState};
+    use aoe_core::containers::image_pull::{self, PullState};
     const IMAGE: &str = "aoe-test/http-client-pull:latest";
     const OTHER: &str = "aoe-test/http-client-other:latest";
-    let _app = crate::session::test_support::isolate_app_dir();
-    crate::session::update_config(|c| {
-        c.updates.update_check_mode = crate::session::config::UpdateCheckMode::Off;
+    let _app = aoe_core::session::test_support::isolate_app_dir();
+    aoe_core::session::update_config(|c| {
+        c.updates.update_check_mode = aoe_core::session::config::UpdateCheckMode::Off;
         c.sandbox.allow_image_pull = true;
         c.sandbox.default_image = Some(IMAGE.into());
     })
@@ -719,8 +720,9 @@ async fn sandbox_image_status_pull_and_cancel_round_trip() {
         status.pull_command
     );
 
-    let runtime =
-        crate::containers::ContainerRuntime::from(crate::session::ContainerRuntimeName::default());
+    let runtime = aoe_core::containers::ContainerRuntime::from(
+        aoe_core::session::ContainerRuntimeName::default(),
+    );
     let key = image_pull::PullKey {
         runtime: runtime.display_name(),
         image: IMAGE.into(),
@@ -732,7 +734,7 @@ async fn sandbox_image_status_pull_and_cancel_round_trip() {
         while !pull.kill.is_cancelled() && std::time::Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(5));
         }
-        Err(crate::containers::error::DockerError::Cancelled(
+        Err(aoe_core::containers::error::DockerError::Cancelled(
             "pull".into(),
         ))
     });
@@ -745,8 +747,8 @@ async fn sandbox_image_status_pull_and_cancel_round_trip() {
         "the reply names the pull it joined"
     );
     // The default moves on; a profile still uses the watched image, so it stays configured.
-    crate::session::create_profile("work").unwrap();
-    crate::session::update_profile_config("work", |p| {
+    aoe_core::session::create_profile("work").unwrap();
+    aoe_core::session::update_profile_config("work", |p| {
         p.overrides.insert(
             "sandbox".into(),
             serde_json::json!({ "default_image": IMAGE }),
@@ -754,7 +756,7 @@ async fn sandbox_image_status_pull_and_cancel_round_trip() {
         Ok(())
     })
     .unwrap();
-    crate::session::update_config(|c| c.sandbox.default_image = Some(OTHER.into())).unwrap();
+    aoe_core::session::update_config(|c| c.sandbox.default_image = Some(OTHER.into())).unwrap();
     assert_eq!(
         client.sandbox_image_status(false, "").await.unwrap().pull,
         PullState::Idle,

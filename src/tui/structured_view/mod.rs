@@ -33,20 +33,20 @@ use self::state::{
     ChoicePicker, ChoicePurpose, FileIndex, MentionSession, PickerKind, StructuredViewState,
     ToastBanner, ToastKind,
 };
-use crate::acp::client::{
+use crate::cli::daemon_start::ensure_daemon;
+use crate::tui::styles::Theme;
+use aoe_core::acp::client::{
     ws_connect_with, HttpClient, HttpError, ManagerError, PluginCommandView, WsMessage,
     REPLAY_PAGE_SIZE,
 };
-use crate::acp::elicitations::ElicitationResolution;
-use crate::acp::protocol::ApprovalDecisionWire;
-use crate::acp::state::ConfigOptionSwitchFailure;
-use crate::acp::transcript::TranscriptRow;
-use crate::cli::daemon_start::ensure_daemon;
-use crate::daemon::{DaemonEndpoint, QueuedPromptView, WsError};
-use crate::plugin::ui_state::{Tone, UiSnapshot};
-use crate::session::config::{resolve_theme_name, resolve_theme_palette_mode};
-use crate::tui::styles::Theme;
-use crate::util::open_url::open_url;
+use aoe_core::acp::elicitations::ElicitationResolution;
+use aoe_core::acp::protocol::ApprovalDecisionWire;
+use aoe_core::acp::state::ConfigOptionSwitchFailure;
+use aoe_core::acp::transcript::TranscriptRow;
+use aoe_core::daemon::{DaemonEndpoint, QueuedPromptView, WsError};
+use aoe_core::plugin::ui_state::{Tone, UiSnapshot};
+use aoe_core::session::config::{resolve_theme_name, resolve_theme_palette_mode};
+use aoe_core::util::open_url::open_url;
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::tui) struct PromptDraft {
@@ -198,9 +198,9 @@ struct ViewSetup {
 /// fetch degrades to the fallback header or a disabled reminder, never to a
 /// startup error.
 pub(crate) struct ViewSideInfo {
-    session: Result<crate::acp::session_paths::SessionViewInfo, String>,
+    session: Result<aoe_core::acp::session_paths::SessionViewInfo, String>,
     compaction_reminder: Option<u8>,
-    notice_policy: crate::session::config::NoticePolicy,
+    notice_policy: aoe_core::session::config::NoticePolicy,
     show_message_times: bool,
     /// Initial daemon-owned prompt-queue snapshot, so the queue strip and
     /// ArrowUp recall reflect prompts queued elsewhere. Empty on a fetch error.
@@ -473,7 +473,7 @@ pub async fn run_for_endpoint(
 
 fn apply_session_info(
     state: &mut StructuredViewState,
-    info: crate::acp::session_paths::SessionViewInfo,
+    info: aoe_core::acp::session_paths::SessionViewInfo,
 ) {
     state.transcript.session_title = Some(info.title.clone());
     state.transcript.agent_name = Some(info.agent_label());
@@ -1230,7 +1230,7 @@ fn next_wake(state: &StructuredViewState, toast_deadline: Option<Instant>) -> Op
         .message_times
         .as_ref()
         .and_then(|clock| {
-            crate::tui::message_time::stale_after(&clock.zone(), crate::time::Timestamp::now())
+            crate::tui::message_time::stale_after(&clock.zone(), aoe_core::time::Timestamp::now())
         })
         .map(|after| Instant::now() + after);
     [toast_deadline, notice, wakeup, working, midnight]
@@ -1320,7 +1320,7 @@ async fn reconnect_with_backoff(
     endpoint: &DaemonEndpoint,
     session_id: &str,
     since: u64,
-) -> Result<crate::acp::client::WsHandle, WsError> {
+) -> Result<aoe_core::acp::client::WsHandle, WsError> {
     const BACKOFFS_MS: &[u64] = &[250, 500, 1000];
     let mut last_err: Option<WsError> = None;
     for (i, &delay) in BACKOFFS_MS.iter().enumerate() {
@@ -1427,7 +1427,7 @@ fn auto_present_elicitation(state: &mut StructuredViewState, toast_deadline: &mu
             .pending_elicitations
             .first()
             .map(|e| &e.kind),
-        Some(crate::acp::elicitations::ElicitationKind::Url { .. })
+        Some(aoe_core::acp::elicitations::ElicitationKind::Url { .. })
     ) {
         set_toast(
             state,
@@ -1441,7 +1441,7 @@ fn auto_present_elicitation(state: &mut StructuredViewState, toast_deadline: &mu
 }
 
 fn start_elicitation_answer(state: &mut StructuredViewState, toast_deadline: &mut Option<Instant>) {
-    use crate::acp::elicitations::{ElicitationFieldKind, ElicitationKind};
+    use aoe_core::acp::elicitations::{ElicitationFieldKind, ElicitationKind};
 
     let Some(pending) = state.transcript.pending_elicitations.first().cloned() else {
         return;
@@ -1453,7 +1453,7 @@ fn start_elicitation_answer(state: &mut StructuredViewState, toast_deadline: &mu
             return;
         }
     };
-    let is_select = |q: &crate::acp::elicitations::ElicitationQuestion| {
+    let is_select = |q: &aoe_core::acp::elicitations::ElicitationQuestion| {
         matches!(q.kind, ElicitationFieldKind::SingleSelect) && !q.options.is_empty()
     };
     let mut selects: Vec<_> = questions.iter().filter(|q| is_select(q)).cloned().collect();
@@ -1556,8 +1556,8 @@ fn url_resolution(
     if state.opened_link_nonce.as_deref() == Some(nonce) {
         return Some(ElicitationResolution::Open);
     }
-    let opened = if crate::acp::elicitations::is_http_url(url) {
-        crate::util::open_url::open_url(url)
+    let opened = if aoe_core::acp::elicitations::is_http_url(url) {
+        aoe_core::util::open_url::open_url(url)
     } else {
         Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -1586,9 +1586,9 @@ fn url_resolution(
 fn question_picker(
     nonce: String,
     message: &str,
-    question: crate::acp::elicitations::ElicitationQuestion,
-    remaining: Vec<crate::acp::elicitations::ElicitationQuestion>,
-    answers: std::collections::BTreeMap<String, crate::acp::elicitations::AnswerValue>,
+    question: aoe_core::acp::elicitations::ElicitationQuestion,
+    remaining: Vec<aoe_core::acp::elicitations::ElicitationQuestion>,
+    answers: std::collections::BTreeMap<String, aoe_core::acp::elicitations::AnswerValue>,
 ) -> ChoicePicker {
     let titled = question.title.as_deref().filter(|t| !t.trim().is_empty());
     let prompt = match (titled, message.trim()) {
@@ -1686,7 +1686,7 @@ fn approval_option_picker(pending: &reducer::PendingApproval) -> ChoicePicker {
 /// elicitation flow (POSTing the accumulated answers once the last
 /// question is picked).
 async fn accept_choice(state: &mut StructuredViewState, toast_deadline: &mut Option<Instant>) {
-    use crate::acp::elicitations::AnswerValue;
+    use aoe_core::acp::elicitations::AnswerValue;
 
     if open_withheld(state) {
         set_toast(
@@ -2198,7 +2198,7 @@ async fn send_prompt_now(
     toast_deadline: &mut Option<Instant>,
     text: &str,
 ) {
-    use crate::acp::client::http::{PromptDispositionWire, PromptReplayOutcome};
+    use aoe_core::acp::client::http::{PromptDispositionWire, PromptReplayOutcome};
     // A test submit stands in for a `Sent` response: accepted, with the submit
     // lock still held until the turn-start echo arrives.
     #[cfg(test)]
@@ -2224,7 +2224,7 @@ async fn send_prompt_now(
             text,
             Some(&prompt_id),
             false,
-            crate::daemon::PromptOrigin::Tui,
+            aoe_core::daemon::PromptOrigin::Tui,
         )
         .await
     {
@@ -2361,7 +2361,7 @@ async fn ws_connect_projections_only(
     endpoint: &DaemonEndpoint,
     session_id: &str,
     since: u64,
-) -> Result<crate::acp::client::WsHandle, WsError> {
+) -> Result<aoe_core::acp::client::WsHandle, WsError> {
     ws_connect_with(endpoint, session_id, since, false).await
 }
 
@@ -2528,8 +2528,8 @@ async fn wait_for_dismiss(event_stream: &mut EventStream) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::acp::state::{ConfigOptionCategory, ConfigOptionChoice, ConfigOptionDescriptor};
-    use crate::daemon::Source;
+    use aoe_core::acp::state::{ConfigOptionCategory, ConfigOptionChoice, ConfigOptionDescriptor};
+    use aoe_core::daemon::Source;
     use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use state::ScrollAnchor;
 
@@ -2639,7 +2639,7 @@ mod tests {
         let mut state = StructuredViewState::new("s-1".into(), endpoint, http, None);
         let (submissions, mut observed) = tokio::sync::mpsc::unbounded_channel();
         let attempts = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let post = move |Json(req): Json<crate::acp::protocol::PromptRequest>| {
+        let post = move |Json(req): Json<aoe_core::acp::protocol::PromptRequest>| {
             let attempt = attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             submissions.send(req).unwrap();
             async move {
@@ -2751,7 +2751,7 @@ mod tests {
         assert_eq!(state.focus, Focus::Approval);
     }
 
-    use crate::acp::approvals::{ApprovalOption, ApprovalOptionKind};
+    use aoe_core::acp::approvals::{ApprovalOption, ApprovalOptionKind};
 
     fn pending_approval(choice: bool, options: Vec<ApprovalOption>) -> reducer::PendingApproval {
         reducer::PendingApproval {
@@ -2869,7 +2869,7 @@ mod tests {
     /// arrives on a later frame: one error toast, value display untouched.
     #[tokio::test]
     async fn a_rejected_toggle_pick_toasts_once_and_keeps_the_confirmed_value() {
-        use crate::acp::state::{AcpSessionId, AcpState, AgentName, Event};
+        use aoe_core::acp::state::{AcpSessionId, AcpState, AgentName, Event};
         let model_config = ConfigOptionCategory::Other("model_config".into());
         let mut acp = AcpState::new(AcpSessionId("s-1".into()), AgentName("claude".into()), None);
         acp.apply_event(
@@ -2924,16 +2924,16 @@ mod tests {
         title: &str,
         required: bool,
         options: &[&str],
-    ) -> crate::acp::elicitations::ElicitationQuestion {
-        crate::acp::elicitations::ElicitationQuestion {
+    ) -> aoe_core::acp::elicitations::ElicitationQuestion {
+        aoe_core::acp::elicitations::ElicitationQuestion {
             field_key: field_key.into(),
             title: Some(title.into()),
             description: None,
             required,
-            kind: crate::acp::elicitations::ElicitationFieldKind::SingleSelect,
+            kind: aoe_core::acp::elicitations::ElicitationFieldKind::SingleSelect,
             options: options
                 .iter()
-                .map(|o| crate::acp::elicitations::ElicitationOption {
+                .map(|o| aoe_core::acp::elicitations::ElicitationOption {
                     value: o.to_string(),
                     label: o.to_string(),
                     description: None,
@@ -2955,9 +2955,9 @@ mod tests {
     fn free_text_question(
         field_key: &str,
         required: bool,
-    ) -> crate::acp::elicitations::ElicitationQuestion {
+    ) -> aoe_core::acp::elicitations::ElicitationQuestion {
         let mut q = select_question(field_key, "custom", required, &[]);
-        q.kind = crate::acp::elicitations::ElicitationFieldKind::FreeText;
+        q.kind = aoe_core::acp::elicitations::ElicitationFieldKind::FreeText;
         q
     }
 
@@ -2972,12 +2972,12 @@ mod tests {
 
     fn pending(
         nonce: &str,
-        questions: Vec<crate::acp::elicitations::ElicitationQuestion>,
+        questions: Vec<aoe_core::acp::elicitations::ElicitationQuestion>,
     ) -> crate::tui::structured_view::reducer::PendingElicitation {
         crate::tui::structured_view::reducer::PendingElicitation {
             nonce: nonce.into(),
             message: "Pick one".into(),
-            kind: crate::acp::elicitations::ElicitationKind::Form { questions },
+            kind: aoe_core::acp::elicitations::ElicitationKind::Form { questions },
         }
     }
 
@@ -2985,7 +2985,7 @@ mod tests {
         crate::tui::structured_view::reducer::PendingElicitation {
             nonce: nonce.into(),
             message: "Sign in".into(),
-            kind: crate::acp::elicitations::ElicitationKind::Url {
+            kind: aoe_core::acp::elicitations::ElicitationKind::Url {
                 url: "https://example.com/auth?x=1".into(),
                 elicitation_id: "el-1".into(),
             },
@@ -3109,7 +3109,7 @@ mod tests {
     }
 
     fn reduced_state_frame() -> Result<WsMessage, WsError> {
-        use crate::acp::state::{AcpSessionId, AcpState, AgentName};
+        use aoe_core::acp::state::{AcpSessionId, AcpState, AgentName};
         Ok(WsMessage::ReducedState {
             seq: 1,
             state: Box::new(AcpState::new(
@@ -3196,7 +3196,7 @@ mod tests {
         for queued in [Err(WsError::Transport), Ok(WsMessage::Lagged)] {
             let (tx, rx) = tokio::sync::mpsc::channel(4);
             let mut state = offline_state();
-            state.ws = Some(crate::acp::client::WsHandle::for_test_with(rx));
+            state.ws = Some(aoe_core::acp::client::WsHandle::for_test_with(rx));
             apply_ws_message(&mut state, &mut None, reduced_state_frame()).await;
             assert!(state.snapshot_fresh);
             open_url_picker(&mut state);
@@ -3346,7 +3346,7 @@ mod tests {
             let mut state = test_state();
             state.transcript.available_commands = ["compact", "clear", "cost"]
                 .iter()
-                .map(|name| crate::acp::state::AvailableCommand {
+                .map(|name| aoe_core::acp::state::AvailableCommand {
                     name: (*name).into(),
                     description: String::new(),
                     accepts_input: false,
@@ -3427,8 +3427,8 @@ mod tests {
         history_server_of(last, chunk_event).await
     }
 
-    fn chunk_event(seq: u64) -> crate::acp::state::Event {
-        crate::acp::state::Event::AgentMessageChunk {
+    fn chunk_event(seq: u64) -> aoe_core::acp::state::Event {
+        aoe_core::acp::state::Event::AgentMessageChunk {
             text: format!("m{seq}"),
             message_id: None,
         }
@@ -3437,14 +3437,14 @@ mod tests {
     /// [`history_server`] serving `event(seq)` at each seq.
     async fn history_server_of(
         last: u64,
-        event: fn(u64) -> crate::acp::state::Event,
+        event: fn(u64) -> aoe_core::acp::state::Event,
     ) -> (
         StructuredViewState,
         std::sync::Arc<std::sync::Mutex<Vec<String>>>,
         tokio::task::JoinHandle<()>,
     ) {
-        use crate::acp::protocol::ReplayResponse;
-        use crate::acp::transcript::TranscriptModel;
+        use aoe_core::acp::protocol::ReplayResponse;
+        use aoe_core::acp::transcript::TranscriptModel;
         use axum::{extract::RawQuery, routing::get, Json, Router};
 
         let queries = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -3507,11 +3507,11 @@ mod tests {
             .collect()
     }
 
-    fn chunk_row(seq: u64) -> crate::acp::transcript::TranscriptRow {
-        let mut model = crate::acp::transcript::TranscriptModel::new();
+    fn chunk_row(seq: u64) -> aoe_core::acp::transcript::TranscriptRow {
+        let mut model = aoe_core::acp::transcript::TranscriptModel::new();
         model.apply_event(
             seq,
-            &crate::acp::state::Event::AgentMessageChunk {
+            &aoe_core::acp::state::Event::AgentMessageChunk {
                 text: format!("m{seq}"),
                 message_id: None,
             },

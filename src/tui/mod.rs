@@ -31,13 +31,13 @@ mod suggestions;
 mod telemetry;
 mod worker;
 
-pub(crate) use crate::theme as styles;
+pub(crate) use aoe_core::theme as styles;
 pub use app::*;
 
 /// Hidden `aoe __vt-pipe <socket>` helper: copies the pane's piped output to the socket.
 #[cfg(unix)]
 pub fn run_vt_pipe(socket: &str) -> std::io::Result<()> {
-    crate::tmux::vt::run_pipe(socket)
+    aoe_core::tmux::vt::run_pipe(socket)
 }
 
 #[cfg(not(unix))]
@@ -62,11 +62,11 @@ use crossterm::{
 use ratatui::prelude::*;
 use std::io::{self, IsTerminal};
 
-use crate::migrations;
+use aoe_core::migrations;
 
 /// Mouse capture needs both the `session.mouse_capture` setting and no
 /// `AOE_MOUSE_CAPTURE=0|false` opt-out.
-pub fn mouse_capture_requested(session: &crate::session::config::SessionConfig) -> bool {
+pub fn mouse_capture_requested(session: &aoe_core::session::config::SessionConfig) -> bool {
     session.mouse_capture && env_mouse_capture_allows()
 }
 
@@ -226,7 +226,7 @@ pub(crate) async fn migrate_for_startup(
                 break result?;
             }
             _ = tick.tick() => {
-                let width = crate::terminal::get_size().map_or(80, |(w, _)| w as usize);
+                let width = aoe_core::terminal::get_size().map_or(80, |(w, _)| w as usize);
                 let mut console = console.lock().unwrap_or_else(|e| e.into_inner());
                 let _ = spinner.draw(&mut io::stdout(), &mut console, frame, width);
                 frame += 1;
@@ -243,20 +243,20 @@ pub(crate) async fn migrate_for_startup(
 /// another protocol still opens it, so Connections can offer its in-place restart.
 fn opens_despite_startup_error(error: &anyhow::Error) -> bool {
     error
-        .downcast_ref::<crate::daemon::PinnedProtocolSkew>()
+        .downcast_ref::<aoe_core::daemon::PinnedProtocolSkew>()
         .is_some()
 }
 
 pub async fn run(profile: &str, startup_warning: Option<String>) -> Result<()> {
     // `AOE_DAEMON_URL` makes this a pure client of a remote daemon.
-    if let Some(endpoint) = crate::acp::client::discovery::discover_env() {
+    if let Some(endpoint) = aoe_core::acp::client::discovery::discover_env() {
         let _ = startup_warning; // remote mode skips the local startup-warning channel
         let _ = profile;
         return remote_home::run_standalone(endpoint).await;
     }
 
     // Opening the store creates the profile directory, so refuse unknown names first.
-    crate::session::require_known_profile(profile)?;
+    aoe_core::session::require_known_profile(profile)?;
 
     let interactive = io::stdin().is_terminal() && io::stderr().is_terminal();
     migrate_for_startup(
@@ -266,7 +266,7 @@ pub async fn run(profile: &str, startup_warning: Option<String>) -> Result<()> {
     )
     .await?;
 
-    if !crate::tmux::is_tmux_available() {
+    if !aoe_core::tmux::is_tmux_available() {
         eprintln!("Error: tmux not found in PATH");
         eprintln!();
         eprintln!("Agent of Empires requires tmux. Install with:");
@@ -276,7 +276,7 @@ pub async fn run(profile: &str, startup_warning: Option<String>) -> Result<()> {
         std::process::exit(1);
     }
 
-    let available_tools = crate::tmux::AvailableTools::detect_on_path();
+    let available_tools = aoe_core::tmux::AvailableTools::detect_on_path();
 
     // Without a tty the event loop would busy-loop after the parent terminal dies.
     if !io::stdin().is_terminal() {
@@ -295,7 +295,7 @@ pub async fn run(profile: &str, startup_warning: Option<String>) -> Result<()> {
     let mosh_active = std::env::var_os("MOSH_CONNECTION").is_some();
     // Resolve once for the startup enable; `App` re-resolves on its own reload
     // cadence so a mid-session settings toggle still applies.
-    let startup_session_config = crate::session::resolve_config(profile)
+    let startup_session_config = aoe_core::session::resolve_config(profile)
         .map(|c| c.session)
         .unwrap_or_default();
     let enable_mouse = mouse_capture_requested(&startup_session_config) && !mosh_active;
@@ -306,7 +306,7 @@ pub async fn run(profile: &str, startup_warning: Option<String>) -> Result<()> {
     // and a malformed config.toml isn't overwritten with defaults.
     let combined_warning = match (
         startup_warning,
-        crate::session::collect_startup_config_warnings(profile),
+        aoe_core::session::collect_startup_config_warnings(profile),
     ) {
         (Some(a), Some(b)) => Some(format!("{a}\n\n{b}")),
         (Some(a), None) => Some(a),
@@ -315,13 +315,13 @@ pub async fn run(profile: &str, startup_warning: Option<String>) -> Result<()> {
     };
 
     // Without file watching, the 5s heartbeat is the only reload signal.
-    let file_watch = crate::file_watch::FileWatchService::new().unwrap_or_else(|e| {
+    let file_watch = aoe_core::file_watch::FileWatchService::new().unwrap_or_else(|e| {
         tracing::warn!(
             target: "tui.file_watch",
             error = %e,
             "FileWatchService::new failed; live propagation disabled, falling back to 5s heartbeat"
         );
-        crate::file_watch::FileWatchService::noop()
+        aoe_core::file_watch::FileWatchService::noop()
     });
 
     let mut app = App::new(
@@ -340,7 +340,7 @@ pub async fn run(profile: &str, startup_warning: Option<String>) -> Result<()> {
     let result = app.run(&mut terminal, prepared).await;
     let browser_handoff = app.take_browser_handoff();
 
-    crate::session::clear_tui_heartbeat();
+    aoe_core::session::clear_tui_heartbeat();
 
     // `_terminal_guard` restores the terminal on drop.
     drop(terminal);
@@ -363,7 +363,7 @@ mod startup_tests {
 
     #[test]
     fn only_a_protocol_skew_opens_without_a_usable_daemon() {
-        let skew = anyhow::Error::from(crate::daemon::PinnedProtocolSkew {
+        let skew = anyhow::Error::from(aoe_core::daemon::PinnedProtocolSkew {
             message: "Daemon predates this aoe".into(),
             summary: "Daemon outdated".into(),
             remedy: None,

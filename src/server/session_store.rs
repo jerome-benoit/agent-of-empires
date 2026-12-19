@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 
-use crate::session::{Instance, NativeStoreUnavailable, SessionMutation, SessionStore, Storage};
+use aoe_core::session::{Instance, NativeStoreUnavailable, SessionMutation, SessionStore, Storage};
 
 use super::state::AppState;
 #[cfg(test)]
@@ -87,7 +87,7 @@ impl NativeSessionStore {
                 .load()?
                 .into_iter()
                 .find(|row| row.id == id)
-                .ok_or(crate::session::SessionGone)?;
+                .ok_or(aoe_core::session::SessionGone)?;
             row.ensure_startable()?;
             anyhow::ensure!(
                 row.lifecycle_generation == generation
@@ -96,7 +96,7 @@ impl NativeSessionStore {
                     && row.is_structured()
                     && row.terminal_handoff.is_none()
                     && row.launch_is_finalized(),
-                crate::session::LifecycleReservationError::Superseded
+                aoe_core::session::LifecycleReservationError::Superseded
             );
             store.launch_identity = Some((id, title, generation, provider));
             Ok((Arc::new(store), exclusion))
@@ -111,7 +111,7 @@ impl NativeSessionStore {
         let row = rows
             .iter()
             .find(|row| &row.id == id)
-            .ok_or(crate::session::SessionGone)?;
+            .ok_or(aoe_core::session::SessionGone)?;
         row.ensure_startable()?;
         anyhow::ensure!(
             &row.title == title
@@ -120,7 +120,7 @@ impl NativeSessionStore {
                 && row.is_structured()
                 && row.terminal_handoff.is_none()
                 && row.launch_is_finalized(),
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         Ok(())
     }
@@ -133,7 +133,7 @@ impl NativeSessionStore {
             anyhow::ensure!(
                 rows.iter()
                     .any(|row| &row.id == id && row.source_profile == self.storage.profile()),
-                crate::session::LifecycleReservationError::Superseded
+                aoe_core::session::LifecycleReservationError::Superseded
             );
         }
         self.storage.verify_bound_profile().map_err(|error| {
@@ -185,7 +185,7 @@ impl NativeSessionStore {
     pub(crate) fn adopt_auxiliary_observations(
         &self,
         instance: &Instance,
-        observations: impl IntoIterator<Item = crate::session::AuxiliaryObservation>,
+        observations: impl IntoIterator<Item = aoe_core::session::AuxiliaryObservation>,
     ) -> Result<()> {
         self.update_runtime_fields(instance, |row| {
             for observation in observations {
@@ -205,14 +205,14 @@ impl NativeSessionStore {
     pub(crate) fn adopt_agent_observation(
         &self,
         instance: &Instance,
-        observation: crate::session::PaneObservation,
+        observation: aoe_core::session::PaneObservation,
     ) -> Result<()> {
         self.update_runtime_fields(instance, |row| row.agent_pane = observation)
     }
 
     pub(crate) fn refresh_pane_observations(&self, instance: &Instance) -> Result<()> {
         self.check_available()?;
-        let panes = match crate::tmux::batch_pane_metadata() {
+        let panes = match aoe_core::tmux::batch_pane_metadata() {
             Ok(panes) => Some(panes),
             Err(error) => {
                 tracing::warn!(target: "server.session_store", session = %instance.id, "post-effect pane observation failed: {error}");
@@ -251,12 +251,12 @@ impl NativeSessionStore {
         let row = rows
             .iter_mut()
             .find(|row| row.id == instance.id)
-            .ok_or(crate::session::LifecycleReservationError::Superseded)?;
+            .ok_or(aoe_core::session::LifecycleReservationError::Superseded)?;
         anyhow::ensure!(
             row.lifecycle_generation == instance.lifecycle_generation
                 && row.source_profile == instance.source_profile
                 && row.title == instance.title,
-            crate::session::LifecycleReservationError::Superseded
+            aoe_core::session::LifecycleReservationError::Superseded
         );
         update(row);
         self.state
@@ -271,7 +271,7 @@ impl NativeSessionStore {
         &self,
         target: &Self,
         changes: &[(Instance, Instance)],
-        group_move: &crate::session::GroupMovePlan,
+        group_move: &aoe_core::session::GroupMovePlan,
         validate_target: F,
     ) -> Result<()>
     where
@@ -280,7 +280,7 @@ impl NativeSessionStore {
         self.move_instances_to_with_effect(
             target,
             changes,
-            crate::session::ProfileMovePlan {
+            aoe_core::session::ProfileMovePlan {
                 group_move,
                 merge_complete_post: false,
                 account_swap: false,
@@ -294,7 +294,7 @@ impl NativeSessionStore {
         &self,
         target: &Self,
         changes: &[(Instance, Instance)],
-        profile: crate::session::ProfileMovePlan<'_>,
+        profile: aoe_core::session::ProfileMovePlan<'_>,
         validate_target: F,
         before_commit: B,
     ) -> Result<()>
@@ -318,8 +318,8 @@ impl NativeSessionStore {
             *self.state.canonical_health.blocking_write() = error
                 .downcast_ref::<super::reload::ReloadFailure>()
                 .map(|failure| failure.health.clone())
-                .unwrap_or_else(|| crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::ProfileData,
+                .unwrap_or_else(|| aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                     profiles: vec![
                         self.storage.profile().to_owned(),
                         target.storage.profile().to_owned(),
@@ -335,8 +335,8 @@ impl NativeSessionStore {
                 if !metadata.profiles.iter().any(|item| item.name == profile) {
                     return Err(unavailable(
                         super::reload::ReloadFailure {
-                            health: crate::daemon::RuntimeHealth::Degraded {
-                                code: crate::daemon::ReloadFailureCode::Metadata,
+                            health: aoe_core::daemon::RuntimeHealth::Degraded {
+                                code: aoe_core::daemon::ReloadFailureCode::Metadata,
                                 profiles: vec![profile.to_owned()],
                             },
                             source: anyhow::anyhow!(
@@ -361,7 +361,7 @@ impl NativeSessionStore {
                 |candidates| before_commit(candidates).inspect_err(|_| rejected.set(true)),
             )
             .map_err(|error| {
-                if rejected.get() || error.is::<crate::session::ProfileMoveRejected>() {
+                if rejected.get() || error.is::<aoe_core::session::ProfileMoveRejected>() {
                     error
                 } else {
                     unavailable(error)
@@ -389,7 +389,7 @@ impl NativeSessionStore {
                 &publication,
             ))
             .map_err(|error| {
-                unavailable(error.into()).context(crate::session::SessionCommitApplied)
+                unavailable(error.into()).context(aoe_core::session::SessionCommitApplied)
             })
     }
 
@@ -398,7 +398,7 @@ impl NativeSessionStore {
         run().map_err(|error| {
             if error.is::<NativeStoreUnavailable>()
                 || !error
-                    .is::<crate::migrations::v027_isolate_sandbox_stores::SandboxCheckpointFailure>(
+                    .is::<aoe_core::migrations::v027_isolate_sandbox_stores::SandboxCheckpointFailure>(
                     )
             {
                 return error;
@@ -487,7 +487,7 @@ impl NativeSessionStore {
         {
             *self.state.canonical_health.blocking_write() = error.health.clone();
             self.state.runtime.request_publish();
-            return Err(anyhow::Error::new(error).context(crate::session::SessionCommitApplied));
+            return Err(anyhow::Error::new(error).context(aoe_core::session::SessionCommitApplied));
         }
         Ok(())
     }
@@ -508,7 +508,7 @@ impl NativeSessionStore {
 
     pub(crate) fn retire_trash_reservation(&self, id: &str, generation: u64) -> Result<()> {
         self.settle_lifecycle_reservation(id, None, |row| {
-            row.retire_trash_reservation_if_owned(generation, crate::time::Timestamp::now());
+            row.retire_trash_reservation_if_owned(generation, aoe_core::time::Timestamp::now());
             Ok(false)
         })
     }
@@ -516,11 +516,11 @@ impl NativeSessionStore {
     fn settle_lifecycle_reservation(
         &self,
         id: &str,
-        lifecycle: Option<crate::session::StorageFlock>,
+        lifecycle: Option<aoe_core::session::StorageFlock>,
         settle: impl FnOnce(&mut Instance) -> Result<bool>,
     ) -> Result<()> {
         // Cleanup must not depend on canonical adoption health.
-        crate::migrations::ensure_schema_supported()?;
+        aoe_core::migrations::ensure_schema_supported()?;
         self.storage.verify_bound_profile()?;
         let _lifecycle = match lifecycle {
             Some(lifecycle) => lifecycle,
@@ -565,7 +565,7 @@ impl NativeSessionStore {
         {
             *self.state.canonical_health.blocking_write() = error.health.clone();
             self.state.runtime.request_publish();
-            return Err(anyhow::Error::new(error).context(crate::session::SessionCommitApplied));
+            return Err(anyhow::Error::new(error).context(aoe_core::session::SessionCommitApplied));
         }
         Ok(())
     }
@@ -579,20 +579,20 @@ impl SessionStore for NativeSessionStore {
     fn release_lifecycle_reservation(
         &self,
         id: &str,
-        release: crate::session::LifecycleRelease,
+        release: aoe_core::session::LifecycleRelease,
         generation: u64,
-        lifecycle: Option<crate::session::StorageFlock>,
+        lifecycle: Option<aoe_core::session::StorageFlock>,
     ) -> Result<()> {
         if matches!(
             release,
-            crate::session::LifecycleRelease::IndeterminateLaunch(_)
+            aoe_core::session::LifecycleRelease::IndeterminateLaunch(_)
         ) {
             self.storage.verify_bound_profile()?;
             let (rows, _) = self.storage.load_complete_with_groups()?;
             if !rows.iter().any(|row| {
                 row.id == id
                     && row.lifecycle_reservation_is_owned(
-                        crate::session::LifecycleOperation::Launch,
+                        aoe_core::session::LifecycleOperation::Launch,
                         generation,
                     )
             }) {
@@ -602,7 +602,7 @@ impl SessionStore for NativeSessionStore {
         let birth_proven = release.probe_birth()?;
         self.settle_lifecycle_reservation(id, lifecycle, |row| {
             release.apply(row, generation, birth_proven);
-            let crate::session::LifecycleRelease::RefusedLaunch(status) = release else {
+            let aoe_core::session::LifecycleRelease::RefusedLaunch(status) = release else {
                 return Ok(false);
             };
             // A write can replace sessions.json before reporting a durability failure.
@@ -613,7 +613,7 @@ impl SessionStore for NativeSessionStore {
                     current.id == id
                         && current.source_profile == self.storage.profile()
                         && current.lifecycle_generation == generation
-                        && current.status == crate::session::Status::Starting
+                        && current.status == aoe_core::session::Status::Starting
                 }))
         })
     }
@@ -621,9 +621,9 @@ impl SessionStore for NativeSessionStore {
     fn defer_lifecycle_release(
         self,
         id: String,
-        release: crate::session::LifecycleRelease,
+        release: aoe_core::session::LifecycleRelease,
         generation: u64,
-        lifecycle: Option<crate::session::StorageFlock>,
+        lifecycle: Option<aoe_core::session::StorageFlock>,
     ) {
         // Retain authority before the caller can release its last lease.
         let namespace = self.state.runtime.active_purge_namespace_lease();
@@ -682,19 +682,19 @@ impl SessionStore for NativeSessionStore {
         }
     }
 
-    fn configuration(&self, profile: Option<&str>) -> Result<crate::session::config::Config> {
+    fn configuration(&self, profile: Option<&str>) -> Result<aoe_core::session::config::Config> {
         self.check_available()?;
-        let load = || -> Result<crate::session::config::Config> {
+        let load = || -> Result<aoe_core::session::config::Config> {
             let mut config = match profile {
                 Some(profile) => {
                     if profile != self.storage.profile() {
                         Storage::open(profile, self.state.file_watch.clone())?;
                     }
-                    crate::session::resolve_config(profile)?
+                    aoe_core::session::resolve_config(profile)?
                 }
-                None => crate::session::config::Config::load()?,
+                None => aoe_core::session::config::Config::load()?,
             };
-            crate::session::config::profile_config::apply_cityhall_overrides(&mut config);
+            aoe_core::session::config::profile_config::apply_cityhall_overrides(&mut config);
             Ok(config)
         };
         load().map_err(|error| {
@@ -703,8 +703,8 @@ impl SessionStore for NativeSessionStore {
                 mark_profile_failure(&self.state, profile, &error, &publication);
             } else {
                 *self.state.canonical_health.blocking_write() =
-                    crate::daemon::RuntimeHealth::Degraded {
-                        code: crate::daemon::ReloadFailureCode::Metadata,
+                    aoe_core::daemon::RuntimeHealth::Degraded {
+                        code: aoe_core::daemon::ReloadFailureCode::Metadata,
                         profiles: Vec::new(),
                     };
                 self.state.runtime.request_publish();
@@ -747,12 +747,12 @@ impl SessionStore for NativeSessionStore {
     fn migrate_sandbox_store(
         &self,
         id: &str,
-        runtime: &crate::containers::ContainerRuntime,
+        runtime: &aoe_core::containers::ContainerRuntime,
     ) -> Result<()> {
         let (reporter, _progress) =
             super::runtime::sandbox_reporter(self.state.clone(), id, self.storage.profile());
         let result = self.run_sandbox_migration(|| {
-            crate::migrations::migrate_sandbox_store_for_with(id, Some(reporter), self, runtime)
+            aoe_core::migrations::migrate_sandbox_store_for_with(id, Some(reporter), self, runtime)
         });
         // Content isolation also retires conversation bindings in this profile.
         match (result, self.commit_metadata(&mut |_, _| Ok(()))) {
@@ -766,30 +766,30 @@ impl SessionStore for NativeSessionStore {
                 );
                 if !error.is::<NativeStoreUnavailable>() {
                     if let Some(rejection) = commit_error
-                        .downcast_ref::<crate::session::LifecycleReservationError>()
-                        .filter(|_| !error.is::<crate::session::LifecycleReservationError>())
+                        .downcast_ref::<aoe_core::session::LifecycleReservationError>()
+                        .filter(|_| !error.is::<aoe_core::session::LifecycleReservationError>())
                     {
                         error = error.context(*rejection);
                     }
                     if let Some(blocked) = commit_error
-                        .downcast_ref::<crate::session::StartBlocked>()
-                        .filter(|_| !error.is::<crate::session::StartBlocked>())
+                        .downcast_ref::<aoe_core::session::StartBlocked>()
+                        .filter(|_| !error.is::<aoe_core::session::StartBlocked>())
                     {
                         error = error.context(*blocked);
                     }
-                    if commit_error.is::<crate::session::SessionGone>()
-                        && !error.is::<crate::session::SessionGone>()
+                    if commit_error.is::<aoe_core::session::SessionGone>()
+                        && !error.is::<aoe_core::session::SessionGone>()
                     {
-                        error = error.context(crate::session::SessionGone);
+                        error = error.context(aoe_core::session::SessionGone);
                     }
-                    if commit_error.is::<crate::session::SessionCommitApplied>()
-                        && !error.is::<crate::session::SessionCommitApplied>()
+                    if commit_error.is::<aoe_core::session::SessionCommitApplied>()
+                        && !error.is::<aoe_core::session::SessionCommitApplied>()
                     {
-                        error = error.context(crate::session::SessionCommitApplied);
+                        error = error.context(aoe_core::session::SessionCommitApplied);
                     }
                     if commit_error.is::<NativeStoreUnavailable>()
                         || *self.state.canonical_health.blocking_read()
-                            != crate::daemon::RuntimeHealth::Healthy
+                            != aoe_core::daemon::RuntimeHealth::Healthy
                     {
                         error = error.context(NativeStoreUnavailable);
                     }
@@ -810,7 +810,7 @@ impl SessionStore for NativeSessionStore {
 
     fn commit_sandbox_checkpoint(
         &self,
-        checkpoint: crate::migrations::v027_isolate_sandbox_stores::LockedSandboxCheckpoint<'_>,
+        checkpoint: aoe_core::migrations::v027_isolate_sandbox_stores::LockedSandboxCheckpoint<'_>,
     ) -> Result<()> {
         ensure_healthy(&self.state)?;
         let prepared = (|| -> Result<_> {
@@ -821,7 +821,7 @@ impl SessionStore for NativeSessionStore {
                 details.insert(
                     storage.profile().to_owned(),
                     super::reload::load_profile_details(storage.profile()).map_err(|source| {
-                        crate::migrations::v027_isolate_sandbox_stores::SandboxCheckpointFailure {
+                        aoe_core::migrations::v027_isolate_sandbox_stores::SandboxCheckpointFailure {
                             profile: Some(storage.profile().to_owned()),
                             source,
                         }
@@ -862,7 +862,7 @@ impl SessionStore for NativeSessionStore {
                     metadata
                         .raw_tool_names
                         .insert(name.to_owned(), details.raw_tool_names);
-                    metadata.profiles.push(crate::daemon::ProfileSnapshot {
+                    metadata.profiles.push(aoe_core::daemon::ProfileSnapshot {
                         name: name.to_owned(),
                         description: details.description,
                         groups: Vec::new(),
@@ -891,7 +891,7 @@ impl SessionStore for NativeSessionStore {
     fn managed_capture_store_is_exclusive(
         &self,
         current: &Instance,
-        backend: crate::agents::SessionCaptureBackend,
+        backend: aoe_core::agents::SessionCaptureBackend,
         current_store: &std::path::Path,
     ) -> Result<bool> {
         ensure_healthy(&self.state)?;
@@ -901,8 +901,8 @@ impl SessionStore for NativeSessionStore {
         let check = || -> std::result::Result<bool, super::reload::ReloadFailure> {
             let loaded = super::reload::load_all_profiles(&self.state.file_watch)?;
             let profile_failure = |profile: &str, source| super::reload::ReloadFailure {
-                health: crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::ProfileData,
+                health: aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                     profiles: vec![profile.to_owned()],
                 },
                 source,
@@ -970,7 +970,7 @@ impl SessionStore for NativeSessionStore {
 
 fn ensure_healthy(state: &AppState) -> Result<()> {
     anyhow::ensure!(
-        *state.canonical_health.blocking_read() == crate::daemon::RuntimeHealth::Healthy,
+        *state.canonical_health.blocking_read() == aoe_core::daemon::RuntimeHealth::Healthy,
         NativeStoreUnavailable
     );
     Ok(())
@@ -983,8 +983,8 @@ fn mark_profile_failure(
     _publication: &tokio::sync::RwLockWriteGuard<'_, ()>,
 ) {
     tracing::warn!(target: "server.session_store", profile, %error, "session store unavailable");
-    *state.canonical_health.blocking_write() = crate::daemon::RuntimeHealth::Degraded {
-        code: crate::daemon::ReloadFailureCode::ProfileData,
+    *state.canonical_health.blocking_write() = aoe_core::daemon::RuntimeHealth::Degraded {
+        code: aoe_core::daemon::ReloadFailureCode::ProfileData,
         profiles: vec![profile.to_owned()],
     };
     state.runtime.request_publish();
@@ -997,14 +997,14 @@ fn mark_checkpoint_failure(
     publication: &tokio::sync::RwLockWriteGuard<'_, ()>,
 ) {
     if let Some(failure) = error
-        .downcast_ref::<crate::migrations::v027_isolate_sandbox_stores::SandboxCheckpointFailure>(
+        .downcast_ref::<aoe_core::migrations::v027_isolate_sandbox_stores::SandboxCheckpointFailure>(
     ) {
         tracing::warn!(target: "server.session_store", %error, "sandbox registry unavailable");
-        *state.canonical_health.blocking_write() = crate::daemon::RuntimeHealth::Degraded {
+        *state.canonical_health.blocking_write() = aoe_core::daemon::RuntimeHealth::Degraded {
             code: if failure.profile.is_some() {
-                crate::daemon::ReloadFailureCode::ProfileData
+                aoe_core::daemon::ReloadFailureCode::ProfileData
             } else {
-                crate::daemon::ReloadFailureCode::Metadata
+                aoe_core::daemon::ReloadFailureCode::Metadata
             },
             profiles: failure.profile.iter().cloned().collect(),
         };
@@ -1046,9 +1046,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn refused_launch_release_republishes_an_already_committed_status() {
-        use crate::session::{LifecycleRelease, Status};
+        use aoe_core::session::{LifecycleRelease, Status};
 
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for newer in [false, true] {
             let mut row = Instance::new("refused launch", "/tmp");
             row.source_profile = "default".into();
@@ -1096,9 +1096,9 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn created_launch_readiness_preserves_an_admitted_turn_and_newer_generation() {
-        use crate::acp::{protocol::AcpBroadcastFrame, Event};
-        use crate::session::{LifecycleReservationError, Status, View};
-        let _home = crate::session::test_support::isolate_app_dir();
+        use aoe_core::acp::{protocol::AcpBroadcastFrame, Event};
+        use aoe_core::session::{LifecycleReservationError, Status, View};
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         for active in [false, true] {
             let mut row = Instance::new("handshake race", "/tmp");
             row.source_profile = "default".into();
@@ -1153,7 +1153,7 @@ mod tests {
                     synthesized: false,
                     origin_plugin: None,
                     origin_session: None,
-                    origin: crate::daemon::PromptOrigin::Unknown,
+                    origin: aoe_core::daemon::PromptOrigin::Unknown,
                 };
                 state.acp_event_store.record(&id, 1, &event).unwrap();
                 state
@@ -1266,7 +1266,7 @@ mod tests {
     #[test]
     #[serial_test::serial]
     fn native_profile_adoption_keeps_acknowledged_queue_updates() {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .max_blocking_threads(1)
@@ -1276,7 +1276,7 @@ mod tests {
                 for moving in [false, true] {
                     let mut row = Instance::new("queue race", "/tmp");
                     row.source_profile = "default".into();
-                    row.view = crate::session::View::Structured;
+                    row.view = aoe_core::session::View::Structured;
                     let id = row.id.clone();
                     let storage = Storage::new_unwatched("default").unwrap();
                     storage
@@ -1330,7 +1330,7 @@ mod tests {
                             native.move_instances_to(
                                 &target,
                                 &[(before, after)],
-                                &crate::session::GroupMovePlan::single("", ""),
+                                &aoe_core::session::GroupMovePlan::single("", ""),
                                 |_, _| Ok(()),
                             )
                         } else {
@@ -1405,25 +1405,29 @@ mod tests {
         let mut moving = Instance::new("moving", "/tmp/native-moving");
         moving.source_profile = "source".into();
         moving.group_path = "team/sub".into();
-        moving.status = crate::session::Status::Stopped;
+        moving.status = aoe_core::session::Status::Stopped;
         let mut source_peer = Instance::new("source peer", "/tmp/native-source-peer");
-        source_peer.status = crate::session::Status::Stopped;
+        source_peer.status = aoe_core::session::Status::Stopped;
         let mut target_peer = Instance::new("target peer", "/tmp/native-target-peer");
-        target_peer.status = crate::session::Status::Stopped;
+        target_peer.status = aoe_core::session::Status::Stopped;
         source.update(|rows, groups| {
             rows.extend([moving.clone(), source_peer]);
-            let mut team = crate::session::Group::new("team", "team");
+            let mut team = aoe_core::session::Group::new("team", "team");
             team.collapsed = true;
-            groups.extend([team, crate::session::Group::new("sub", "team/sub")]);
+            groups.extend([team, aoe_core::session::Group::new("sub", "team/sub")]);
             Ok(())
         })?;
         target.update(|rows, groups| {
             rows.push(target_peer);
-            groups.push(crate::session::Group::new("target empty", "target empty"));
+            groups.push(aoe_core::session::Group::new(
+                "target empty",
+                "target empty",
+            ));
             Ok(())
         })?;
-        let loaded =
-            super::super::reload::load_all_profiles(&crate::file_watch::FileWatchService::noop())?;
+        let loaded = super::super::reload::load_all_profiles(
+            &aoe_core::file_watch::FileWatchService::noop(),
+        )?;
         let state = crate::server::test_support::build_test_app_state_with_policy_configured(
             loaded.instances,
             vec!["localhost".into()],
@@ -1442,7 +1446,7 @@ mod tests {
             .iter_mut()
             .find(|row| row.id == moving.id)
             .unwrap()
-            .status = crate::session::Status::Running;
+            .status = aoe_core::session::Status::Running;
         Ok((source, target, state, moving))
     }
 
@@ -1450,7 +1454,7 @@ mod tests {
     #[serial_test::serial]
     async fn native_group_route_reflects_subtrees_and_empty_groups() -> Result<()> {
         use tower::ServiceExt;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (_, _, state, moving) = profile_move_fixture(false, false).await?;
         let app = crate::server::test_support::build_router_for_test(state.clone());
         for (from_profile, from, to_profile, to, row_path) in [
@@ -1474,7 +1478,7 @@ mod tests {
                         .header("host", "localhost")
                         .header("content-type", "application/json")
                         .header(
-                            crate::daemon::RUNTIME_EPOCH_HEADER,
+                            aoe_core::daemon::RUNTIME_EPOCH_HEADER,
                             &before.value.cursor.epoch,
                         )
                         .extension(axum::extract::ConnectInfo(
@@ -1494,7 +1498,7 @@ mod tests {
             assert_eq!(response.status(), axum::http::StatusCode::OK);
             let after = state.runtime.publish(&state).await?;
             assert_eq!(
-                response.headers()[crate::daemon::RUNTIME_REVISION_HEADER],
+                response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER],
                 after.value.cursor.revision.to_string()
             );
             let row = after
@@ -1544,18 +1548,18 @@ mod tests {
                 false,
                 false,
                 "source",
-                crate::session::TRASH_SECTION_PATH,
+                aoe_core::session::TRASH_SECTION_PATH,
                 400,
             ),
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let (source, _, state, moving) = profile_move_fixture(read_only, cityhall).await?;
             source.update(|rows, _| {
                 if structured {
                     rows.iter_mut()
                         .find(|row| row.id == moving.id)
                         .unwrap()
-                        .view = crate::session::View::Structured;
+                        .view = aoe_core::session::View::Structured;
                 }
                 if mixed {
                     let mut hidden = Instance::new("hidden terminal", "/tmp/hidden-terminal");
@@ -1579,7 +1583,7 @@ mod tests {
                         .header("host", "localhost")
                         .header("content-type", "application/json")
                         .header(
-                            crate::daemon::RUNTIME_EPOCH_HEADER,
+                            aoe_core::daemon::RUNTIME_EPOCH_HEADER,
                             &snapshot.value.cursor.epoch,
                         )
                         .extension(axum::extract::ConnectInfo(
@@ -1625,14 +1629,14 @@ mod tests {
             (false, true, false),
             (false, true, true),
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let (source, _, state, moving) = profile_move_fixture(read_only, cityhall).await?;
             if structured {
                 source.update(|rows, _| {
                     rows.iter_mut()
                         .find(|row| row.id == moving.id)
                         .unwrap()
-                        .view = crate::session::View::Structured;
+                        .view = aoe_core::session::View::Structured;
                     Ok(())
                 })?;
             }
@@ -1677,7 +1681,7 @@ mod tests {
                             .header("host", "localhost")
                             .header("content-type", "application/json")
                             .header(
-                                crate::daemon::RUNTIME_EPOCH_HEADER,
+                                aoe_core::daemon::RUNTIME_EPOCH_HEADER,
                                 &snapshot.value.cursor.epoch,
                             )
                             .extension(axum::extract::ConnectInfo(
@@ -1723,7 +1727,7 @@ mod tests {
                         }
                     }
                     assert_eq!(
-                        response.headers()[crate::daemon::RUNTIME_REVISION_HEADER],
+                        response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER],
                         reflected.value.cursor.revision.to_string()
                     );
                 }
@@ -1856,7 +1860,7 @@ mod tests {
         ];
         for (name, read_only, cityhall, structured, trashed, path, members, expected, code) in cases
         {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let (source, _, state, moving) = profile_move_fixture(read_only, cityhall).await?;
             let peer = source
                 .load_with_groups()?
@@ -1868,10 +1872,10 @@ mod tests {
             source.update(|rows, _| {
                 for row in rows.iter_mut() {
                     if structured && row.id == moving.id {
-                        row.view = crate::session::View::Structured;
+                        row.view = aoe_core::session::View::Structured;
                     }
                     if trashed && row.id == peer {
-                        row.trashed_at = Some(crate::time::Timestamp::now());
+                        row.trashed_at = Some(aoe_core::time::Timestamp::now());
                     }
                 }
                 Ok(())
@@ -1899,7 +1903,7 @@ mod tests {
                         .header("host", "localhost")
                         .header("content-type", "application/json")
                         .header(
-                            crate::daemon::RUNTIME_EPOCH_HEADER,
+                            aoe_core::daemon::RUNTIME_EPOCH_HEADER,
                             &snapshot.value.cursor.epoch,
                         )
                         .extension(axum::extract::ConnectInfo(
@@ -1914,7 +1918,7 @@ mod tests {
             assert_eq!(
                 response
                     .headers()
-                    .get(crate::daemon::ERROR_CODE_HEADER)
+                    .get(aoe_core::daemon::ERROR_CODE_HEADER)
                     .map(|value| value.to_str().unwrap()),
                 code,
                 "{name}"
@@ -1955,7 +1959,7 @@ mod tests {
             "cityhall_structured",
             "broken_groups",
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let (source, _, state, mut moving) =
                 profile_move_fixture(policy == "read_only", policy.starts_with("cityhall")).await?;
             let root = tempfile::tempdir()?;
@@ -1965,34 +1969,34 @@ mod tests {
             let signature = git2::Signature::now("Test", "test@example.com")?;
             let tree = repo.find_tree(repo.index()?.write_tree()?)?;
             repo.commit(Some("HEAD"), &signature, &signature, "init", &tree, &[])?;
-            crate::git::GitWorktree::new(main.clone())?
+            aoe_core::git::GitWorktree::new(main.clone())?
                 .create_worktree("work", &live, true, None)?;
             moving.project_path = root.path().join("gone").to_string_lossy().into_owned();
-            moving.worktree_info = Some(crate::session::WorktreeInfo {
+            moving.worktree_info = Some(aoe_core::session::WorktreeInfo {
                 branch: "work".into(),
                 main_repo_path: main.to_string_lossy().into_owned(),
                 managed_by_aoe: true,
-                created_at: crate::time::Timestamp::now(),
+                created_at: aoe_core::time::Timestamp::now(),
                 base_branch: None,
             });
             if policy == "cityhall_structured" {
-                moving.view = crate::session::View::Structured;
+                moving.view = aoe_core::session::View::Structured;
             }
             {
                 let mut rows = state.instances.write().await;
                 let cached = rows.iter_mut().find(|row| row.id == moving.id).unwrap();
                 *cached = moving.clone();
-                cached.status = crate::session::Status::Running;
+                cached.status = aoe_core::session::Status::Running;
                 if policy == "cityhall_terminal" {
-                    cached.view = crate::session::View::Structured;
+                    cached.view = aoe_core::session::View::Structured;
                 }
             }
             source.update(|rows, groups| {
                 *rows.iter_mut().find(|row| row.id == moving.id).unwrap() = moving.clone();
                 let peer = rows.iter_mut().find(|row| row.id != moving.id).unwrap();
                 peer.title = "external peer title".into();
-                peer.view = crate::session::View::Structured;
-                groups.push(crate::session::Group::new(
+                peer.view = aoe_core::session::View::Structured;
+                groups.push(aoe_core::session::Group::new(
                     "external empty",
                     "external empty",
                 ));
@@ -2019,8 +2023,8 @@ mod tests {
                     "{policy}"
                 );
                 assert_eq!(
-                    crate::session::Status::from_api_str(&row.status),
-                    Some(crate::session::Status::Running),
+                    aoe_core::session::Status::from_api_str(&row.status),
+                    Some(aoe_core::session::Status::Running),
                     "runtime state was overwritten"
                 );
                 let profile = snapshot
@@ -2061,7 +2065,7 @@ mod tests {
                 assert_eq!(std::fs::read(groups_path)?, b"{");
                 assert!(matches!(
                     &*state.canonical_health.read().await,
-                    crate::daemon::RuntimeHealth::Degraded { .. }
+                    aoe_core::daemon::RuntimeHealth::Degraded { .. }
                 ));
             }
         }
@@ -2072,7 +2076,7 @@ mod tests {
     #[serial_test::serial]
     async fn native_group_delete_keeps_hidden_members_and_respects_empty_only() -> Result<()> {
         use tower::ServiceExt;
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let (source, _, state, moving) = profile_move_fixture(false, false).await?;
         let mut hidden = Instance::new("hidden", "/tmp/group-hidden");
         hidden.group_path = "team/deep".into();
@@ -2096,13 +2100,13 @@ mod tests {
             let response = app.clone().oneshot(axum::http::Request::builder()
                 .method("DELETE").uri("/api/groups")
                 .header("host", "localhost").header("content-type", "application/json")
-                .header(crate::daemon::RUNTIME_EPOCH_HEADER, &snapshot.value.cursor.epoch)
+                .header(aoe_core::daemon::RUNTIME_EPOCH_HEADER, &snapshot.value.cursor.epoch)
                 .extension(axum::extract::ConnectInfo(crate::server::peer::ConnectionPeer::UnixOwner { uid: nix::unistd::geteuid().as_raw() }))
                 .body(axum::body::Body::from(serde_json::json!({"group": {"profile": profile, "path": path}, "mode": mode}).to_string()))?).await?;
             assert_eq!(response.status().as_u16(), expected);
             if expected == 409 {
                 assert_eq!(
-                    response.headers()[crate::daemon::ERROR_CODE_HEADER],
+                    response.headers()[aoe_core::daemon::ERROR_CODE_HEADER],
                     "group_not_empty"
                 );
                 assert_eq!(std::fs::read(source.sessions_path())?, before);
@@ -2110,7 +2114,7 @@ mod tests {
             }
             let snapshot = state.runtime.publish(&state).await?;
             assert_eq!(
-                response.headers()[crate::daemon::RUNTIME_REVISION_HEADER],
+                response.headers()[aoe_core::daemon::RUNTIME_REVISION_HEADER],
                 snapshot.value.cursor.revision.to_string()
             );
             let body: serde_json::Value =
@@ -2175,7 +2179,7 @@ mod tests {
             #[cfg(unix)]
             "crossed registries",
         ] {
-            let _home = crate::session::test_support::isolate_app_dir();
+            let _home = aoe_core::session::test_support::isolate_app_dir();
             let (source, target, state, moving) = profile_move_fixture(false, false).await?;
             let before = state.runtime.publish(&state).await?;
             let source_groups = source.sessions_path().with_file_name("groups.json");
@@ -2191,7 +2195,7 @@ mod tests {
                     }
                     let bytes = serde_json::to_vec(&data)?;
                     let _: Vec<Instance> = serde_json::from_slice(&bytes)?;
-                    let _: Vec<crate::session::Group> = serde_json::from_slice(&bytes)?;
+                    let _: Vec<aoe_core::session::Group> = serde_json::from_slice(&bytes)?;
                     std::fs::write(&target_groups, bytes)?;
                     std::fs::remove_file(source.sessions_path())?;
                     std::os::unix::fs::symlink(&target_groups, source.sessions_path())?;
@@ -2238,7 +2242,7 @@ mod tests {
                 source.move_instances_to(
                     &target,
                     &[(moving, after)],
-                    &crate::session::GroupMovePlan::subtree("team", "moved"),
+                    &aoe_core::session::GroupMovePlan::subtree("team", "moved"),
                     |_, _| {
                         if fault == "target binding" {
                             std::fs::rename(&worker_target, &worker_detached)?;
@@ -2284,7 +2288,7 @@ mod tests {
             let after = state.runtime.publish(&state).await?;
             assert!(matches!(
                 &after.value.contents.health,
-                crate::daemon::RuntimeHealth::Degraded { .. }
+                aoe_core::daemon::RuntimeHealth::Degraded { .. }
             ));
             assert_eq!(
                 after.value.contents.sessions,
@@ -2297,12 +2301,12 @@ mod tests {
     #[tokio::test]
     #[serial_test::serial]
     async fn shutdown_drains_abandoned_native_purge_before_releasing_authority() -> Result<()> {
-        use crate::session::deletion::{DeletionRequest, PurgeTransaction};
-        let _guard = crate::session::test_support::isolate_app_dir();
+        use aoe_core::session::deletion::{DeletionRequest, PurgeTransaction};
+        let _guard = aoe_core::session::test_support::isolate_app_dir();
         let storage = Storage::new_unwatched("purge-release")?;
         let mut row = Instance::new("purge", "/tmp/purge-release");
         row.source_profile = storage.profile().to_owned();
-        row.status = crate::session::Status::Stopped;
+        row.status = aoe_core::session::Status::Stopped;
         row.trash();
         storage.update(|rows, _| {
             rows.push(row.clone());
@@ -2404,7 +2408,7 @@ mod tests {
         let response =
             crate::server::runtime::get_runtime_snapshot(axum::extract::State(state.clone())).await;
         let bytes = axum::body::to_bytes(response.into_body(), 16 * 1024 * 1024).await?;
-        let snapshot: crate::daemon::RuntimeSnapshot = serde_json::from_slice(&bytes)?;
+        let snapshot: aoe_core::daemon::RuntimeSnapshot = serde_json::from_slice(&bytes)?;
         assert!(
             snapshot
                 .contents
@@ -2423,11 +2427,11 @@ mod tests {
     #[serial_test::serial]
     async fn sandbox_migration_settlement_preserves_primary_causes_and_authority() -> Result<()> {
         for damage in ["checkpoint", "migration", "both", "settlement"] {
-            let _home = crate::session::test_support::isolate_app_dir();
-            let app = crate::session::get_app_dir()?;
+            let _home = aoe_core::session::test_support::isolate_app_dir();
+            let app = aoe_core::session::get_app_dir()?;
             std::fs::write(
                 app.join(".schema_version"),
-                crate::migrations::current_schema_version().to_string(),
+                aoe_core::migrations::current_schema_version().to_string(),
             )?;
             let storage = Storage::new_unwatched("migration-owner")?;
             let mut owner = Instance::new("owner", "/tmp/migration-owner");
@@ -2481,14 +2485,14 @@ mod tests {
                     });
                 }
                 Ok(store
-                    .migrate_sandbox_store(&id, &crate::containers::ContainerRuntime::docker())
+                    .migrate_sandbox_store(&id, &aoe_core::containers::ContainerRuntime::docker())
                     .expect_err("migration or its final canonical adoption must fail"))
             })
             .await??;
             if damage == "checkpoint" {
                 let failure = error
                     .downcast_ref::<
-                        crate::migrations::v027_isolate_sandbox_stores::SandboxCheckpointFailure,
+                        aoe_core::migrations::v027_isolate_sandbox_stores::SandboxCheckpointFailure,
                     >()
                     .expect("the original cohort checkpoint failure must survive final adoption");
                 assert_eq!(failure.profile.as_deref(), Some("migration-peer"));
@@ -2504,7 +2508,7 @@ mod tests {
                     "{damage}: {error:#}"
                 );
                 assert_eq!(
-                    error.is::<crate::session::SessionCommitApplied>(),
+                    error.is::<aoe_core::session::SessionCommitApplied>(),
                     damage != "migration",
                     "{damage}: {error:#}"
                 );
@@ -2516,7 +2520,7 @@ mod tests {
                 if damage != "settlement" {
                     assert_eq!(
                         std::fs::read(
-                            crate::session::get_app_dir()?.join(".v027-sandbox-transition.json")
+                            aoe_core::session::get_app_dir()?.join(".v027-sandbox-transition.json")
                         )?,
                         b"{"
                     );
@@ -2528,7 +2532,7 @@ mod tests {
                 "{damage} must not adopt a partial profile"
             );
             assert_eq!(
-                *state.canonical_health.read().await == crate::daemon::RuntimeHealth::Healthy,
+                *state.canonical_health.read().await == aoe_core::daemon::RuntimeHealth::Healthy,
                 damage == "migration",
                 "{damage}"
             );
@@ -2542,7 +2546,7 @@ mod tests {
     async fn sandbox_migration_publishes_planning_and_the_entire_committed_cohort() -> Result<()> {
         for damage in ["none", "queue", "groups", "sessions", "revoked"] {
             let queue_race = damage == "queue";
-            let _guard = crate::session::test_support::isolate_app_dir();
+            let _guard = aoe_core::session::test_support::isolate_app_dir();
             let home = dirs::home_dir().unwrap();
             std::fs::create_dir_all(home.join(".gemini/sandbox/history"))?;
             std::fs::write(
@@ -2556,10 +2560,10 @@ mod tests {
                 let mut row = Instance::new(profile, "/tmp/native-migration");
                 row.source_profile = profile.to_owned();
                 row.tool = "gemini".to_owned();
-                row.status = crate::session::Status::Stopped;
-                row.view = crate::session::View::Structured;
+                row.status = aoe_core::session::Status::Stopped;
+                row.view = aoe_core::session::View::Structured;
                 row.sandbox_store_generation = 0;
-                row.sandbox_info = Some(crate::session::SandboxInfo {
+                row.sandbox_info = Some(aoe_core::session::SandboxInfo {
                     provider: None,
                     enabled: true,
                     container_id: None,
@@ -2581,7 +2585,7 @@ mod tests {
             }
             let mut legacy = rows[0].clone();
             legacy.id = Instance::new("legacy", "/tmp/legacy").id;
-            let legacy_path = crate::session::get_app_dir()?.join("sessions.json");
+            let legacy_path = aoe_core::session::get_app_dir()?.join("sessions.json");
             let legacy_bytes = serde_json::to_vec(&vec![&legacy])?;
             std::fs::write(&legacy_path, &legacy_bytes)?;
             saved.push((legacy_path.clone(), legacy_bytes));
@@ -2615,8 +2619,8 @@ mod tests {
                                 .recv_timeout(std::time::Duration::from_secs(10))
                                 .unwrap();
                         })));
-                    crate::migrations::v027_isolate_sandbox_stores::COPY_GATE.set(Some(Box::new(
-                        move |_| {
+                    aoe_core::migrations::v027_isolate_sandbox_stores::COPY_GATE.set(Some(
+                        Box::new(move |_| {
                             if let Some(entered) = entered.borrow_mut().take() {
                                 entered.send(()).unwrap();
                                 copy_paused
@@ -2624,14 +2628,14 @@ mod tests {
                                     .unwrap();
                                 BEFORE_ADOPTION.set(checkpoint_hook.borrow_mut().take());
                             }
-                        },
-                    )));
+                        }),
+                    ));
                 }
                 let store =
                     NativeSessionStore::open(worker_state.clone(), &owner.source_profile, None)?;
                 let saw_plan = std::cell::Cell::new(false);
                 let outcome = store.run_sandbox_migration(|| {
-                    crate::migrations::v027_isolate_sandbox_stores::migrate_instance_with(
+                    aoe_core::migrations::v027_isolate_sandbox_stores::migrate_instance_with(
                         &owner.id,
                         &|_| {
                             if worker_state
@@ -2643,8 +2647,8 @@ mod tests {
                                 saw_plan.set(true);
                                 if damage == "revoked" {
                                     *worker_state.canonical_health.blocking_write() =
-                                        crate::daemon::RuntimeHealth::Degraded {
-                                            code: crate::daemon::ReloadFailureCode::Metadata,
+                                        aoe_core::daemon::RuntimeHealth::Degraded {
+                                            code: aoe_core::daemon::ReloadFailureCode::Metadata,
                                             profiles: Vec::new(),
                                         };
                                 }
@@ -2655,7 +2659,7 @@ mod tests {
                         Some(&store),
                     )
                 });
-                crate::migrations::v027_isolate_sandbox_stores::COPY_GATE.set(None);
+                aoe_core::migrations::v027_isolate_sandbox_stores::COPY_GATE.set(None);
                 BEFORE_ADOPTION.set(None);
                 Ok((outcome, saw_plan.get()))
             });
@@ -2736,7 +2740,7 @@ mod tests {
                 for row in current.iter() {
                     assert!(row.sandbox_store_generation < 2);
                     assert!(!row.sandbox_store_transition_paths.is_empty());
-                    let private = crate::session::config::container_config::sandbox_store_dir(
+                    let private = aoe_core::session::config::container_config::sandbox_store_dir(
                         "gemini", &home, None, &row.id,
                     )?
                     .unwrap();
@@ -2758,8 +2762,8 @@ mod tests {
                 );
                 assert_eq!(
                     *state.canonical_health.read().await,
-                    crate::daemon::RuntimeHealth::Degraded {
-                        code: crate::daemon::ReloadFailureCode::ProfileData,
+                    aoe_core::daemon::RuntimeHealth::Degraded {
+                        code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                         profiles: vec!["native-migration-b".to_owned()],
                     }
                 );
@@ -2785,7 +2789,7 @@ mod tests {
                 let row = current.iter().find(|row| row.id == original.id).unwrap();
                 assert_eq!(row.sandbox_store_generation, 2);
                 assert!(row.sandbox_store_transition_paths.is_empty());
-                assert_eq!(row.status, crate::session::Status::Stopped);
+                assert_eq!(row.status, aoe_core::session::Status::Stopped);
                 let storage = Storage::new_unwatched(&original.source_profile)?;
                 let disk: serde_json::Value =
                     serde_json::from_slice(&std::fs::read(storage.sessions_path())?)?;
@@ -2810,7 +2814,7 @@ mod tests {
                         serde_json::json!({"preserved": true})
                     );
                 }
-                let private = crate::session::config::container_config::sandbox_store_dir(
+                let private = aoe_core::session::config::container_config::sandbox_store_dir(
                     "gemini", &home, None, &row.id,
                 )?
                 .unwrap();
@@ -2828,13 +2832,13 @@ mod tests {
     async fn capture_ownership_rejects_incomplete_peers_and_replaced_profiles() -> Result<()> {
         for replace_owner in [false, true] {
             let app = tempfile::tempdir()?;
-            let _guard = crate::session::test_support::isolate_app_dir_at(app.path());
+            let _guard = aoe_core::session::test_support::isolate_app_dir_at(app.path());
             let owner = Storage::new_unwatched("native-capture-owner")?;
             let peer = Storage::new_unwatched("native-capture-peer")?;
             let mut current = Instance::new("owner", "/tmp/native-capture-owner");
             current.source_profile = owner.profile().to_owned();
             current.tool = "gemini".to_owned();
-            current.sandbox_info = Some(crate::session::SandboxInfo {
+            current.sandbox_info = Some(aoe_core::session::SandboxInfo {
                 provider: None,
                 enabled: true,
                 container_id: None,
@@ -2884,7 +2888,7 @@ mod tests {
                 let error = store
                     .managed_capture_store_is_exclusive(
                         &current,
-                        crate::agents::SessionCaptureBackend::Gemini,
+                        aoe_core::agents::SessionCaptureBackend::Gemini,
                         &capture_path,
                     )
                     .expect_err("incomplete ownership must not authorize capture");
@@ -2902,8 +2906,8 @@ mod tests {
             );
             assert_eq!(
                 *state.canonical_health.read().await,
-                crate::daemon::RuntimeHealth::Degraded {
-                    code: crate::daemon::ReloadFailureCode::ProfileData,
+                aoe_core::daemon::RuntimeHealth::Degraded {
+                    code: aoe_core::daemon::ReloadFailureCode::ProfileData,
                     profiles: vec![if replace_owner {
                         "native-capture-owner"
                     } else {
@@ -2920,23 +2924,23 @@ mod tests {
     #[serial_test::serial]
     async fn native_start_requires_a_tracked_row_even_for_a_preexisting_live_pane(
     ) -> anyhow::Result<()> {
-        let _home = crate::session::test_support::isolate_app_dir();
+        let _home = aoe_core::session::test_support::isolate_app_dir();
         let project = tempfile::tempdir()?;
         let mut row = Instance::new(
             "native tracked-row admission",
             project.path().to_str().unwrap(),
         );
         row.source_profile = "default".into();
-        let storage = crate::session::Storage::new_unwatched(&row.source_profile)?;
+        let storage = aoe_core::session::Storage::new_unwatched(&row.source_profile)?;
         assert!(storage.load()?.is_empty());
-        let name = crate::tmux::Session::generate_name(&row.id, &row.title);
-        let _pane = crate::tmux::test_helpers::TmuxTestSession::from_name(name.clone());
+        let name = aoe_core::tmux::Session::generate_name(&row.id, &row.title);
+        let _pane = aoe_core::tmux::test_helpers::TmuxTestSession::from_name(name.clone());
         row.tmux_session()?.create(
             project.path().to_str().unwrap(),
             Some("exec cat"),
             "default",
         )?;
-        let before = crate::tmux::test_helpers::pane_field(&name, "#{pane_pid}");
+        let before = aoe_core::tmux::test_helpers::pane_field(&name, "#{pane_pid}");
         assert!(!before.is_empty());
         let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
         crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
@@ -2950,13 +2954,13 @@ mod tests {
         let error = result.unwrap_err();
         assert!(
             matches!(
-                error.downcast_ref::<crate::session::LifecycleReservationError>(),
-                Some(crate::session::LifecycleReservationError::Superseded)
+                error.downcast_ref::<aoe_core::session::LifecycleReservationError>(),
+                Some(aoe_core::session::LifecycleReservationError::Superseded)
             ),
             "{error:#}"
         );
         assert_eq!(
-            crate::tmux::test_helpers::pane_field(&name, "#{pane_pid}"),
+            aoe_core::tmux::test_helpers::pane_field(&name, "#{pane_pid}"),
             before,
             "native admission refusal does not respawn the live pane"
         );

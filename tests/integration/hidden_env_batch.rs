@@ -4,7 +4,7 @@
 //! so a session whose key is unset truncates every later segment. The batch
 //! must not report those sessions as unset.
 
-use agent_of_empires::tmux::test_support as env;
+use aoe_core::tmux::test_support as env;
 use serial_test::serial;
 use std::process::Command;
 
@@ -35,7 +35,7 @@ fn tmux_available() -> bool {
 #[serial]
 fn batch_reads_sessions_after_one_without_the_key() {
     if !tmux_available() {
-        agent_of_empires::test_require::skip_or_fail("tmux not on PATH");
+        aoe_core::test_require::skip_or_fail("tmux not on PATH");
         return;
     }
     let socket = crate::common::tmux_socket();
@@ -82,7 +82,7 @@ fn batch_reads_sessions_after_one_without_the_key() {
 #[serial]
 fn batch_ignores_a_multiline_value_that_imitates_the_key() {
     if !tmux_available() {
-        agent_of_empires::test_require::skip_or_fail("tmux not on PATH");
+        aoe_core::test_require::skip_or_fail("tmux not on PATH");
         return;
     }
     let socket = crate::common::tmux_socket();

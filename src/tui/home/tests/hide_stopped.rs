@@ -1,8 +1,8 @@
 //! `y` hides stopped sessions inside groups and shows `shown/total` on their headers.
 
 use super::*;
-use crate::session::config::GroupByMode;
-use crate::session::Status;
+use aoe_core::session::config::GroupByMode;
+use aoe_core::session::Status;
 
 fn with_status(mut inst: Instance, status: Status) -> Instance {
     inst.status = status;
@@ -177,7 +177,7 @@ fn live_send_to_terminal(env: &mut TestEnv, id: &str) {
     let mut state = live_send_state(
         id,
         &title,
-        &crate::tmux::TerminalSession::resolve_name(id, &title),
+        &aoe_core::tmux::TerminalSession::resolve_name(id, &title),
     );
     state.target = crate::tui::home::live_send::LiveSendTarget::Terminal;
     env.view.live_send = Some(state);

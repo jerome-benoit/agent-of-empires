@@ -40,9 +40,9 @@ file paths, error text, commands and screenshots' captions, then confirm with
 | `area:web` | `web/`, the web dashboard on desktop. |
 | `area:mobile` | The web dashboard on a phone: touch, mobile toolbar, safe-area, mobile drawers. |
 | `area:server` | `src/server/`, the HTTP and WebSocket API behind `aoe serve`: endpoints, auth, profile and settings writes. |
-| `area:agents` | `src/agents.rs`, `src/acp/`, `src/hooks/`, status detection, agent and plugin integrations. |
-| `area:docker` | `src/containers/`, `docker/`, sandboxing and images. |
-| `area:core` | `src/session/`, `src/daemon/`, `src/tmux/`, `src/git/`, `src/process/`, `src/plugin/`: session, storage, worktree and lifecycle logic shared by every surface. |
+| `area:agents` | `aoe-core/src/agents.rs`, `aoe-core/src/acp/`, `aoe-core/src/hooks/`, status detection, agent and plugin integrations. |
+| `area:docker` | `aoe-core/src/containers/`, `docker/`, sandboxing and images. |
+| `area:core` | `aoe-core/src/session/`, `aoe-core/src/daemon/`, `aoe-core/src/tmux/`, `aoe-core/src/git/`, `aoe-core/src/process/`, `aoe-core/src/plugin/`: session, storage, worktree and lifecycle logic shared by every surface. |
 | `area:infra` | CI, release, packaging, build, test harness, dependencies. |
 | `area:docs` | `docs/`, `website/`, README. |
 

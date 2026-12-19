@@ -1,6 +1,6 @@
 //! `agent-of-empires list` command implementation
 
-use crate::session::SessionScope;
+use aoe_core::session::SessionScope;
 use clap::{Args, ValueEnum};
 use serde::Serialize;
 
@@ -69,17 +69,17 @@ pub(crate) struct SessionJson {
     pub(crate) command: String,
     pub(crate) profile: String,
     pub(crate) state: &'static str,
-    pub(crate) created_at: crate::time::Timestamp,
+    pub(crate) created_at: aoe_core::time::Timestamp,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) trashed_at: Option<crate::time::Timestamp>,
+    pub(crate) trashed_at: Option<aoe_core::time::Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) archived_at: Option<crate::time::Timestamp>,
+    pub(crate) archived_at: Option<aoe_core::time::Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) ignored_at: Option<crate::time::Timestamp>,
+    pub(crate) ignored_at: Option<aoe_core::time::Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) snoozed_until: Option<crate::time::Timestamp>,
+    pub(crate) snoozed_until: Option<aoe_core::time::Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) pinned_at: Option<crate::time::Timestamp>,
+    pub(crate) pinned_at: Option<aoe_core::time::Timestamp>,
     pub(crate) workspace_repos: Vec<WorkspaceRepoJson>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) worktree: Option<WorktreeJson>,
@@ -109,7 +109,9 @@ pub(crate) struct WorktreeJson {
 /// Whether session scopes are expected, decided without calling systemd, so
 /// `aoe list` never waits on it.
 pub(crate) fn systemd_scopes_active() -> bool {
-    crate::process::systemd::scopes_expected(crate::session::Config::load_or_warn().systemd.enabled)
+    aoe_core::process::systemd::scopes_expected(
+        aoe_core::session::Config::load_or_warn().systemd.enabled,
+    )
 }
 
 /// Refuse an incomplete single-profile listing.
