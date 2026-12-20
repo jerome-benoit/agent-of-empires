@@ -1,0 +1,34 @@
+name: ACP idle retirement qualification
+on:
+  push:
+    branches: [ci/5177-idle-3740c0a4]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm exact main and test-only delta
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 3740c0a4c28b7eab0390f0dd9db2150be4621889
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/isolated-5177-idle.yml' ':!src/acp/supervisor/teardown.rs'
+          cargo fmt --all --check
+      - name: Verify retirement, admission and idle activity
+        run: |
+          set -euo pipefail
+          filters=(acp::supervisor::teardown::tests:: acp_reconciler::idle::tests:: acp::runner_lifecycle::tests:: an_event_the_drain_took_voids_an_idle_stop_before_it_has_a_seq rest_user_stop_fences_prebirth_launch_before_http_cancellation late_assigned_frame_preserves_acknowledged_stop_and_selected_store explicit_resume_cannot_consume_a_newer_native_stop native_registration_rejects_stopped_and_superseded_births_before_agent_spawn)
+          cargo test --locked --lib -- "${filters[@]}" --nocapture | tee "$RUNNER_TEMP/qualification.log"
+          for test in idle_retirement_refuses_busy_and_then_stale_activity reaper_stops_only_an_idle_running_epoch a_wait_armed_during_the_check_voids_the_idle_stop "${filters[@]:3}"; do
+            grep -Fq "::$test ... ok" "$RUNNER_TEMP/qualification.log"
+          done
