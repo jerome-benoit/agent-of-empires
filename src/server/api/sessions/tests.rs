@@ -2477,12 +2477,16 @@ mod restored_shell_recovery {
         }
 
         async fn refuse_move(&self, witness: &str) -> axum::response::Response {
-            assert_response_status(
-                self.request_move(witness, true).await,
-                StatusCode::CONFLICT,
-                "refuse shell move",
-            )
-            .await
+            let capture = crate::session::test_support::LogCapture::start();
+            let response = self.request_move(witness, true).await;
+            if response.status() != StatusCode::CONFLICT {
+                eprintln!(
+                    "move refusal trace: {}\n{}",
+                    capture.contents(),
+                    crate::tmux::test_helpers::server_state()
+                );
+            }
+            assert_response_status(response, StatusCode::CONFLICT, "refuse shell move").await
         }
 
         fn send_command(&self, command: &str) -> anyhow::Result<()> {

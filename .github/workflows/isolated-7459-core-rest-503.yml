@@ -1,0 +1,38 @@
+name: Isolated 7459 core-rest 503 diagnosis
+on:
+  push:
+    branches: [ci/7459-core-rest-d211895a]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm parent and reproduce core-rest temp root
+        run: |
+          test "$(git rev-parse HEAD^)" = d211895ae4e672035df10993443037a525304ccf
+          git diff --exit-code HEAD^ HEAD -- . ':!.github/workflows/isolated-7459-core-rest-503.yml' ':!src/server/api/sessions/tests.rs'
+          mkdir -p /tmp/aoe-real
+          ln -sfn /tmp/aoe-real /tmp/aoe-link
+          echo 'TMPDIR=/tmp/aoe-link' >> "$GITHUB_ENV"
+          tmux -V
+      - name: Exercise receipt refusal in separate processes
+        run: |
+          set -euo pipefail
+          bin=$(cargo test --locked --lib --no-run --message-format=json | jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable!=null)|.executable' | tail -1)
+          test -x "$bin"
+          for i in $(seq 1 32); do
+            echo "attempt=$i TMPDIR=$TMPDIR"
+            "$bin" --exact server::api::sessions::tests::restored_shell_recovery::moves_renamed_row_shell_and_replays_its_receipt --nocapture | tee "$RUNNER_TEMP/receipt.log"
+            grep -q 'test result: ok\. 1 passed; 0 failed' "$RUNNER_TEMP/receipt.log"
+          done
