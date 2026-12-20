@@ -1,0 +1,39 @@
+name: Isolated 7459 main reconciliation
+on:
+  push:
+    branches: [ci/7459-sync-1914149]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Verify the exact candidate
+        run: |
+          test "$(git rev-parse HEAD^)" = d211895ae4e672035df10993443037a525304ccf
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/isolated-7459-sync-1914149.yml
+          tmux -V
+      - name: Test daemon admission and shell recovery
+        run: |
+          set -euo pipefail
+          for filter in restored_shell terminal_start ensure_agent_confirms_the_foreground_process_not_the_hook; do
+            log="$RUNNER_TEMP/$filter.log"
+            cargo test --locked --lib "$filter" -- --nocapture | tee "$log"
+            grep -Eq 'test result: ok\. [1-9][0-9]* passed; 0 failed' "$log"
+          done
+      - name: Test the actual TUI and CLI paths
+        run: |
+          set -euo pipefail
+          cargo test --locked --test e2e live_send_unknown_status_e2e -- --nocapture | tee "$RUNNER_TEMP/recovery-e2e.log"
+          grep -q 'test result: ok\. 2 passed; 0 failed' "$RUNNER_TEMP/recovery-e2e.log"
+          ! grep -qi 'skipping' "$RUNNER_TEMP/recovery-e2e.log"
