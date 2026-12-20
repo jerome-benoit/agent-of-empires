@@ -2376,6 +2376,43 @@ mod tests {
     }
 
     #[test]
+    fn integration_loss_and_request_error_remain_distinct_until_assignment() {
+        let mut state = applied([
+            Event::IntegrationLost {
+                reason: IntegrationLostReason::ProxyExited,
+            },
+            Event::PromptRuntimeError {
+                message: "request rejected".into(),
+                evidence: Some(crate::session::OperationErrorEvidence::new(
+                    crate::session::ErrorEvidenceSource::LocalPromptResult,
+                    crate::session::ErrorOperation::Prompt,
+                )),
+            },
+            Event::Stopped {
+                reason: "prompt_rejected".into(),
+                initiator: None,
+            },
+        ]);
+        assert_eq!(state.sidebar_phase, SidebarPhase::PromptFailedDisconnected);
+        assert!(matches!(
+            state.integration_lost,
+            Some(IntegrationLostReason::ProxyExited)
+        ));
+        assert!(state.operation_error.is_some());
+        assert!(state.startup_error.is_none());
+
+        state
+            .apply_event(
+                state.last_seq + 1,
+                Event::AcpSessionAssigned {
+                    acp_session_id: "new-connection".into(),
+                },
+            )
+            .unwrap();
+        assert!(state.integration_lost.is_none());
+    }
+
+    #[test]
     fn failed_operation_metadata_replays_without_erasing_owned_state() {
         use crate::session::{
             ErrorEvidenceSource, ErrorOperation, OperationErrorEvidence, RuntimeEvidence,

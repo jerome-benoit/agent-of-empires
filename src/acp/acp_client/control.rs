@@ -1502,6 +1502,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn control_loss_reports_a_proxy_hello_validated_after_eof() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (control, listener) = bind(&tmp);
+        let fake = tokio::spawn(async move {
+            let mut peer = accept_hello(
+                &listener,
+                "late",
+                control_protocol::CONTROL_PROTOCOL_VERSION,
+            )
+            .await;
+            assert!(matches!(
+                control_protocol::read_frame(&mut peer).await.unwrap(),
+                Some(ControlBody::Attach { .. })
+            ));
+        });
+        let (client, _crate_side) =
+            connect(&control, "late", Arc::new(TerminalClaim::new()), false)
+                .await
+                .unwrap();
+        fake.await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), client.disconnected.cancelled())
+            .await
+            .expect("reader must observe control EOF");
+        let loss = client.loss_handle();
+        assert!(!loss.get().expect("loss already recorded").proxied);
+        client.mark_proxied();
+        assert!(loss.get().expect("same loss remains recorded").proxied);
+    }
+
+    #[tokio::test]
     async fn attached_session_prompt_errors_reset_tear_down_or_end_the_turn() {
         use crate::acp::acp_client::AcpClient;
         use crate::acp::state::AcpSessionId;

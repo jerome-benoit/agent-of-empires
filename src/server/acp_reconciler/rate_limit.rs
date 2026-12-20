@@ -948,9 +948,17 @@ mod tests {
                 "{label}: a queued prompt must leave the park standing"
             );
             let mut attempted: HashSet<String> = [id.clone()].into();
+            let spent_before = state.acp_event_store.rate_limit_redelivery_streak(&id);
 
             let released = reap_rate_limit_resumes(&state, &mut attempted, &HashSet::new()).await;
 
+            if breadcrumbs == 0 {
+                assert_eq!(
+                    state.acp_event_store.rate_limit_redelivery_streak(&id),
+                    spent_before,
+                    "{label}: refused automatic admission must leave the budget unchanged"
+                );
+            }
             assert_eq!(pending_turn(&state, &id).await, kept, "{label}");
             assert_eq!(
                 auto_resumed_breadcrumbs(&state, &id),

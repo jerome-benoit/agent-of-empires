@@ -88,6 +88,11 @@ impl TurnTracker {
     }
 
     #[cfg(any(test, debug_assertions))]
+    pub fn is_stopping(&self, identity: TurnIdentity) -> bool {
+        self.holds(identity)
+    }
+
+    #[cfg(any(test, debug_assertions))]
     pub fn is_cancelling(&self, identity: TurnIdentity) -> bool {
         *self.live() == Some((identity, Phase::Cancelling))
     }

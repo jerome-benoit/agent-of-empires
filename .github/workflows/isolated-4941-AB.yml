@@ -1,0 +1,34 @@
+name: Qualify A and B on main
+on:
+  push:
+    branches: [ci/4941-ab-cbf5001c]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: ./.github/actions/rust-toolchain
+      - name: Confirm baseline
+        run: |
+          base=cbf5001c80d1e9a5a91ed4c0ffb2eae4b1098f35
+          git merge-base --is-ancestor "$base" HEAD
+          git diff --stat "$base" HEAD
+      - name: Validate A and B
+        run: |
+          set -euo pipefail
+          a=(request_error_then_eof_survives_public_event_backpressure correlated_config_result_survives_eof_while_public_queue_is_full control_loss_reports_a_proxy_hello_validated_after_eof integration_loss_and_request_error_remain_distinct_until_assignment conditional_stop_loses_authority_before_retirement a_delivered_receipt_cannot_wake_a_subsequently_stopped_scope only_a_prompt_queued_after_the_park_supersedes_the_continuation unrecoverable_loss_after_a_queued_completion_publishes_one_terminal control_channel_loss_reattaches_only_a_verified_live_runner stop_cancelling_the_launch_after_admission_refuses_the_prompt no_revive_refuses_a_stopped_or_dormant_worker_without_side_effects an_owed_rate_limit_stop_is_stored_before_the_continuation_is_chosen rate_limit_redelivery_streak_survives_retention_and_budget_loss)
+          b=(idle_retirement_refuses_busy_and_then_stale_activity reaper_stops_only_an_idle_running_epoch a_wait_armed_during_the_check_voids_the_idle_stop an_event_the_drain_took_voids_an_idle_stop_before_it_has_a_seq rest_user_stop_fences_prebirth_launch_before_http_cancellation late_assigned_frame_preserves_acknowledged_stop_and_selected_store explicit_resume_cannot_consume_a_newer_native_stop native_registration_rejects_stopped_and_superseded_births_before_agent_spawn)
+          cargo test --locked --lib -- "${a[@]}" "${b[@]}" acp::supervisor::teardown::tests:: acp_reconciler::idle::tests:: acp::runner_lifecycle::tests:: --nocapture | tee "$RUNNER_TEMP/results"
+          for test in "${a[@]}" "${b[@]}"; do
+            grep -Fq "::$test ... ok" "$RUNNER_TEMP/results" || { echo "Missing $test"; exit 1; }
+          done
