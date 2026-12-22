@@ -169,6 +169,42 @@ impl HomeView {
         self.presentation_ready && self.presented_rows == Some(self.rows_paint())
     }
 
+    pub(in crate::tui) fn trace_5141_click(
+        &self,
+        phase: &str,
+        mouse: &crossterm::event::MouseEvent,
+    ) {
+        use crossterm::event::{MouseButton, MouseEventKind};
+        use std::io::Write;
+
+        if !matches!(
+            mouse.kind,
+            MouseEventKind::Down(MouseButton::Left) | MouseEventKind::Up(MouseButton::Left)
+        ) {
+            return;
+        }
+        let Some(path) = std::env::var_os("AOE_5141_CLICK_TRACE") else {
+            return;
+        };
+        let row = self.resolve_row_to_index(mouse.column, mouse.row);
+        let target = row.and_then(|index| match &self.flat_items[index] {
+            Item::Session { id, .. } => Some(id.as_str()),
+            _ => None,
+        });
+        if let Ok(mut trace) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(
+                trace,
+                "{phase} {:?} cell=({}, {}) presented={} revision={} acknowledged={:?} rows_ready={} target={target:?} live={}",
+                mouse.kind, mouse.column, mouse.row, self.presentation_ready, self.rows_revision,
+                self.presented_rows.as_ref().map(|paint| paint.revision), self.rows_presented(), self.live_send.is_some(),
+            );
+        }
+    }
+
     pub(super) fn set_view_mode(&mut self, mode: ViewMode) {
         if self.view_mode != mode {
             self.invalidate_rows();

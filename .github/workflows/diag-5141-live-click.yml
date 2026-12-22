@@ -1,0 +1,63 @@
+name: 5141 live-click routing evidence
+on:
+  push:
+    branches: [diag/5141-live-click]
+permissions:
+  contents: read
+jobs:
+  trace:
+    if: github.repository == 'jerome-benoit/agent-of-empires'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: '2'
+      CARGO_INCREMENTAL: '0'
+      AOE_REQUIRE_LOCAL_NETWORK_TESTS: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '22'
+      - name: Record input revision and runtime
+        run: |
+          test "$(git rev-parse HEAD^)" = b5ec847165fbfeb97326ba1687823c5582024c55
+          test "$(git rev-parse HEAD^^{tree})" = 88b6b99951a793cb5ba15e4bd014f5cf78ffb44a
+          command -v tmux || { sudo apt-get update && sudo apt-get install -y tmux; }
+          tmux -V
+          rustc --version
+      - name: Build only the web E2E binary
+        run: |
+          out="$RUNNER_TEMP/live-click"
+          mkdir -p "$out"
+          timeout 28m cargo test --locked -p agent-of-empires --features web --test e2e --no-run --message-format=json > "$out/build.jsonl"
+          jq -er 'select(.reason=="compiler-artifact" and .target.name=="e2e" and .executable!=null)|.executable' "$out/build.jsonl" > "$out/executable"
+          test "$(wc -l < "$out/executable")" -eq 1
+      - name: Observe the unchanged click scenario with two neighboring tests
+        run: |
+          out="$RUNNER_TEMP/live-click"
+          bin=$(cat "$out/executable")
+          for attempt in $(seq 1 16); do
+            export AOE_5141_CLICK_TRACE="$out/$attempt.trace"
+            status=0
+            timeout 65s "$bin" --test-threads=3 --nocapture --exact \
+              live_clicks::clicks_enter_move_keep_and_leave_live_mode \
+              live_clicks::resting_on_a_row_previews_its_pane_until_a_key \
+              clipboard::active_preview_copy_keeps_input_responsive_with_hung_helpers \
+              > "$out/$attempt.log" 2>&1 || status=$?
+            printf 'attempt=%s status=%s\n' "$attempt" "$status" | tee -a "$out/status.log"
+            if [[ ! -s "$AOE_5141_CLICK_TRACE" || "$status" != 0 ]]; then
+              cat "$out/$attempt.log"
+              if [[ -f "$AOE_5141_CLICK_TRACE" ]]; then cat "$AOE_5141_CLICK_TRACE"; fi
+              exit 1
+            fi
+          done
+          cat "$out/1.trace"
+      - uses: actions/upload-artifact@v7.0.2
+        if: ${{ always() }}
+        with:
+          name: live-click-routing
+          path: ${{ runner.temp }}/live-click/
+          retention-days: 7

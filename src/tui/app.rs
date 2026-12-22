@@ -987,8 +987,14 @@ impl App {
             tokio::select! {
                 event = self.event_stream.as_mut().expect("event_stream missing").next() => {
                     // Keys reach the view before the next draw, so no dialog is promoted here.
+                    if let Some(Ok(Event::Mouse(mouse))) = &event {
+                        self.home.trace_5141_click("decoded-before-feed", mouse);
+                    }
                     if self.home.apply_session_feed_before_input() {
                         self.needs_redraw = true;
+                    }
+                    if let Some(Ok(Event::Mouse(mouse))) = &event {
+                        self.home.trace_5141_click("decoded-after-feed", mouse);
                     }
                     self.home.enforce_trash_read_only();
                     if self.home.selected_is_trashed() {
@@ -1106,6 +1112,7 @@ impl App {
                                                 super::terminal_output::request_redraw();
                                             }
                                             Event::Mouse(mouse) => {
+                                                self.home.trace_5141_click("deferred-route", &mouse);
                                                 if !self.home.presentation_ready { continue; }
                                                 let hit_list = self.home.hit_list(mouse.column, mouse.row);
                                                 let hit_preview = self.home.hit_preview(mouse.column, mouse.row);
@@ -1180,6 +1187,7 @@ impl App {
                             continue;
                         }
                         Some(Ok(Event::Mouse(mouse))) => {
+                            self.home.trace_5141_click("normal-route", &mouse);
                             if !self.home.presentation_ready { continue; }
                             if !matches!(mouse.kind, MouseEventKind::Moved) {
                                 crate::session::write_tui_activity();
@@ -1373,9 +1381,15 @@ impl App {
                                     None
                                 } else if hit_list {
                                     let _ = self.home.clear_preview_selection();
+                                    self.home.trace_5141_click("list-before", &mouse);
                                     let action = self
                                         .home
                                         .handle_click(mouse.column, mouse.row);
+                                    self.home.trace_5141_click(if action.is_some() {
+                                        "list-returned-action"
+                                    } else {
+                                        "list-returned-none"
+                                    }, &mouse);
                                     self.draw(terminal)?;
                                     action
                                 } else if self.home.clear_preview_selection() || left_live {

@@ -27,6 +27,10 @@ fn clicks_enter_move_keep_and_leave_live_mode() {
     const STARTUP: Duration = Duration::from_secs(30);
     const LIVE: &str = "\u{25cf} LIVE ";
     let mut h = TuiTestHarness::new("live_clicks");
+    let trace = std::env::var_os("AOE_5141_CLICK_TRACE");
+    if let Some(path) = trace.as_ref() {
+        h.set_env("AOE_5141_CLICK_TRACE", path);
+    }
     let bin = h.install_path_command("fake-agent");
     write_executable(
         &bin.join("fake-agent"),
@@ -58,6 +62,12 @@ fn clicks_enter_move_keep_and_leave_live_mode() {
     h.send_keys("Escape");
 
     let (col, row) = cell_of(&h, "Beta");
+    if trace.is_some() {
+        println!(
+            "fixture sends Beta Down/Up at one-based ({col}, {row})\n{}",
+            h.capture_screen()
+        );
+    }
     h.send_mouse_click(0, col, row);
     h.wait_for_timeout("LIVE \u{2192}  Beta", STARTUP);
 
