@@ -366,7 +366,7 @@ impl Session {
                 *shared.cancel_deadline.lock().unwrap() = None;
                 shared.prompt_in_flight.store(true, Ordering::Release);
                 if !native || !shared.ingress.autonomous_negotiated() {
-                    shared.between_prompt.reset_for_prompt();
+                    shared.between_prompt.reset_for_prompt(native);
                     *shared.native_idle.lock().unwrap() = Default::default();
                 }
                 clear_captured_rejections(&shared.rate_limit_rejections);

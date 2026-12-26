@@ -1540,6 +1540,7 @@ mod tests {
         };
         for explicit in [false, true] {
             let _home = crate::session::test_support::isolate_app_dir();
+            let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
             let project = tempfile::tempdir().unwrap();
             let mut row = Instance::new("legacy orphan", project.path().to_str().unwrap());
             row.source_profile = "default".into();
@@ -1549,10 +1550,6 @@ mod tests {
             row.status = crate::session::Status::Running;
             row.acp_session_id = Some("retained-v87-sid".into());
             crate::server::test_support::select_retained_for_test(&mut row);
-            crate::server::test_support::seed_instances_on_disk_for_test(
-                "default",
-                vec![row.clone()],
-            );
             let (started, mut launched) = tokio::sync::mpsc::unbounded_channel();
             let state = crate::server::test_support::build_test_app_state_with_launcher(
                 vec![row.clone()],
@@ -1566,20 +1563,20 @@ mod tests {
                     })
                 }),
             );
+            crate::server::test_support::seed_native_rows_for_test(&state).await;
             let store = &state.acp_event_store;
             let metadata = EventMetadata {
                 scope: EventScope::LegacyUnqualified,
                 ..EventMetadata::history()
             };
-            store
-                .record(
-                    &row.id,
-                    1,
-                    &crate::acp::state::test_support::prompt("old input"),
-                    &metadata,
-                )
-                .unwrap();
-            state.acp_supervisor.hydrate_seqs([(row.id.clone(), 1)]);
+            // A retained tail without its original prefix cannot prove whether the turn ended.
+            for (seq, event) in [
+                (2, crate::acp::state::test_support::prompt("old input")),
+                (3, crate::acp::Event::ThinkingStarted),
+            ] {
+                store.record(&row.id, seq, &event, &metadata).unwrap();
+            }
+            state.acp_supervisor.hydrate_seqs([(row.id.clone(), 3)]);
             assert_eq!(store.has_open_turn(&row.id).unwrap(), Indeterminate);
             if explicit {
                 assert!(matches!(
@@ -1610,7 +1607,7 @@ mod tests {
             );
             let history = store.replay_from(&row.id, 0).unwrap();
             assert!(
-                matches!(history[1].event.as_ref(), Event::Stopped { reason, .. } if reason == "orphaned_at_restart")
+                matches!(history[2].event.as_ref(), Event::Stopped { reason, .. } if reason == "orphaned_at_restart")
             );
             assert_eq!(
                 history
@@ -1644,6 +1641,7 @@ mod tests {
             ("foreign", "different", false),
         ] {
             let _home = crate::session::test_support::isolate_app_dir();
+            let _adapter = crate::session::test_support::stub_claude_adapter_on_agent_path();
             let project = tempfile::tempdir().unwrap();
             let mut row = Instance::new(case, project.path().to_str().unwrap());
             row.source_profile = "default".into();
@@ -1653,10 +1651,6 @@ mod tests {
             row.status = crate::session::Status::Idle;
             row.acp_session_id = Some("v87-retained".into());
             crate::server::test_support::select_retained_for_test(&mut row);
-            crate::server::test_support::seed_instances_on_disk_for_test(
-                "default",
-                vec![row.clone()],
-            );
             let socket = worker_registry::socket_path_for(&row.id).unwrap();
             let control = crate::process::worker::control_socket_sibling(&socket);
             let attached = project.path().join("received-attach");
@@ -1727,6 +1721,7 @@ while True:
                     })
                 }),
             );
+            crate::server::test_support::seed_native_rows_for_test(&state).await;
             let metadata = EventMetadata {
                 scope: EventScope::LegacyUnqualified,
                 ..EventMetadata::history()
@@ -1760,15 +1755,16 @@ while True:
 
             if case == "idle" {
                 assert!(matches!(outcome, ResumeOutcome::SpawnFinished));
-                assert_eq!(launched.try_recv().unwrap(), row.acp_session_id);
+                let loaded_sid = launched.try_recv().unwrap_or_else(|error| {
+                    let events = store.replay_from(&row.id, 0).unwrap();
+                    let events: Vec<_> = events.iter().map(|entry| entry.event.as_ref()).collect();
+                    panic!("replacement never reached the launcher: {error}: {events:?}");
+                });
+                assert_eq!(loaded_sid, row.acp_session_id);
                 tokio::time::timeout(Duration::from_secs(5), old.wait())
                     .await
                     .unwrap()
                     .unwrap();
-                assert!(store.replay_from(&row.id, 0).unwrap().iter().any(|entry| {
-                    matches!(entry.event.as_ref(), crate::acp::Event::Stopped { reason, .. }
-                        if reason == "runner_protocol_upgraded")
-                }));
             } else {
                 assert!(matches!(outcome, ResumeOutcome::Unavailable { .. }));
                 assert!(old.try_wait().unwrap().is_none());

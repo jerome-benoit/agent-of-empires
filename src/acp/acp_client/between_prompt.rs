@@ -118,12 +118,16 @@ struct TrackerState {
 }
 
 impl TrackerState {
-    /// Clears everything except the timestamp, which only matters once armed.
+    fn reset_idle_signals(&mut self) {
+        self.active = false;
+        self.cost_seen = false;
+        self.wake_at = 0;
+        self.off_protocol = false;
+    }
+
     fn reset(&mut self) {
-        *self = Self {
-            last_lifecycle_at: self.last_lifecycle_at,
-            ..Self::default()
-        };
+        self.reset_idle_signals();
+        self.tools.clear();
     }
 }
 
@@ -237,9 +241,14 @@ impl BetweenPromptTracker {
         }
     }
 
-    /// A real prompt supersedes any tracked agent-initiated turn.
-    pub(super) fn reset_for_prompt(&self) {
-        self.state().reset();
+    /// A new prompt supersedes inferred signals, not Native custody of open tools.
+    pub(super) fn reset_for_prompt(&self, native: bool) {
+        let mut state = self.state();
+        if native {
+            state.reset_idle_signals();
+        } else {
+            state.reset();
+        }
     }
 
     /// When the idle watchdog should fire, clear all tracking (so a stale wake
@@ -251,8 +260,8 @@ impl BetweenPromptTracker {
         leased: bool,
         subagents_active: bool,
     ) -> Option<bool> {
-        let busy = self.work_state().is_busy() || leased;
         let mut state = self.state();
+        let busy = !state.tools.is_empty() || !self.bg_agents.is_empty() || leased;
         let fire = between_prompt_should_fire(
             state.active,
             now_ms,
@@ -412,7 +421,7 @@ mod tests {
             assert_eq!(claim.current_turn(), failed_turn);
             if explicit_prompt {
                 claim.begin_turn();
-                tracker.reset_for_prompt();
+                tracker.reset_for_prompt(false);
             } else {
                 claim.clear_failed_outcome();
             }

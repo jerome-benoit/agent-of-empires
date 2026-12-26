@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { test, expect } from "../../helpers/liveTest";
+import { test, recordedTest, expect } from "../../helpers/liveTest";
 import {
   chunk,
   endTurn,
@@ -137,13 +137,9 @@ test("a removed plan and /clear drop the PlanStrip and the sidebar PlanProgressM
   await expectNoPlan();
 });
 
-test.describe("retained operation error", () => {
-  test.use({ video: "on" });
-
-  test("request refusal preserves the real Native owner, retained diagnostic, and explicit retry", async ({
-    page,
-    spawnServe,
-  }) => {
+recordedTest(
+  "request refusal preserves the real Native owner, retained diagnostic, and explicit retry",
+  async ({ page, spawnServe }) => {
     const diagnostic = "Provider refused this request";
     const continued = "The next explicit request used the same native conversation.";
     const { serve, sessionId } = await startAcpSession(spawnServe, {
@@ -247,5 +243,5 @@ test.describe("retained operation error", () => {
       ),
       contentType: "application/json",
     });
-  });
-});
+  },
+);

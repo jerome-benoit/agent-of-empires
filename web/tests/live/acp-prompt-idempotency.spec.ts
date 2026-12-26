@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { appDirFor, resolveAoeBinary, seedSessionViaAoeAdd } from "../helpers/aoeServe";
-import { test, expect, type ServeHandle } from "../helpers/liveTest";
+import { test, recordedTest, expect, type ServeHandle } from "../helpers/liveTest";
 import {
   HOLD,
   chunk,
@@ -131,10 +131,9 @@ test("a lost prompt reply leaves one busy queue row and the drained ID cannot co
   expect(agentPrompts(serve)).toEqual(["start busy turn", "edited before replay", witness.text]);
 });
 
-test.describe("expired queue attachment", () => {
-  test.use({ video: "on" });
-
-  test("explains the expired prompt and delivers the following one", async ({ page, spawnServe }, testInfo) => {
+recordedTest(
+  "an expired queue attachment explains the rejection and lets the next prompt run",
+  async ({ page, spawnServe }, testInfo) => {
     const { serve, sessionId } = await startAcpSession(spawnServe, {
       title: "Expired attachment",
       fakeAcpScript: {
@@ -192,8 +191,8 @@ test.describe("expired queue attachment", () => {
     await testInfo.attach("expired-queue-attachment", { path: capture, contentType: "image/png" });
     await page.getByRole("button", { name: "Dismiss rejected prompt" }).click();
     await expect(reason).toHaveCount(0);
-  });
-});
+  },
+);
 
 test("a lost direct reply and a Daemon restart still produce one Agent turn per ID", async ({ spawnServe }) => {
   const { serve, sessionId } = await startAcpSession(spawnServe, {
