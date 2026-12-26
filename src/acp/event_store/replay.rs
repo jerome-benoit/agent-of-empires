@@ -624,6 +624,8 @@ mod tests {
             let events = (1..=1023).map(|seq| match seq {
                 1..=996 => Event::AcpSessionAssigned {
                     acp_session_id: "a".into(),
+                    connection_ready: false,
+                    native_subject: None,
                 },
                 997 => approval("a"),
                 998 => elicitation("q"),
@@ -662,7 +664,7 @@ mod tests {
                 entered
                     .recv_timeout(std::time::Duration::from_secs(5))
                     .unwrap();
-                let pairs = || seqs(&store.try_replay_through("s", 996, 1002).unwrap());
+                let pairs = || seqs(&store.try_replay_through_on(None, "s", 996, 1002).unwrap());
                 if answered {
                     assert_eq!(pairs(), [997, 998, 1001, 1002]);
                 }
@@ -694,10 +696,20 @@ mod tests {
         let checkpoint = store.load_checkpoint("s").unwrap().last_seq;
         let through = checkpoint + CHECKPOINT_INTERVAL;
         store
-            .record("s", checkpoint + 1, &agent_chunk("y"))
+            .record(
+                "s",
+                checkpoint + 1,
+                &agent_chunk("y"),
+                &EventMetadata::history(),
+            )
             .unwrap();
         store
-            .record("s", through + 1, &approval_resolved("a"))
+            .record(
+                "s",
+                through + 1,
+                &approval_resolved("a"),
+                &EventMetadata::history(),
+            )
             .unwrap();
 
         let fold = std::thread::scope(|scope| {
@@ -709,7 +721,7 @@ mod tests {
                 .unwrap();
             store.delete_session("s");
             cache.forget("s");
-            assert!(store.replay_from("s", 0).is_empty());
+            assert!(store.replay_from("s", 0).unwrap().is_empty());
             release.send(()).unwrap();
             reader.join().unwrap()
         });

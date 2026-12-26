@@ -1847,6 +1847,4 @@ mod tests {
             assert!(terminal.metadata.operation.is_none() && terminal.metadata.native_prompt_id.is_none());
         })).await;
     }
-
-    }
 }
