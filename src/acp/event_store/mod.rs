@@ -54,6 +54,7 @@ pub use attachments::AttachmentBlob;
 pub use checkpoint::{CheckpointHead, CheckpointWrite, StoredCheckpoint};
 pub use rate_limit::{RateLimitPark, ResetProvenance};
 pub use replay::last_replay_gap_end;
+pub(super) use replay::ControlReplay;
 pub use replay::{cursor_evicted, cursor_outside_retained, ReplayPage, ReplaySnapshot};
 pub use search::ContentHit;
 pub use transcript_checkpoint::TRANSCRIPT_RUNGS_KEPT;
@@ -1522,6 +1523,7 @@ pub mod test_support {
     pub enum RetainedReadStage {
         Snapshot,
         BeforeDecode,
+        Through(u64),
     }
 
     pub struct RetainedReadGate {
