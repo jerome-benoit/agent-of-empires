@@ -159,7 +159,7 @@ recordedTest(
         },
       ],
     });
-    expect(result.status()).toBe(202);
+    expect(result.status).toBe(202);
     const queued = (await result.json()) as { disposition: string; queued_id: string };
     expect(queued).toMatchObject({ disposition: "queued", queued_id: expect.any(String) });
     const api = driver(serve, sessionId);
