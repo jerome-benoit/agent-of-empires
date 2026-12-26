@@ -1031,12 +1031,20 @@ pub async fn delete_session(
                 }
                 tracing::error!(target: "http.api.sessions", session = %id, %error, "purge failed");
                 return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(serde_json::json!({"error": "deletion_failed", "message": error.to_string()})),
-            )
-                .into_response();
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(serde_json::json!({"error": "deletion_failed", "message": error.to_string()})),
+                )
+                    .into_response();
             }
         };
+        if matches!(outcome, PurgeOutcome::Deleted { .. }) {
+            let state = state.clone();
+            let id = id.clone();
+            let work = state.runtime.work.clone();
+            work.spawn("server.push_clear_session", async move {
+                crate::server::push::fire_clear_push(state, &format!("session-{}", id), &id).await;
+            });
+        }
         let snapshot = match state.runtime.publish(&state).await {
             Ok(snapshot) => snapshot,
             Err(error) => {

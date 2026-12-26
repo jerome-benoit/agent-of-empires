@@ -358,6 +358,7 @@ fn initial_reset_is_held(inst: &Instance, turn_key: &str) -> bool {
 
 /// `error_code` of a plugin turn whose mode is refused: see [`SendTurnError::mode_refusal`].
 const MODE_NOT_APPLIED: &str = "mode_not_applied";
+const QUEUED_ATTACHMENTS_EXPIRED: &str = "queued_attachments_expired";
 
 fn has_unconfirmed_queued_prompt(inst: &Instance) -> bool {
     inst.prompt_receipts.is_some()
@@ -554,13 +555,15 @@ fn queue_drain_batch<'a>(
         })
         .count();
     let sub = &queue[..fits.max(1)];
-    let combined = sub
-        .iter()
+    (sub, combine_queued_text(sub))
+}
+
+fn combine_queued_text(rows: &[QueuedPromptEntry]) -> String {
+    rows.iter()
         .map(|e| e.text.as_str())
         .filter(|t| !t.is_empty())
         .collect::<Vec<_>>()
-        .join("\n\n");
-    (sub, combined)
+        .join("\n\n")
 }
 
 pub(crate) struct NativeControlObservation {
@@ -4573,7 +4576,7 @@ let idle_dormant = was_idle_dormant || row.is_idle_dormant();
             return false;
         }
 
-        let (caller, queue) = {
+        let (caller, mut queue) = {
             let instances = self.instances.read().await;
             let Some(inst) = instances.iter().find(|i| i.id == id) else {
                 return false;
@@ -4626,7 +4629,71 @@ let idle_dormant = was_idle_dormant || row.is_idle_dormant();
         let Some(classified) = self.agent_profile(id, None).await else {
             return false;
         };
-        let (sub, combined) = queue_drain_batch(&queue, &classified.execution);
+        let mut first = 0;
+        let (sub, combined, attachments) = loop {
+            let (batch, combined) = queue_drain_batch(&queue[first..], &classified.execution);
+            let batch_len = batch.len();
+            if batch_len == 0 {
+                return false;
+            }
+            let store = Arc::clone(&self.acp_event_store);
+            let session_id = id.to_string();
+            let Ok((rows, loaded)) = tokio::task::spawn_blocking(move || {
+                let loaded = (|| {
+                    let mut attachments = Vec::new();
+                    let mut ready = 0;
+                    for row in &queue[first..first + batch_len] {
+                        match store.load_pending_attachments_for_refs(
+                            &session_id,
+                            &row.id,
+                            &row.attachments,
+                        ) {
+                            Ok(blobs) => attachments.extend(blobs),
+                            Err(rusqlite::Error::QueryReturnedNoRows) => break,
+                            Err(error) => return Err(error),
+                        }
+                        ready += 1;
+                    }
+                    Ok((ready, attachments))
+                })();
+                (queue, loaded)
+            })
+            .await
+            else {
+                return false;
+            };
+            queue = rows;
+            let (ready, attachments) = match loaded {
+                Ok(loaded) => loaded,
+                Err(error) => {
+                    tracing::warn!(target: "acp.queue", session = %id, %error, "queued attachments could not be read");
+                    return false;
+                }
+            };
+            if ready != 0 {
+                let sub = &queue[first..first + ready];
+                let combined = if ready == batch_len {
+                    combined
+                } else {
+                    combine_queued_text(sub)
+                };
+                break (sub, combined, attachments);
+            }
+            let row = &queue[first];
+            if !self
+                .reject_queued_rows(
+                    id,
+                    vec![row.id.clone()],
+                    QUEUED_ATTACHMENTS_EXPIRED,
+                    row.text.clone(),
+                    &[],
+                )
+                .await
+            {
+                return false;
+            }
+            first += 1;
+        };
         if classified.execution.is_clear_command(&combined) && control.has_active_background_agent()
         {
             return false;
@@ -4640,25 +4707,6 @@ let idle_dormant = was_idle_dormant || row.is_idle_dormant();
         let origin_session = sub[0].origin_session.clone();
         let origin = sub[0].origin;
         let sent_ids: Vec<String> = sub.iter().map(|e| e.id.clone()).collect();
-        let batch_len = sub.len();
-        let store = Arc::clone(&self.acp_event_store);
-        let session_id = id.to_string();
-        let Ok(Some(attachments)) = tokio::task::spawn_blocking(move || {
-            let mut attachments = Vec::new();
-            for row in queue.into_iter().take(batch_len) {
-                let blobs =
-                    store.load_pending_attachments_for_refs(&session_id, &row.id, &row.attachments);
-                if blobs.len() != row.attachments.len() {
-                    return None;
-                }
-                attachments.extend(blobs);
-            }
-            Some(attachments)
-        })
-        .await
-        else {
-            return false;
-        };
         // An attachment-only batch has empty combined text but real blobs.
         if combined.trim().is_empty() && attachments.is_empty() {
             tracing::warn!(
@@ -4697,26 +4745,8 @@ let idle_dormant = was_idle_dormant || row.is_idle_dormant();
                 // A retry cannot succeed. Retire the rows only once the rejection is stored, so
                 // the prompt text survives a failed write and the next drain retries.
                 tracing::warn!(target: "acp.queue", session = %id, "queued prompts refused: {reason}");
-                if self.acp_supervisor.publish_prompt_rejected(
-                    id,
-                    MODE_NOT_APPLIED,
-                    combined,
-                    &attachments,
-                ) {
-                    if let Err(error) = self.clear_prompt_ids(id, &sent_ids).await {
-                        tracing::warn!(target: "acp.queue", session = %id, "refused queue rows not retired: {error:?}");
-                        self.pending_prompt_outcomes
-                            .lock()
-                            .expect("pending prompt outcomes mutex poisoned")
-                            .insert(
-                                id.to_string(),
-                                PendingPromptOutcome::Ordinary {
-                                    ids: sent_ids.into(),
-                                    receipt: Some(PromptReceipt::Cleared),
-                                },
-                            );
-                    }
-                }
+                self.reject_queued_rows(id, sent_ids, MODE_NOT_APPLIED, combined, &attachments)
+                    .await;
                 return false;
             }
             if !matches!(e, SendTurnError::AgentChanged) {
@@ -4732,6 +4762,40 @@ let idle_dormant = was_idle_dormant || row.is_idle_dormant();
         );
         true
     }
+
+    async fn reject_queued_rows(
+        self: &Arc<Self>,
+        id: &str,
+        ids: Vec<String>,
+        reason: &str,
+        text: String,
+        attachments: &[crate::acp::event_store::AttachmentBlob],
+    ) -> bool {
+        if !self
+            .acp_supervisor
+            .publish_prompt_rejected(id, reason, text, attachments)
+        {
+            return false;
+        }
+        match self.clear_prompt_ids(id, &ids).await {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!(target: "acp.queue", session = %id, "refused queue rows not retired: {error:?}");
+                self.pending_prompt_outcomes
+                    .lock()
+                    .expect("pending prompt outcomes mutex poisoned")
+                    .insert(
+                        id.to_string(),
+                        PendingPromptOutcome::Ordinary {
+                            ids: ids.into(),
+                            receipt: Some(PromptReceipt::Cleared),
+                        },
+                    );
+                false
+            }
+        }
+    }
+
     async fn quota_delivery_allowed(
         &self,
         id: &str,
@@ -10873,6 +10937,67 @@ ready_markers = ["ask anything"]
             assert!(delivered, "{plugin:?}");
             crate::process::worker_registry::delete(id).ok();
         }
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn an_expired_queue_attachment_rejects_only_its_prompt_and_drains_the_next() {
+        let _home = crate::session::test_support::isolate_app_dir();
+        let id = "expired-queue-attachment";
+        let row = structured_idle_row(id, "claude");
+        let service = persisted_queue_service(row.clone());
+        let _live = save_agent_record(id, "claude", true);
+        let prompts = service
+            .acp_supervisor
+            .test_insert_worker_prompt_recording(&row)
+            .await;
+        service.acp_supervisor.test_publish_worker_attached(id);
+        let attachment = crate::daemon::PromptAttachmentRef {
+            id: "expired".into(),
+            kind: crate::daemon::PromptAttachmentKind::Image,
+            mime_type: "image/png".into(),
+            name: Some("expired.png".into()),
+            size: 12,
+        };
+        for (key, text, attachments) in [
+            ("first", "must not send without its file", vec![attachment]),
+            ("second", "send this next", vec![]),
+        ] {
+            service
+                .enqueue_prompt(
+                    id,
+                    key.into(),
+                    text.into(),
+                    attachments,
+                    None,
+                    QueueSender::default(),
+                )
+                .await
+                .unwrap();
+        }
+
+        service.drain_queued_prompts_once(id).await;
+        service.acp_supervisor.test_flush_worker_commands(id).await;
+        let events = service.acp_event_store.replay_from(id, 0).unwrap();
+        let outcomes: Vec<_> = events
+            .iter()
+            .filter_map(|stored| match stored.event.as_ref() {
+                crate::acp::Event::PromptRejected { reason, text, .. } => {
+                    Some((reason.as_str(), text.as_str()))
+                }
+                crate::acp::Event::UserPromptSent { text, .. } => Some(("sent", text.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                (QUEUED_ATTACHMENTS_EXPIRED, "must not send without its file"),
+                ("sent", "send this next"),
+            ]
+        );
+        assert_eq!(*prompts.lock().unwrap(), ["send this next"]);
+        assert!(service.queued_prompts_snapshot(id).await.is_empty());
     }
 
     /// A refused mode keeps the queued attachment with the rejection, for Retry to reload. A

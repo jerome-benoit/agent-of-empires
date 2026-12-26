@@ -596,15 +596,22 @@ async fn submit_prompt_locked(
             let store = Arc::clone(&state.acp_event_store);
             let (session_id, row_id, refs) =
                 (id.to_string(), row.id.clone(), row.attachments.clone());
-            let stored = tokio::task::spawn_blocking(move || {
+            match tokio::task::spawn_blocking(move || {
                 store.load_pending_attachments_for_refs(&session_id, &row_id, &refs)
             })
             .await
-            .unwrap_or_default();
-            if stored.len() != row.attachments.len() {
-                return Err(PromptSubmitError::QueuedAttachmentsMissing);
+            {
+                Ok(Ok(stored)) => stored,
+                Ok(Err(rusqlite::Error::QueryReturnedNoRows)) => {
+                    return Err(PromptSubmitError::QueuedAttachmentsMissing);
+                }
+                Ok(Err(_)) | Err(_) => {
+                    return Err(PromptSubmitError::Attachments(
+                        StatusCode::SERVICE_UNAVAILABLE,
+                        "Could not read the queued attachments. Retry the prompt.".into(),
+                    ));
+                }
             }
-            stored
         }
         None => attachments,
     };

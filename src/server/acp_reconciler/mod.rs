@@ -721,10 +721,7 @@ pub async fn reconcile_acp_workers(
         )
         .await
         {
-            Some(Ok(Known((prompt, agent)))) => {
-                target.in_flight_turn = prompt;
-                target.agent_turn_open = agent;
-            }
+            Some(Ok(Known((prompt, _)))) => target.in_flight_turn = prompt,
             Some(Ok(Indeterminate)) => target.historical_control_known = false,
             Some(Err(error)) => {
                 tracing::warn!(target: "acp.supervisor", session = %id, %error, "open turn query refused");

@@ -633,7 +633,7 @@ mod tests {
                 1002 if answered => elicitation_resolved("q"),
                 _ => agent_chunk("x"),
             });
-            record_from(&store, "s", 1, events);
+            record_projection(&store, "s", 1, events);
             let gate = CheckpointGate::default();
             let read = |agent: &str| {
                 let agent = AgentName(agent.into());
@@ -691,7 +691,7 @@ mod tests {
         let store = EventStore::temporary_for_test(0).unwrap();
         let cache = ControlStateCache::new();
         let seed = || cache.seed(&store, "s", Default::default(), None).unwrap();
-        record_from(&store, "s", 1, [agent_chunk("x"), approval("a")]);
+        record_projection(&store, "s", 1, [agent_chunk("x"), approval("a")]);
         assert_eq!(seed().state.pending_approvals.len(), 1);
         let checkpoint = store.load_checkpoint("s").unwrap().last_seq;
         let through = checkpoint + CHECKPOINT_INTERVAL;
@@ -703,14 +703,7 @@ mod tests {
                 &EventMetadata::history(),
             )
             .unwrap();
-        store
-            .record(
-                "s",
-                through + 1,
-                &approval_resolved("a"),
-                &EventMetadata::history(),
-            )
-            .unwrap();
+        record_projection(&store, "s", through + 1, [approval_resolved("a")]);
 
         let fold = std::thread::scope(|scope| {
             let (entered, release) =

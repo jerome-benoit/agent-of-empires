@@ -3057,6 +3057,52 @@ async fn proxy_hello_and_primitives_shape_the_event_stream() {
     .await;
 }
 
+#[tokio::test]
+#[serial_test::serial]
+async fn a_native_turn_without_the_omp_extension_parks_quota_without_replaying_input() {
+    use crate::acp::event_store::ControlKnowledge::Known;
+    crate::server::managed::with_managed(|scope| {
+        Box::pin(async move {
+            let mut fake = spawn_fake_connection(scope, "legacy-agent-quota", None, false, |id| {
+                vec![serde_json::json!({
+                    "jsonrpc": "2.0", "id": id, "result": {"stopReason": "end_turn"}
+                }).to_string()]
+            }).await;
+            fake.cmd_tx.send(ClientCmd::Prompt(PromptInput::default())).await.unwrap();
+            let baseline = collect_terminal(&mut fake).await;
+            assert!(matches!(baseline.last(), Some(Event::Stopped { reason, .. }) if reason == "prompt_complete"));
+            let id = fake.event_rx.id.clone();
+            let resets_at = crate::time::Timestamp::now().as_unix_secs() + 3600;
+            for update in [
+                serde_json::json!({"sessionUpdate":"agent_message_chunk",
+                    "content":{"type":"text","text":"The scheduled turn ran out of usage."}}),
+                serde_json::json!({"sessionUpdate":"usage_update","used":10,"size":100,
+                    "cost":{"amount":0.1,"currency":"USD"},
+                    "_meta":{"_claude/rateLimit":{"status":"rejected","rateLimitType":"five_hour","resetsAt":resets_at}}}),
+            ] {
+                write_line(&fake.agent_write, &serde_json::json!({
+                    "jsonrpc":"2.0","method":"session/update",
+                    "params":{"sessionId":"legacy-agent-quota","update":update}
+                }).to_string()).await;
+            }
+            let events = collect_terminal(&mut fake).await;
+            assert!(matches!(events.last(), Some(Event::Stopped { reason, .. }) if reason == "rate_limited"));
+            let store = &scope.state.acp_event_store;
+            let Known(Some(park)) = store.rate_limit_park(&id).unwrap() else {
+                panic!("the no-extension quota must be durable");
+            };
+            assert_eq!(park.info.unwrap().resets_at.map(|reset| reset.as_unix_secs()), Some(resets_at));
+            assert_eq!(store.rate_limit_interrupted_agent_turn(&id).unwrap(), Known(true));
+            assert_eq!(store.rate_limited_turn_prompt(&id).unwrap(), Known(None));
+            assert_eq!(fake.received.lock().await.iter().filter(|request| request["method"] == "session/prompt").count(), 1);
+            fake.event_rx.shutdown().await.expect("retire the exact owner");
+            fake.agent.abort();
+            let _ = fake.agent.await;
+        })
+    })
+    .await;
+}
+
 /// Native lifecycle owns its terminal; ambient quota hints cannot replace it.
 /// A matching failed Native prompt still keeps the exact rejected window.
 #[tokio::test]

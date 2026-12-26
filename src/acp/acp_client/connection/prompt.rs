@@ -365,8 +365,9 @@ impl Session {
                 let terminal_epoch = shared.terminal_claim.begin_turn();
                 *shared.cancel_deadline.lock().unwrap() = None;
                 shared.prompt_in_flight.store(true, Ordering::Release);
-                if !native {
+                if !native || !shared.ingress.autonomous_negotiated() {
                     shared.between_prompt.reset_for_prompt();
+                    *shared.native_idle.lock().unwrap() = Default::default();
                 }
                 clear_captured_rejections(&shared.rate_limit_rejections);
                 *shared.turn_error.lock().expect("turn error mutex poisoned") = None;

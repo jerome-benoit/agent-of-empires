@@ -164,44 +164,37 @@ impl EventStore {
         result
     }
 
-    /// Resolve only the durable row's attachment IDs, in manifest order.
-    /// An incomplete manifest yields no blobs.
+    /// Resolve the complete manifest in order. A missing blob returns `QueryReturnedNoRows`.
     pub fn load_pending_attachments_for_refs(
         &self,
         session_id: &str,
         ref_id: &str,
         refs: &[PromptAttachmentRef],
-    ) -> Vec<AttachmentBlob> {
+    ) -> rusqlite::Result<Vec<AttachmentBlob>> {
         if refs.is_empty() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
-        let load = || {
-            let conn = self.conn();
-            let mut select = conn.prepare(&format!(
-                "SELECT kind, mime_type, name, data FROM {}
-                 WHERE session_id = ?1 AND ref_id = ?2 AND attachment_id = ?3",
-                self.schema.pending_attachments_table()
-            ))?;
-            refs.iter()
-                .map(|r| {
-                    select.query_row(params![session_id, ref_id, r.id], |row| {
-                        let kind: String = row.get(0)?;
-                        Ok(AttachmentBlob {
-                            id: r.id.clone(),
-                            kind: PromptAttachmentKind::from_tag(&kind)
-                                .ok_or(rusqlite::Error::InvalidQuery)?,
-                            mime_type: row.get(1)?,
-                            name: row.get(2)?,
-                            data: row.get(3)?,
-                        })
+        let conn = self.conn();
+        let mut select = conn.prepare(&format!(
+            "SELECT kind, mime_type, name, data FROM {}
+             WHERE session_id = ?1 AND ref_id = ?2 AND attachment_id = ?3",
+            self.schema.pending_attachments_table()
+        ))?;
+        refs.iter()
+            .map(|r| {
+                select.query_row(params![session_id, ref_id, r.id], |row| {
+                    let kind: String = row.get(0)?;
+                    Ok(AttachmentBlob {
+                        id: r.id.clone(),
+                        kind: PromptAttachmentKind::from_tag(&kind)
+                            .ok_or(rusqlite::Error::InvalidQuery)?,
+                        mime_type: row.get(1)?,
+                        name: row.get(2)?,
+                        data: row.get(3)?,
                     })
                 })
-                .collect::<rusqlite::Result<Vec<_>>>()
-        };
-        load().unwrap_or_else(|error| {
-            tracing::warn!(%session_id, %ref_id, %error, "could not load queued attachments");
-            Vec::new()
-        })
+            })
+            .collect()
     }
 
     /// After a confirmed write retain its manifest; after a rollback delete only its staged IDs.
@@ -274,11 +267,15 @@ mod tests {
         assert!(store
             .stage_pending_attachments("s", "p", &batch, 100)
             .is_err());
-        assert!(store
-            .load_pending_attachments_for_refs("s", "p", &new_refs)
-            .is_empty());
+        assert!(matches!(
+            store.load_pending_attachments_for_refs("s", "p", &new_refs),
+            Err(rusqlite::Error::QueryReturnedNoRows)
+        ));
         assert_eq!(
-            store.load_pending_attachments_for_refs("s", "p", &old_refs)[0].data,
+            store
+                .load_pending_attachments_for_refs("s", "p", &old_refs)
+                .unwrap()[0]
+                .data,
             old.data
         );
 
@@ -289,16 +286,23 @@ mod tests {
             .stage_pending_attachments("s", "p", &batch[..1], 100)
             .unwrap());
         assert_eq!(
-            store.load_pending_attachments_for_refs("s", "p", &old_refs)[0].data,
+            store
+                .load_pending_attachments_for_refs("s", "p", &old_refs)
+                .unwrap()[0]
+                .data,
             old.data
         );
 
         store.clean_pending_attachments("s", "p", new_refs.iter().map(|r| r.id.as_str()), true);
-        assert!(store
-            .load_pending_attachments_for_refs("s", "p", &old_refs)
-            .is_empty());
+        assert!(matches!(
+            store.load_pending_attachments_for_refs("s", "p", &old_refs),
+            Err(rusqlite::Error::QueryReturnedNoRows)
+        ));
         assert_eq!(
-            store.load_pending_attachments_for_refs("s", "p", &new_refs)[0].data,
+            store
+                .load_pending_attachments_for_refs("s", "p", &new_refs)
+                .unwrap()[0]
+                .data,
             batch[0].data
         );
     }

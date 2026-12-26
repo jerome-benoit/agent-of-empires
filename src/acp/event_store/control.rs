@@ -494,7 +494,9 @@ impl ControlProjection {
                     cap_reached: false,
                     last_resume_attempt_ms: None,
                 }));
-                if metadata.autonomous_rate_limit.is_some() {
+                if metadata.autonomous_rate_limit.is_some()
+                    || metadata.observes_native_idle_boundary()
+                {
                     self.interrupted_prompt = Known(None);
                     self.interrupted_agent = Known(true);
                     return Ok(());
@@ -550,12 +552,17 @@ impl ControlProjection {
                         park.cap_reached = true;
                     }
                     self.park = Known(Some(park));
-                    self.interrupted_prompt = self.operation_prompt;
-                    self.interrupted_agent = match self.operation_prompt {
-                        Known(None) => Known(self.agent_work),
-                        Known(Some(_)) => Known(false),
-                        Indeterminate => Indeterminate,
-                    };
+                    if metadata.observes_native_idle_boundary() {
+                        self.interrupted_prompt = Known(None);
+                        self.interrupted_agent = Known(true);
+                    } else {
+                        self.interrupted_prompt = self.operation_prompt;
+                        self.interrupted_agent = match self.operation_prompt {
+                            Known(None) => Known(self.agent_work),
+                            Known(Some(_)) => Known(false),
+                            Indeterminate => Indeterminate,
+                        };
+                    }
                 } else {
                     self.park = Known(None);
                     self.interrupted_prompt = Known(None);
@@ -566,7 +573,9 @@ impl ControlProjection {
                 }
                 self.main_open = Known(false);
                 self.agent_open = Known(false);
-                if metadata.host_action && reason == "orphaned_at_restart" {
+                if metadata.host_action
+                    && matches!(reason, "orphaned_at_restart" | "runner_protocol_upgraded")
+                {
                     self.autonomous_open = Known(false);
                 }
                 if self.autonomous_open == Known(false) {

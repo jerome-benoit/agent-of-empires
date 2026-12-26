@@ -206,7 +206,7 @@ impl<S> Drain<S> {
 #[derive(Default)]
 struct StreamEnd {
     agent_unresponsive: bool,
-    startup_rate_limited: bool,
+    rate_limited: bool,
     startup_failed: bool,
     superseded: bool,
     established: bool,
@@ -357,7 +357,7 @@ impl<S: BroadcastSink> Drain<S> {
                     .and_then(|(_, identity)| identity);
                 kill_wedged_runner(&*self.process_control, &self.session_id, identity).await;
             }
-            if end.startup_rate_limited {
+            if end.rate_limited {
                 {
                     let lifecycle = lock_recover(&self.lifecycle);
                     if lifecycle.current_lease(&self.session_id).as_ref() != Some(&lease) {
@@ -370,7 +370,7 @@ impl<S: BroadcastSink> Drain<S> {
                 info!(
                     target: "acp.supervisor",
                     session = %self.session_id,
-                    "startup rate-limited; leaving continuation to the quota governor"
+                    "worker rate-limited; leaving continuation to the quota governor"
                 );
                 self.drop_handle(&lease).await;
                 self.rate_limit_wake.notify_one();
@@ -581,6 +581,17 @@ impl<S: BroadcastSink> Drain<S> {
             && data.metadata.native_origin.is_none()
         {
             return Ok(OwnedPublication::Superseded);
+        }
+        if data.metadata.observes_native_idle_boundary()
+            && matches!(
+                data.event.as_ref(),
+                Event::RateLimit { .. } | Event::Stopped { .. }
+            )
+            && (!installed
+                || lease.has_unsettled_admission()
+                || lease.cancellation().is_cancelled())
+        {
+            return Ok(OwnedPublication::Discarded);
         }
         if let Some((client, _)) = control_loss {
             let lifecycle = lock_recover(&self.lifecycle);
@@ -1362,7 +1373,7 @@ impl<S: BroadcastSink> Drain<S> {
                 lock_recover(&self.orphan_stops)
                     .entry(self.session_id.clone())
                     .or_insert(OrphanStop::owed("rate_limited"));
-                end.startup_rate_limited = true;
+                end.rate_limited = true;
                 return;
             }
             OwnedPublication::Published { current: false }
@@ -1381,7 +1392,11 @@ impl<S: BroadcastSink> Drain<S> {
                 "agent_unresponsive" | "prompt_orphaned" | "user_forced" => {
                     end.agent_unresponsive = true
                 }
-                "rate_limited" if !*established => end.startup_rate_limited = true,
+                "rate_limited"
+                    if !*established || data.metadata.observes_native_idle_boundary() =>
+                {
+                    end.rate_limited = true;
+                }
                 _ => {}
             },
             Event::AgentStartupError { .. } if !*established => end.startup_failed = true,
@@ -1390,7 +1405,7 @@ impl<S: BroadcastSink> Drain<S> {
                 ..
             } => {
                 *established = true;
-                end.startup_rate_limited = false;
+                end.rate_limited = false;
                 self.recovery = None;
             }
             _ => {}
@@ -2096,14 +2111,23 @@ impl<S: BroadcastSink> Drain<S> {
                 {
                     return None;
                 }
-                // The respawn replaces the lease's Construction; an owed Stopped lands first.
-                if !super::teardown::settle_orphan_entry(
-                    &self.orphan_stops,
-                    self.sink.as_ref(),
-                    &self.next_seqs,
-                    session_id,
-                ) {
+                // An owed Stopped lands before the respawn. The writer may need `workers`.
+                let claim =
+                    super::teardown::claim_orphan_stop(&self.orphan_stops, session_id, true);
+                if !matches!(&claim, Ok(None)) {
                     drop(workers);
+                    if let Ok(Some(event)) = claim {
+                        if super::teardown::publish_orphan_stop(
+                            &self.orphan_stops,
+                            self.sink.as_ref(),
+                            &self.next_seqs,
+                            session_id,
+                            event,
+                        ) {
+                            retry = false;
+                            continue;
+                        }
+                    }
                     info!(
                         target: "acp.supervisor",
                         session = %session_id,

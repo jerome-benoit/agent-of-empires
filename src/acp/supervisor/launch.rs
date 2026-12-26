@@ -779,18 +779,19 @@ impl<S: BroadcastSink> Supervisor<S> {
     }
 
     /// Existing build/version replacement policy may reserve a spawn only for
-    /// its frozen predecessor, after the same strict control-capability gate.
+    /// its frozen predecessor. Legacy proof permits retirement, not attachment.
     pub async fn begin_governed_replacement(
         &self,
         session_id: &str,
         kind: ResumeKind,
         predecessor: RunnerIdentity,
+        legacy: Option<&worker_registry::AttestedV5Runner>,
     ) -> Result<Option<ResumeReservation>, SupervisorError> {
         self.begin_resume_with_restart_claim(
             session_id,
             kind,
             worker_registry::ResumeAuthority::Automatic,
-            Some(predecessor),
+            Some((predecessor, legacy)),
             None,
             None,
             None,
@@ -825,7 +826,7 @@ impl<S: BroadcastSink> Supervisor<S> {
         session_id: &str,
         kind: ResumeKind,
         authority: crate::process::worker_registry::ResumeAuthority,
-        predecessor: Option<RunnerIdentity>,
+        predecessor: Option<(RunnerIdentity, Option<&worker_registry::AttestedV5Runner>)>,
         restart: Option<&RestartRequestGuard>,
         cancellation: Option<CancellationToken>,
         observed_stop: Option<Option<worker_registry::StopIntent>>,
@@ -873,9 +874,13 @@ impl<S: BroadcastSink> Supervisor<S> {
                 }
             }
             if lock_recover(&self.lifecycle).phase(session_id) == super::WorkerPhase::Absent
-                && !self.settle_orphan_stop(session_id)
+                && lock_recover(&self.orphan_stops).contains_key(session_id)
             {
-                return Err(SupervisorError::TeardownPending(session_id.to_string()));
+                drop(workers);
+                if !self.settle_owed_stop(session_id).await {
+                    return Err(SupervisorError::TeardownPending(session_id.to_string()));
+                }
+                continue;
             }
             {
                 let mut table = lock_recover(&self.lifecycle);
@@ -894,10 +899,15 @@ impl<S: BroadcastSink> Supervisor<S> {
                     let retained = if workers.contains_key(session_id) {
                         None
                     } else {
-                        registry.control_admission().map_err(|refusal| {
+                        let record = match predecessor.and_then(|(_, legacy)| legacy) {
+                            Some(legacy) => registry.legacy_replacement_record(legacy).map(Some),
+                            None => registry.control_admission(),
+                        };
+                        record.map_err(|refusal| {
                             AcpError::RetainedRuntimeUnavailable(Box::new(refusal))
                         })?
                     };
+                    let predecessor = predecessor.map(|(owner, _)| owner);
                     if predecessor.is_some_and(|expected| {
                         retained
                             .as_ref()

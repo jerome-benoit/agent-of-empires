@@ -228,7 +228,11 @@ impl OperationEffects {
                     metadata.scope,
                     EventScope::SessionCurrent | EventScope::OperationCurrent
                 )))
-            || (metadata.host_action && matches!(kind, ControlKind::Stopped("orphaned_at_restart")))
+            || (metadata.host_action
+                && matches!(
+                    kind,
+                    ControlKind::Stopped("orphaned_at_restart" | "runner_protocol_upgraded")
+                ))
             || (metadata.host_action
                 && matches!(kind, ControlKind::Stopped("rate_limited"))
                 && self.active.is_none()
@@ -281,6 +285,21 @@ impl OperationEffects {
                 ControlEffect::Indeterminate
             } else {
                 ControlEffect::Historical
+            };
+        }
+
+        if matches!(
+            kind,
+            ControlKind::Quota | ControlKind::Stopped("agent_idle" | "rate_limited")
+        ) && metadata.observes_native_idle_boundary()
+        {
+            // Inference can close the SDK's idle turn, never a written prompt or a Native run.
+            if self.active.is_some() || self.autonomous_open() {
+                return ControlEffect::Historical;
+            }
+            return match kind {
+                ControlKind::Quota => ControlEffect::Current,
+                _ => ControlEffect::Outcome,
             };
         }
 

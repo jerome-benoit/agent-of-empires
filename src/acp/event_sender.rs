@@ -175,6 +175,20 @@ impl EventMetadata {
         metadata
     }
 
+    pub(super) fn observes_native_idle_boundary(&self) -> bool {
+        self.scope == EventScope::SessionCurrent
+            && self.prompt_observation == Some(AcpPromptObservation::NoWrittenPrompt)
+            && self.operation.is_none()
+            && self.native_prompt_id.is_none()
+            && self.native_origin.is_some_and(|origin| {
+                origin
+                    .owner
+                    .is_some_and(|owner| owner.birth_fingerprint.is_some())
+            })
+            && self.reported_session_id.is_some()
+            && self.native_autonomous.is_none()
+    }
+
     pub fn historical(mut self) -> Self {
         self.make_historical();
         self
@@ -2010,7 +2024,11 @@ impl EventPermit<'_> {
         self.send_data(Event::ThinkingStarted, Some(journal_publication));
     }
 
-    fn send_data(self, mut event: Event, journal_publication: Option<oneshot::Sender<bool>>) {
+    pub(super) fn send_data(
+        self,
+        mut event: Event,
+        journal_publication: Option<oneshot::Sender<bool>>,
+    ) {
         if event.native_subject().is_none() {
             if let Some(origin) = self.metadata.native_origin {
                 event.set_native_subject(crate::acp::state::NativeEventSubject::channel(

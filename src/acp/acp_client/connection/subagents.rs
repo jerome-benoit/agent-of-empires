@@ -116,7 +116,9 @@ impl Shared {
                 .expect("subagents mutex poisoned")
                 .iter_mut()
                 .filter(|(id, record)| {
-                    record.state.is_active() && !heard_within_floor(&seen, id, now_ms)
+                    record.state.is_active()
+                        && (self.control.is_none() || seen.contains_key(*id))
+                        && !heard_within_floor(&seen, id, now_ms)
                 })
                 .map(|(_, record)| {
                     record.state = SubagentState::Idle;
@@ -126,11 +128,22 @@ impl Shared {
                 .collect()
         };
         for subagent in expired {
-            self.emit(Event::SubagentUpdated {
-                subagent,
-                at: crate::time::Timestamp::now(),
-            })
-            .await;
+            let sender = if let Some(proof) = &subagent.provenance {
+                let mut metadata = crate::acp::event_sender::EventMetadata::history();
+                metadata.native_origin = Some(proof.origin);
+                metadata.child_provenance = Some(proof.clone());
+                metadata.reported_session_id =
+                    Some(SessionId::from(subagent.parent_session_id.clone()));
+                self.event_tx.with_metadata(metadata)
+            } else {
+                self.event_tx.clone()
+            };
+            let _ = sender
+                .send(Event::SubagentUpdated {
+                    subagent,
+                    at: crate::time::Timestamp::now(),
+                })
+                .await;
         }
     }
 

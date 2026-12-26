@@ -1057,6 +1057,9 @@ impl RunnerShared {
                     | "current_mode_update"
                     | "available_commands_update"
                     | "session_info_update"
+                    | "subagent_update"
+                    | "session_message"
+                    | "session_message_chunk"
             )
         ) || update.is_some_and(crate::acp::acp_client::native_compaction_cue)
             || notification

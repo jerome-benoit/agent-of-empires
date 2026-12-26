@@ -1009,6 +1009,13 @@ impl SessionIngress {
             .native_autonomous = enabled;
     }
 
+    pub(super) fn autonomous_negotiated(&self) -> bool {
+        self.state
+            .lock()
+            .expect("ingress identity")
+            .native_autonomous
+    }
+
     pub(super) fn capture_autonomous(
         &self,
         phase: crate::acp::control_protocol::NativeAutonomousPhase,

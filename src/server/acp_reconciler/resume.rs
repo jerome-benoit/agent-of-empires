@@ -7,9 +7,9 @@ use tokio::time::timeout_at;
 use tokio_util::sync::CancellationToken;
 
 use super::{is_resumable, query_flushed, AppState, ResumeOutcome};
+use crate::acp::event_store::ControlKnowledge::Known;
 use crate::acp::supervisor::{
-    command_override_for_spawn, BroadcastSink, ResumeKind, ResumeReservation, SpawnRequest,
-    Supervisor, SupervisorError,
+    command_override_for_spawn, ResumeKind, ResumeReservation, SpawnRequest, SupervisorError,
 };
 use crate::process::worker_registry;
 use crate::server::acp_sandbox::LaunchExclusion;
@@ -33,8 +33,6 @@ pub(super) struct ResumeTarget {
     pub(super) source_profile: String,
     pub(super) in_flight_turn: bool,
     pub(super) historical_control_known: bool,
-    /// Agent-started work must not adopt the runner's cached user completion.
-    pub(super) agent_turn_open: bool,
     /// Actual work or a recent background finish awaiting the agent's answer.
     pub(super) holds_live_work: bool,
     pub(super) scheduled_wake: bool,
@@ -57,7 +55,6 @@ impl ResumeTarget {
             source_profile: inst.source_profile.clone(),
             in_flight_turn: false,
             historical_control_known: true,
-            agent_turn_open: false,
             holds_live_work: false,
             scheduled_wake: false,
             yolo_mode: inst.yolo_mode,
@@ -162,22 +159,50 @@ fn adopt_decision(
     }
 }
 
-/// Publishes the terminal of a turn orphaned by a replaced runner.
-fn publish_orphaned_turn_stop<S: BroadcastSink>(
-    supervisor: &Supervisor<S>,
-    session_id: &str,
+/// Run only after admission proved absence or the exact predecessor was retired.
+async fn close_orphaned_turn(
+    service: &SessionService,
+    id: &str,
+    reservation: &ResumeReservation,
     decision: AdoptDecision,
-    in_flight_turn: bool,
-) {
-    if !in_flight_turn {
-        return;
-    }
+) -> Result<(), SupervisorError> {
     let reason = if decision == AdoptDecision::ReplaceIncompatibleRunner {
         "runner_protocol_upgraded"
     } else {
         "orphaned_at_restart"
     };
-    supervisor.synthesize_stopped_for_orphan(session_id, reason);
+    let Some(Ok((head, turn, park))) = query_flushed(
+        &service.acp_supervisor,
+        &service.acp_event_store,
+        id,
+        "orphaned turn",
+        |store, id| -> anyhow::Result<_> {
+            let head = store.highest_seq(id)?;
+            let turn = store.has_open_turn(id)?;
+            let park = store.rate_limit_park(id)?;
+            anyhow::ensure!(
+                store.highest_seq(id)? == head,
+                "orphaned turn changed during observation"
+            );
+            Ok((head, turn, park))
+        },
+    )
+    .await
+    else {
+        return Err(SupervisorError::EventStoreUnavailable(id.to_owned()));
+    };
+    service
+        .acp_supervisor
+        .validate_reserved_resume(reservation)?;
+    if turn != Known(false)
+        && !matches!(park, Known(Some(_)))
+        && !service
+            .acp_supervisor
+            .publish_stopped_if_seq(id, reason, head)
+    {
+        return Err(SupervisorError::EventStoreUnavailable(id.to_owned()));
+    }
+    Ok(())
 }
 
 /// A `Monitor` watch or background command lives inside the agent process, so
@@ -211,12 +236,13 @@ async fn admit(
     id: &str,
     kind: ResumeKind,
     predecessor: Option<crate::acp::runner_lifecycle::RunnerIdentity>,
+    legacy: Option<&worker_registry::AttestedV5Runner>,
 ) -> Result<Option<crate::acp::supervisor::ResumeReservation>, SupervisorError> {
     let outcome = match predecessor {
         Some(predecessor) => {
             state
                 .acp_supervisor
-                .begin_governed_replacement(id, kind, predecessor)
+                .begin_governed_replacement(id, kind, predecessor, legacy)
                 .await?
         }
         None => {
@@ -253,6 +279,55 @@ fn refused_admission(id: &str, what: &str, error: SupervisorError) -> ResumeOutc
     }
 }
 
+/// Old journal frames can rule out retirement. They never qualify a prompt for delivery.
+async fn legacy_idle_frontier(
+    state: &AppState,
+    target: &ResumeTarget,
+    record: &worker_registry::WorkerRecord,
+) -> Option<u64> {
+    let sid = target.stored_acp_session_id.as_deref()?;
+    if sid.is_empty()
+        || record.stored_acp_session_id.as_deref() != Some(sid)
+        || record.source_profile.as_deref() != Some(target.source_profile.as_str())
+        || !state.instances.read().await.iter().any(|row| {
+            row.id == target.id
+                && row.created_at == target.created_at
+                && row.lifecycle_generation == target.lifecycle_generation
+                && row.source_profile == target.source_profile
+                && row.acp_session_id.as_deref() == Some(sid)
+                && row.status == crate::session::Status::Idle
+                && row.pending_initial_turn.is_none()
+        })
+    {
+        return None;
+    }
+    let started_at = i64::try_from(record.started_at).ok()?.checked_mul(1000)?;
+    query_flushed(
+        &state.acp_supervisor,
+        &state.acp_event_store,
+        &target.id,
+        "legacy idle frontier",
+        move |store, id| -> anyhow::Result<_> {
+            let Some(probe) = store.terminal_repair_probe(id) else {
+                return Ok(None);
+            };
+            let completed = matches!(&probe.substantive,
+                crate::acp::Event::Stopped { reason, .. }
+                    if matches!(reason.as_str(), "end_turn" | "prompt_complete" | "agent_idle" | "inferred_prompt_complete"));
+            let idle = completed
+                && probe.substantive_at_ms >= started_at
+                && store.holds_live_work(id)? != Known(true)
+                && !matches!(store.rate_limit_park(id)?, Known(Some(_)))
+                && store.unresolved_approval_nonces(id).is_empty()
+                && store.unresolved_elicitation_nonces(id).is_empty()
+                && store.highest_seq(id)? == probe.latest_seq;
+            Ok(idle.then_some(probe.latest_seq))
+        },
+    )
+    .await?
+    .ok()?
+}
+
 pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -> ResumeOutcome {
     let id = target.id.clone();
     let in_flight_turn = target.in_flight_turn;
@@ -262,18 +337,46 @@ pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -
 
     // Take the lease before any preparation so a stop landing from here on is honored.
     let probe_id = id.clone();
+    let mut legacy = None;
     let record = match tokio::task::spawn_blocking(move || -> anyhow::Result<_> {
         let registry =
             worker_registry::try_registry_lock(&probe_id)?.ok_or(worker_registry::RegistryBusy)?;
-        Ok(registry.control_admission())
+        let admission = registry.control_admission();
+        let legacy = match &admission {
+            Err(refusal)
+                if matches!(
+                    refusal.reason,
+                    worker_registry::ControlRefusalReason::ProtocolIncompatible
+                        | worker_registry::ControlRefusalReason::ProtocolUnknown
+                ) && refusal.declared_protocol.is_none_or(|version| version == 5) =>
+            {
+                registry.record()?
+            }
+            _ => None,
+        };
+        Ok((admission, legacy))
     })
     .await
     {
-        Ok(Ok(Ok(record))) => record,
-        Ok(Ok(Err(refusal))) => {
-            tracing::warn!(target: "acp.supervisor", session = %id, %refusal,
-                "resume: retained runtime admission refused");
-            return target.unavailable(refusal, None);
+        Ok(Ok((Ok(record), _))) => record,
+        Ok(Ok((Err(refusal), candidate))) => {
+            if let Some(record) = candidate {
+                if let Some(frontier) = legacy_idle_frontier(&state, &target, &record).await {
+                    if let Ok(attested) = worker_registry::AttestedV5Runner::observe(record).await {
+                        let record = attested.record().clone();
+                        legacy = Some((attested, frontier));
+                        Some(record)
+                    } else {
+                        return target.unavailable(refusal, None);
+                    }
+                } else {
+                    return target.unavailable(refusal, None);
+                }
+            } else {
+                tracing::warn!(target: "acp.supervisor", session = %id, %refusal,
+                    "resume: retained runtime admission refused");
+                return target.unavailable(refusal, None);
+            }
         }
         Ok(Err(error)) if error.is::<worker_registry::RegistryBusy>() => {
             return ResumeOutcome::RegistryBusy
@@ -298,11 +401,15 @@ pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -
             target.holds_live_work,
         )
     });
-    if !target.historical_control_known {
+    if legacy.is_some() {
+        decision = AdoptDecision::ReplaceIncompatibleRunner;
+    } else if !target.historical_control_known {
         decision = match decision {
-            AdoptDecision::Attach | AdoptDecision::AdoptStaleForDrain => decision,
+            AdoptDecision::Attach
+            | AdoptDecision::AdoptStaleForDrain
+            | AdoptDecision::FreshSpawn => decision,
             AdoptDecision::RespawnStaleIdle => AdoptDecision::AdoptStaleForDrain,
-            _ => return ResumeOutcome::Retry,
+            AdoptDecision::ReplaceIncompatibleRunner => return ResumeOutcome::Retry,
         };
     }
     let kind = match decision {
@@ -318,7 +425,15 @@ pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -
             )
         })
         .map(crate::acp::runner_lifecycle::RunnerIdentity::from_record);
-    let mut reservation = match admit(&state, &id, kind, predecessor).await {
+    let mut reservation = match admit(
+        &state,
+        &id,
+        kind,
+        predecessor,
+        legacy.as_ref().map(|(attested, _)| attested),
+    )
+    .await
+    {
         Ok(Some(reservation)) => reservation,
         Ok(None) => return ResumeOutcome::SpawnFinished,
         Err(error) if error.is_registry_busy() => return ResumeOutcome::RegistryBusy,
@@ -431,7 +546,7 @@ pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -
                     }
                 }
                 // The failed attach released its lease; the spawn needs one that counts toward capacity.
-                reservation = match admit(&state, &id, target.spawn_kind(), None).await {
+                reservation = match admit(&state, &id, target.spawn_kind(), None, None).await {
                     Ok(Some(reservation)) => reservation,
                     Ok(None) => return ResumeOutcome::SpawnFinished,
                     Err(error) if error.is_registry_busy() => return ResumeOutcome::RegistryBusy,
@@ -451,6 +566,17 @@ pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -
                 originating_lease = reservation.lease().clone();
             }
             AdoptDecision::ReplaceIncompatibleRunner => {
+                if let Some((_, frontier)) = &legacy {
+                    if legacy_idle_frontier(&state, &target, &record).await != Some(*frontier)
+                        || state
+                            .acp_supervisor
+                            .validate_reserved_resume(&reservation)
+                            .is_err()
+                        || worker_registry::stop_requested(&id)
+                    {
+                        return ResumeOutcome::Retry;
+                    }
+                }
                 tracing::info!(
                     target: "acp.supervisor",
                     session = %id,
@@ -495,12 +621,12 @@ pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -
         }
     }
 
-    publish_orphaned_turn_stop(
-        &state.acp_supervisor,
-        &id,
-        decision,
-        in_flight_turn || target.agent_turn_open,
-    );
+    if let Err(error) =
+        close_orphaned_turn(&state.session_service, &id, &reservation, decision).await
+    {
+        tracing::debug!(target: "acp.supervisor", session = %id, %error, "orphan terminal not committed");
+        return ResumeOutcome::Retry;
+    }
     requeue_interrupted_monitor(&state, &id).await;
     let req = match prepare_launch(
         &state.session_service,
@@ -940,9 +1066,8 @@ pub(crate) async fn trigger_resume_observing(
     {
         return Ok(ResumeTrigger::NotFound);
     }
-    // Unknown turn state defers the wake: replacing the worker without closing an
-    // orphaned turn would leave the session Running.
-    let Some(Ok(crate::acp::event_store::ControlKnowledge::Known(orphaned_turn))) = query_flushed(
+    // A broken journal differs from readable but unqualified history.
+    let Some(Ok(_)) = query_flushed(
         &service.acp_supervisor,
         &service.acp_event_store,
         id,
@@ -1031,11 +1156,18 @@ pub(crate) async fn trigger_resume_observing(
                 }
                 return;
             }
-            // Close a turn a dead worker left open before a new prompt lands (#3686).
-            if orphaned_turn {
-                service
-                    .acp_supervisor
-                    .synthesize_stopped_for_orphan(&target.id, "orphaned_at_restart");
+            if let Err(error) = close_orphaned_turn(
+                &service,
+                &target.id,
+                &reservation,
+                AdoptDecision::FreshSpawn,
+            )
+            .await
+            {
+                if let Some(reply) = stop_refused {
+                    let _ = reply.send(error);
+                }
+                return;
             }
             let Ok(req) = prepare_launch(
                 &service,
@@ -1405,36 +1537,250 @@ mod tests {
         }
     }
 
-    #[test]
-    fn incompatible_replacement_publishes_one_specific_terminal() {
-        #[derive(Default)]
-        struct Sink(std::sync::Mutex<Vec<Arc<crate::acp::state::Event>>>);
-        impl BroadcastSink for Sink {
-            fn publish(
-                &self,
-                _session_id: &str,
-                _seq: u64,
-                data: &crate::acp::event_sender::AcpEventData,
-            ) {
-                self.0.lock().unwrap().push(Arc::clone(&data.event));
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn legacy_orphan_closes_before_automatic_and_prompt_wake_load_the_same_conversation() {
+        use crate::acp::{
+            event_sender::{EventMetadata, EventScope},
+            event_store::ControlKnowledge::Indeterminate,
+            Event,
+        };
+        for explicit in [false, true] {
+            let _home = crate::session::test_support::isolate_app_dir();
+            let project = tempfile::tempdir().unwrap();
+            let mut row = Instance::new("legacy orphan", project.path().to_str().unwrap());
+            row.source_profile = "default".into();
+            row.tool = "claude".into();
+            row.agent_name = Some("claude".into());
+            row.view = crate::session::View::Structured;
+            row.status = crate::session::Status::Running;
+            row.acp_session_id = Some("retained-v87-sid".into());
+            crate::server::test_support::select_retained_for_test(&mut row);
+            crate::server::test_support::seed_instances_on_disk_for_test(
+                "default",
+                vec![row.clone()],
+            );
+            let (started, mut launched) = tokio::sync::mpsc::unbounded_channel();
+            let state = crate::server::test_support::build_test_app_state_with_launcher(
+                vec![row.clone()],
+                Arc::new(move |config, _| {
+                    let started = started.clone();
+                    Box::pin(async move {
+                        started.send(config.stored_acp_session_id).unwrap();
+                        Err(crate::acp::acp_client::AcpError::Spawn(
+                            "stop at the launch boundary".into(),
+                        ))
+                    })
+                }),
+            );
+            let store = &state.acp_event_store;
+            let metadata = EventMetadata {
+                scope: EventScope::LegacyUnqualified,
+                ..EventMetadata::history()
+            };
+            store
+                .record(
+                    &row.id,
+                    1,
+                    &crate::acp::state::test_support::prompt("old input"),
+                    &metadata,
+                )
+                .unwrap();
+            state.acp_supervisor.hydrate_seqs([(row.id.clone(), 1)]);
+            assert_eq!(store.has_open_turn(&row.id).unwrap(), Indeterminate);
+            if explicit {
+                assert!(matches!(
+                    trigger_resume_background(
+                        &state.session_service,
+                        &row.id,
+                        worker_registry::ResumeAuthority::Explicit,
+                        LaunchOrigin::Interactive,
+                        None,
+                    )
+                    .await
+                    .unwrap(),
+                    ResumeTrigger::Started
+                ));
+            } else {
+                let mut target = ResumeTarget::from_instance(&row);
+                target.historical_control_known = false;
+                assert!(matches!(
+                    resume_one(state.clone(), target).await,
+                    ResumeOutcome::SpawnFinished
+                ));
             }
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(5), launched.recv())
+                    .await
+                    .unwrap(),
+                Some(row.acp_session_id)
+            );
+            let history = store.replay_from(&row.id, 0).unwrap();
+            assert!(
+                matches!(history[1].event.as_ref(), Event::Stopped { reason, .. } if reason == "orphaned_at_restart")
+            );
+            assert_eq!(
+                history
+                    .iter()
+                    .filter(|row| matches!(row.event.as_ref(), Event::UserPromptSent { .. }))
+                    .count(),
+                1
+            );
+            assert_eq!(store.has_open_turn(&row.id).unwrap(), Known(false));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn only_attested_idle_v5_retires_before_loading_the_retained_sid() {
+        use crate::acp::event_sender::{EventMetadata, EventScope};
+        use tokio::io::AsyncBufReadExt as _;
+        if std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            crate::test_require::skip_or_fail("python3 not available");
+            return;
         }
 
-        let sink = Arc::new(Sink::default());
-        let supervisor = Supervisor::new(Arc::clone(&sink));
-        publish_orphaned_turn_stop(
-            &supervisor,
-            "session",
-            AdoptDecision::ReplaceIncompatibleRunner,
-            true,
-        );
+        for (case, hello, busy) in [
+            ("idle", "matching", false),
+            ("busy", "matching", true),
+            ("foreign", "different", false),
+        ] {
+            let _home = crate::session::test_support::isolate_app_dir();
+            let project = tempfile::tempdir().unwrap();
+            let mut row = Instance::new(case, project.path().to_str().unwrap());
+            row.source_profile = "default".into();
+            row.tool = "claude".into();
+            row.agent_name = Some("claude".into());
+            row.view = crate::session::View::Structured;
+            row.status = crate::session::Status::Idle;
+            row.acp_session_id = Some("v87-retained".into());
+            crate::server::test_support::select_retained_for_test(&mut row);
+            crate::server::test_support::seed_instances_on_disk_for_test(
+                "default",
+                vec![row.clone()],
+            );
+            let socket = worker_registry::socket_path_for(&row.id).unwrap();
+            let control = crate::process::worker::control_socket_sibling(&socket);
+            let attached = project.path().join("received-attach");
+            let mut old = tokio::process::Command::new("python3")
+                .arg("-u")
+                .arg("-c")
+                .arg(r#"
+import json, socket, struct, sys
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(sys.argv[1])
+listener.listen()
+print("ready", flush=True)
+payload = json.dumps(dict(kind="hello", control_protocol_version=5, session_id=sys.argv[2])).encode()
+while True:
+    peer, _ = listener.accept()
+    with peer:
+        peer.sendall(struct.pack("!I", len(payload)) + payload)
+        if peer.recv(1):
+            open(sys.argv[3], "w").close()
+"#)
+                .arg(control)
+                .arg(if hello == "matching" { &row.id } else { hello })
+                .arg(&attached)
+                .stdout(std::process::Stdio::piped())
+                .process_group(0)
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let mut ready = tokio::io::BufReader::new(old.stdout.take().unwrap()).lines();
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(5), ready.next_line())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .as_deref(),
+                Some("ready")
+            );
+            let mut record = worker_registry::WorkerRecord::new(
+                row.id.clone(),
+                old.id().unwrap(),
+                socket,
+                "fixture".into(),
+                "claude".into(),
+                project.path().into(),
+                None,
+                Vec::new(),
+                Vec::new(),
+                row.acp_session_id.clone(),
+                Some("default".into()),
+            )
+            .with_generation(87);
+            record.control_protocol_version = None;
+            worker_registry::save(&record).unwrap();
+            let (started, mut launched) = tokio::sync::mpsc::unbounded_channel();
+            let state = crate::server::test_support::build_test_app_state_with_launcher(
+                vec![row.clone()],
+                Arc::new(move |config, session| {
+                    let started = started.clone();
+                    Box::pin(async move {
+                        assert!(worker_registry::load_strict(&session.0).unwrap().is_none());
+                        started.send(config.stored_acp_session_id).unwrap();
+                        Err(crate::acp::acp_client::AcpError::Spawn(
+                            "stop at the launch boundary".into(),
+                        ))
+                    })
+                }),
+            );
+            let metadata = EventMetadata {
+                scope: EventScope::LegacyUnqualified,
+                ..EventMetadata::history()
+            };
+            let store = &state.acp_event_store;
+            store
+                .record(
+                    &row.id,
+                    1,
+                    &crate::acp::state::test_support::stopped("end_turn"),
+                    &metadata,
+                )
+                .unwrap();
+            let head = if busy {
+                store
+                    .record(
+                        &row.id,
+                        2,
+                        &crate::acp::state::test_support::chunk("still working"),
+                        &metadata,
+                    )
+                    .unwrap();
+                2
+            } else {
+                1
+            };
+            state.acp_supervisor.hydrate_seqs([(row.id.clone(), head)]);
+            let mut target = ResumeTarget::from_instance(&row);
+            target.historical_control_known = false;
+            let outcome = resume_one(state.clone(), target).await;
 
-        let events = sink.0.lock().unwrap();
-        assert_eq!(events.len(), 1);
-        assert!(matches!(
-            events[0].as_ref(),
-            crate::acp::state::Event::Stopped { reason, .. } if reason == "runner_protocol_upgraded"
-        ));
+            if case == "idle" {
+                assert!(matches!(outcome, ResumeOutcome::SpawnFinished));
+                assert_eq!(launched.try_recv().unwrap(), row.acp_session_id);
+                tokio::time::timeout(Duration::from_secs(5), old.wait())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                assert!(store.replay_from(&row.id, 0).unwrap().iter().any(|entry| {
+                    matches!(entry.event.as_ref(), crate::acp::Event::Stopped { reason, .. }
+                        if reason == "runner_protocol_upgraded")
+                }));
+            } else {
+                assert!(matches!(outcome, ResumeOutcome::Unavailable { .. }));
+                assert!(old.try_wait().unwrap().is_none());
+                assert!(launched.try_recv().is_err());
+                old.kill().await.unwrap();
+            }
+            assert!(!attached.exists(), "attestation must not send Attach");
+        }
     }
 
     /// An adopted stale runner's restart marker keeps the generation it stopped.

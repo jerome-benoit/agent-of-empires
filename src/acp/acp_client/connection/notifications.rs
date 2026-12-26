@@ -35,12 +35,14 @@ use crate::acp::agent_profiles::AgentProfile;
 use crate::acp::aoe_meta::{Primitive, TurnError, TurnErrorKind};
 use crate::acp::background_agent::{spawn_tailer, TailerStart, TranscriptSource};
 use crate::acp::establishment::{
-    NativeEstablishmentReceipt, NativeResourceAuthority, NativeResourceLocation,
-    NativeResourceSelector, NativeWorkflowSelector,
+    NativeEstablishmentReceipt, NativeRequestContext, NativeResourceAuthority,
+    NativeResourceLocation, NativeResourceSelector, NativeWorkflowSelector,
 };
 use crate::acp::event_sender::{EventMetadata, EventScope, EventSender};
+use crate::acp::protocol::AcpPromptObservation;
 use crate::acp::state::{
-    BackgroundTaskLaunch, Event, MonitorTask, RateLimitInfo, SubagentRecord, TurnIdentity,
+    BackgroundTaskLaunch, Event, MonitorTask, NativeEventOrigin, RateLimitInfo, SubagentRecord,
+    TurnIdentity,
 };
 use crate::acp::task_transcript::{spawn_task_tailer, ActiveTasks};
 use agent_client_protocol::schema::MaybeUndefined;
@@ -78,6 +80,14 @@ fn unseen_task_end(task_id: &str) -> Event {
 
 pub(super) fn now_ms() -> i64 {
     crate::time::Timestamp::now().as_millis()
+}
+
+#[derive(Default)]
+pub(super) struct NativeIdleSignals {
+    origin: Option<NativeEventOrigin>,
+    pub(super) scope: Option<Arc<NativeRequestContext>>,
+    pub(super) text: AgentTurnText,
+    pub(super) rate_limit: std::sync::Mutex<HashMap<String, i64>>,
 }
 
 pub(super) struct Shared {
@@ -120,6 +130,7 @@ pub(super) struct Shared {
     pub(super) prompt_epoch: AtomicU64,
     lifecycle_tx: mpsc::Sender<LifecycleEnvelope>,
     pub(super) between_prompt: BetweenPromptTracker,
+    pub(super) native_idle: std::sync::Mutex<NativeIdleSignals>,
     pub(super) turns: Arc<TurnTracker>,
     /// SDK reset epochs, cleared at each prompt. Native captures belong to
     /// their admitted original and Written window in ingress.
@@ -211,6 +222,7 @@ impl Shared {
             prompt_epoch: AtomicU64::new(0),
             lifecycle_tx,
             between_prompt: BetweenPromptTracker::default(),
+            native_idle: Default::default(),
             rate_limit_rejections: state.rate_limit_rejections.clone(),
             cancel_deadline: state.cancel_deadline.clone(),
             turn_error: Default::default(),
@@ -314,26 +326,64 @@ impl Shared {
     /// backpressure. Genuine correlated outcomes use `emit` instead.
     pub(super) async fn emit_while_available(
         &self,
+        scope: Option<Arc<NativeRequestContext>>,
         events: impl IntoIterator<Item = Event>,
     ) -> bool {
         let turn = self.terminal_claim.current_turn();
         let failed = self.terminal_claim.failed();
-        let _publication = self.state.publication.lock().await;
+        let native = self.control.is_some();
+        let sender = match &scope {
+            Some(scope) => self.event_tx.with_scoped_metadata(
+                EventMetadata {
+                    scope: EventScope::SessionCurrent,
+                    native_origin: scope.origin(),
+                    reported_session_id: scope
+                        .receipt
+                        .as_ref()
+                        .and_then(|receipt| receipt.session_id())
+                        .map(|sid| SessionId::from(sid.to_owned())),
+                    prompt_observation: Some(AcpPromptObservation::NoWrittenPrompt),
+                    ..EventMetadata::history()
+                },
+                Some(scope.clone()),
+            ),
+            None => self.event_tx.clone(),
+        };
         for event in events {
-            let Ok(permit) = self.event_tx.reserve().await else {
+            let publication = self.state.publication.lock().await;
+            let Ok(permit) = sender.reserve().await else {
                 return false;
             };
-            if self
-                .connection_state
-                .admit(|| {
-                    self.terminal_claim.publish_claimed(turn, failed, || {
-                        permit.send(event);
-                    })
-                })
-                .ok()
-                != Some(true)
-            {
+            let (confirmed, completion) = if native {
+                let (confirmed, completion) = tokio::sync::oneshot::channel();
+                (Some(confirmed), Some(completion))
+            } else {
+                (None, None)
+            };
+            let published = super::command_loop::current_effect_wait(
+                scope.as_deref(),
+                native,
+                &self.connection_state,
+                || {
+                    self.connection_state
+                        .admit(|| {
+                            self.terminal_claim.publish_claimed(turn, failed, || {
+                                permit.send_data(event, confirmed);
+                            })
+                        })
+                        .ok()
+                        == Some(true)
+                },
+            )
+            .await;
+            drop(publication);
+            if !matches!(published, Ok(true)) {
                 return false;
+            }
+            if let Some(completion) = completion {
+                if !matches!(completion.await, Ok(true)) {
+                    return false;
+                }
             }
         }
         true
@@ -824,7 +874,8 @@ impl Shared {
             if !update.suppress_replay {
                 if let Some(context) = update
                     .current_scope
-                    .as_ref()
+                    .clone()
+                    .or_else(|| self.ingress.captured_notification_scope())
                     .filter(|context| context.origin() == route.1.source)
                 {
                     if let Ok(_guard) = context.try_effect_guard() {
@@ -906,7 +957,7 @@ impl Shared {
         let IngressUpdate {
             mut notification,
             evidence,
-            original_source: _,
+            original_source,
             child_route,
             current_scope,
             metadata_scope,
@@ -1027,6 +1078,21 @@ impl Shared {
                 | SessionUpdate::AvailableCommandsUpdate(_)
                 | SessionUpdate::ConfigOptionUpdate(_)
         );
+        let idle_origin = evidence
+            .physical_source
+            .map(|source| source.witness)
+            .filter(|origin| {
+                !suppress_replay
+                    && !self.ingress.autonomous_negotiated()
+                    && evidence.prompt_observation == Some(AcpPromptObservation::NoWrittenPrompt)
+                    && !self.prompt_in_flight.load(Ordering::Acquire)
+                    && original_source == Some(*origin)
+                    && history.is_some()
+            });
+        if let Some(origin) = idle_origin {
+            self.observe_native_idle(origin, current_scope.as_ref(), &notification.update)
+                .await;
+        }
         let compaction_sender =
             current_scope
                 .as_ref()
@@ -1216,9 +1282,64 @@ impl Shared {
             if let Some(history) = &history {
                 update_tool_context_cache(&history.tool_context, &mut event, &mut tool_input);
             }
+            if let Some(origin) = idle_origin {
+                let mut idle = self.native_idle.lock().unwrap();
+                if idle.origin == Some(origin) && !self.prompt_in_flight.load(Ordering::Acquire) {
+                    idle.text.observe(&event);
+                }
+            }
             if sender.send(event).await.is_err() {
                 break;
             }
+        }
+    }
+
+    async fn observe_native_idle(
+        &self,
+        origin: NativeEventOrigin,
+        scope: Option<&Arc<NativeRequestContext>>,
+        update: &SessionUpdate,
+    ) {
+        let _publication = self.state.publication.lock().await;
+        if self.prompt_in_flight.load(Ordering::Acquire)
+            || self.adopted_turn_active.load(Ordering::Acquire)
+            || self.connection_state.loss().is_some()
+        {
+            return;
+        }
+        let (lifecycle, wakeup) = classify_watchdog_notification_signals(
+            update,
+            None,
+            self.profile,
+            self.aoe.handled(),
+            false,
+        );
+        {
+            let mut idle = self.native_idle.lock().unwrap();
+            if idle.origin != Some(origin) {
+                self.between_prompt.deactivate();
+                *idle = NativeIdleSignals {
+                    origin: Some(origin),
+                    ..Default::default()
+                };
+            }
+            if let Some(scope) = scope.filter(|scope| scope.origin() == Some(origin)) {
+                idle.scope = Some(scope.clone());
+                if !self.aoe.handles(Primitive::RateLimit) {
+                    if let SessionUpdate::UsageUpdate(usage) = update {
+                        record_rate_limit_report(&idle.rate_limit, &usage.meta);
+                    }
+                }
+            }
+        }
+        if self.between_prompt.observe(
+            lifecycle.as_ref(),
+            wakeup.as_ref(),
+            now_ms(),
+            false,
+            &self.terminal_claim,
+        ) {
+            self.start_turn().await;
         }
     }
 

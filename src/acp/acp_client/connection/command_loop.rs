@@ -993,10 +993,24 @@ impl Session {
                     .await;
             }
         }
-        if self.control.is_some() {
+        shared.expire_silent_subagents(now_ms()).await;
+        let native = self.control.is_some();
+        if native && shared.ingress.autonomous_negotiated() {
             return false;
         }
-        shared.expire_silent_subagents(now_ms()).await;
+        let scope = if native {
+            let Some(scope) = shared.native_idle.lock().unwrap().scope.clone() else {
+                return false;
+            };
+            if shared.prompt_in_flight.load(Ordering::Acquire)
+                || shared.adopted_turn_active.load(Ordering::Acquire)
+            {
+                return false;
+            }
+            Some(scope)
+        } else {
+            None
+        };
         // Before the idle fire resets tracking, after which a new turn may arm.
         let owner = shared.turns.current();
         let Some(cost_seen) = shared.between_prompt.take_idle_fire(
@@ -1009,34 +1023,44 @@ impl Session {
         let adopted = shared.adopted_turn_active.swap(false, Ordering::Relaxed);
         // The limit arrives as agent text with no prompt error; park like the
         // prompt path so the reaper can resume after the reset (#4373).
-        let lone_text_limit = shared
-            .agent_turn_text
-            .lock()
-            .expect("agent turn text mutex poisoned")
-            .take_rate_limit()
-            .filter(|_| !shared.aoe.handles(Primitive::RateLimit));
-        let captured = take_rate_limit_from_captured_rejection(
-            &shared.rate_limit_rejections,
-            crate::time::Timestamp::now(),
-        )
-        .or(lone_text_limit);
+        let (capture, text) = if native {
+            let mut idle = shared.native_idle.lock().unwrap();
+            let text = idle.text.take_rate_limit();
+            let capture = take_rate_limit_from_captured_rejection(
+                &idle.rate_limit,
+                crate::time::Timestamp::now(),
+            );
+            (capture, text)
+        } else {
+            let text = shared.agent_turn_text.lock().unwrap().take_rate_limit();
+            let capture = take_rate_limit_from_captured_rejection(
+                &shared.rate_limit_rejections,
+                crate::time::Timestamp::now(),
+            );
+            (capture, text)
+        };
+        let captured =
+            capture.or_else(|| text.filter(|_| !shared.aoe.handles(Primitive::RateLimit)));
         if let Some(info) = captured {
             if !shared.terminal_claim.claim_failed() {
                 return false;
             }
-            if shared
-                .emit_while_available([
-                    Event::RateLimit { info },
-                    Event::Stopped {
-                        reason: "rate_limited".into(),
-                        initiator: None,
-                    },
-                ])
-                .await
-            {
+            let published = shared
+                .emit_while_available(
+                    scope,
+                    [
+                        Event::RateLimit { info },
+                        Event::Stopped {
+                            reason: "rate_limited".into(),
+                            initiator: None,
+                        },
+                    ],
+                )
+                .await;
+            if published {
                 shared.turns.end(owner);
             }
-            return true;
+            return published;
         }
         if !shared.terminal_claim.claim() {
             return false;
@@ -1049,10 +1073,13 @@ impl Session {
             "between-prompt idle watchdog: synthesizing Stopped for completed turn"
         );
         if shared
-            .emit_while_available([Event::Stopped {
-                reason: reason.into(),
-                initiator: None,
-            }])
+            .emit_while_available(
+                scope,
+                [Event::Stopped {
+                    reason: reason.into(),
+                    initiator: None,
+                }],
+            )
             .await
         {
             shared.turns.end(owner);

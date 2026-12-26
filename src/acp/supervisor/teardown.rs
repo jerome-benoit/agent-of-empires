@@ -2315,30 +2315,24 @@ impl<S: BroadcastSink> Supervisor<S> {
         .await;
     }
 
-    /// Publishes a `Stopped` owed with no lease. Admission settles it before
-    /// installing a replacement, so an entry met under a live lease belongs to
-    /// that lease's drain, which settles it before an in-place respawn: it
-    /// stays owed here. The caller holds the worker gate.
-    /// Returns false while the entry is still owed: a failed write, or a
-    /// settle in flight elsewhere that may yet fail.
-    pub(super) fn settle_orphan_stop(&self, session_id: &str) -> bool {
-        let owed = lock_recover(&self.orphan_stops).contains_key(session_id);
-        if owed && lock_recover(&self.lifecycle).phase(session_id) != WorkerPhase::Absent {
-            return false;
-        }
-        settle_orphan_entry(
-            &self.orphan_stops,
-            self.sink.as_ref(),
-            &self.next_seqs,
-            session_id,
-        )
-    }
-
-    /// Settles the `Stopped` owed for one session. False while it stays owed.
+    /// Settles a `Stopped` owed with no lease. A live lease settles its own debt.
     pub async fn settle_owed_stop(&self, session_id: &str) -> bool {
-        // The worker gate excludes admission between the lease check and the append.
-        let _workers = self.workers.lock().await;
-        self.settle_orphan_stop(session_id)
+        let claim = {
+            let _workers = self.workers.lock().await;
+            let phase = lock_recover(&self.lifecycle).phase(session_id);
+            claim_orphan_stop(&self.orphan_stops, session_id, phase == WorkerPhase::Absent)
+        };
+        match claim {
+            Ok(None) => true,
+            Ok(Some(event)) => publish_orphan_stop(
+                &self.orphan_stops,
+                self.sink.as_ref(),
+                &self.next_seqs,
+                session_id,
+                event,
+            ),
+            Err(()) => false,
+        }
     }
 
     #[cfg(test)]
@@ -2364,9 +2358,7 @@ impl<S: BroadcastSink> Supervisor<S> {
     ) {
         let owed: Vec<_> = lock_recover(&self.orphan_stops).keys().cloned().collect();
         for id in owed {
-            // The worker gate excludes admission between the lease check and the append.
-            let _workers = self.workers.lock().await;
-            self.settle_orphan_stop(&id);
+            self.settle_owed_stop(&id).await;
         }
         let ids = lock_recover(&self.lifecycle).retry_ids_after(TEARDOWN_ORPHAN_GRACE);
         for id in ids {
@@ -3299,33 +3291,37 @@ impl OrphanStop {
 
 pub(super) type OrphanStops = std::sync::Mutex<std::collections::HashMap<String, OrphanStop>>;
 
-/// Claims and publishes the `Stopped` owed in `orphans` for `session_id`.
-/// False while it is still owed: a failed write, or a claim held elsewhere.
-pub(super) fn settle_orphan_entry<S: BroadcastSink + ?Sized>(
+/// Claim under `workers`. Admission remains fenced by the debt until publication completes.
+pub(super) fn claim_orphan_stop(
+    orphans: &OrphanStops,
+    session_id: &str,
+    may_publish: bool,
+) -> Result<Option<Event>, ()> {
+    match lock_recover(orphans).get_mut(session_id) {
+        None => Ok(None),
+        Some(owed) if may_publish && !owed.in_flight => {
+            owed.in_flight = true;
+            Ok(Some(Event::Stopped {
+                reason: owed.reason.into(),
+                initiator: owed.initiator.clone(),
+            }))
+        }
+        Some(_) => Err(()),
+    }
+}
+
+pub(super) fn publish_orphan_stop<S: BroadcastSink + ?Sized>(
     orphans: &OrphanStops,
     sink: &S,
     seqs: &Arc<super::SeqMap>,
     session_id: &str,
+    event: Event,
 ) -> bool {
-    let (claimed, reason, initiator) = match lock_recover(orphans).get_mut(session_id) {
-        None => return true,
-        Some(owed) => (
-            !std::mem::replace(&mut owed.in_flight, true),
-            owed.reason,
-            owed.initiator.clone(),
-        ),
-    };
-    if !claimed {
-        return false;
-    }
     let settled = super::publish_next_persisted(
         sink,
         seqs,
         session_id,
-        crate::acp::event_sender::AcpEventData::from_host(Event::Stopped {
-            reason: reason.into(),
-            initiator,
-        }),
+        crate::acp::event_sender::AcpEventData::from_host(event),
     )
     .1;
     finish_orphan_entry(orphans, session_id, settled);
@@ -7027,6 +7023,51 @@ mod tests {
             .into_iter()
             .filter(|stored| matches!(stored.event.as_ref(), Event::Stopped { .. }))
             .count()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    #[serial_test::serial]
+    async fn orphan_stop_publication_releases_workers_but_fences_admission() {
+        let _home = isolate_home();
+        for path in ["explicit", "retry", "admission"] {
+            let id = "orphan-stop-publication";
+            let mut p = parked(|event| matches!(event, Event::Stopped { .. }));
+            lock_recover(&p.sup.orphan_stops).insert(id.into(), OrphanStop::owed("user_stopped"));
+            let publisher = {
+                let sup = p.sup.clone();
+                tokio::spawn(async move {
+                    match path {
+                        "explicit" => assert!(sup.settle_owed_stop(id).await),
+                        "retry" => sup.retry_pending_teardowns().await,
+                        _ => {
+                            admit_replacement(&sup, id).await;
+                        }
+                    }
+                })
+            };
+            p.entered().await;
+            let workers_available = p.sup.workers.try_lock().is_ok();
+            let refused = if workers_available {
+                matches!(
+                    p.sup
+                        .begin_resume(
+                            id,
+                            ResumeKind::Spawn,
+                            crate::process::worker_registry::ResumeAuthority::Automatic,
+                        )
+                        .await,
+                    Err(SupervisorError::TeardownPending(_))
+                )
+            } else {
+                false
+            };
+            p.release_and_wait().await;
+            publisher.await.unwrap();
+
+            assert!(workers_available, "{path}: writer needs the worker gate");
+            assert!(refused, "{path}: replacement crossed the pending Stop");
+            assert_eq!(stopped_count(&p.store, id), 1, "{path}");
+        }
     }
 
     /// Admission is refused, retryably, while the old `Stopped` is unsettled:

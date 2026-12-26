@@ -1810,6 +1810,7 @@ async fn prepare_agent_switch(
 async fn restore_unissued_agent_switch(
     store: Arc<crate::server::session_store::NativeSessionStore>,
     attempt: Arc<crate::acp::establishment::EstablishmentAttempt>,
+    producer: uuid::Uuid,
     error: Response,
 ) -> Response {
     use crate::session::SessionStore;
@@ -1822,7 +1823,7 @@ async fn restore_unissued_agent_switch(
                 .iter_mut()
                 .find(|row| row.id == attempt.session_id)
                 .ok_or(crate::session::SessionGone)?;
-            row.restore_unissued_acp_agent_switch(store.storage(), &attempt)
+            row.restore_unissued_acp_agent_switch(store.storage(), &attempt, Some(producer))
         })
     })
     .await;
@@ -1988,6 +1989,7 @@ pub async fn switch_acp_agent(
         Ok(attempt) => attempt,
         Err(error) => return restart_retirement_error("agent switch destination", &error),
     };
+    let producer = reservation.lease().producer_id();
     let mut admission = crate::acp::supervisor::LaunchAdmission {
         establishment: Some(Arc::clone(&attempt)),
         store: native.clone(),
@@ -2002,7 +2004,7 @@ pub async fn switch_acp_agent(
         Ok(row) => row,
         Err(error) => {
             let response = supervisor_error_response("agent switch admission failed", &error);
-            return restore_unissued_agent_switch(native, attempt, response).await;
+            return restore_unissued_agent_switch(native, attempt, producer, response).await;
         }
     };
     let (sandbox_info, exclusion) =
@@ -2018,7 +2020,7 @@ pub async fn switch_acp_agent(
             Ok(info) => info,
             Err(error) => {
                 let response = launch_error_response("sandbox container ensure", &error);
-                return restore_unissued_agent_switch(native, attempt, response).await;
+                return restore_unissued_agent_switch(native, attempt, producer, response).await;
             }
         };
     let request = SpawnRequest {
@@ -2042,13 +2044,24 @@ pub async fn switch_acp_agent(
         ..spawn_request_for(&instance, target.clone(), sandbox_info)
     };
     if let Some(response) = refuse_if_stored_row_shelved(&state, &instance).await {
-        return restore_unissued_agent_switch(native, attempt, response).await;
+        return restore_unissued_agent_switch(native, attempt, producer, response).await;
     }
     let launch_lease = reservation.lease().clone();
     let launch_epoch = launch_lease.epoch();
     drop(exclusion);
     if let Err(e) = state.acp_supervisor.spawn_inner(request, reservation).await {
-        return supervisor_error_response("spawn failed", &e);
+        let response = supervisor_error_response("spawn failed", &e);
+        let retirement = launch_lease.retirement();
+        if launch_lease.original_constructor_completed()
+            && !retirement.has_deferred()
+            && retirement
+                .establishment_projection()
+                .is_none_or(|projection| projection.seal_unissued_proxy_failure())
+        {
+            return restore_unissued_agent_switch(native, attempt, producer, response).await;
+        }
+        // Once the RPC was possible, only its settlement may restore the source.
+        return response;
     }
     let _exclusion = match complete_agent_switch(
         &state,
@@ -3370,6 +3383,69 @@ mod tests {
             .remove(0);
         assert_eq!(retained.status, Status::Stopped);
         assert!(retained.is_idle_dormant());
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn a_failed_agent_switch_before_native_rpc_restores_the_original_selection() {
+        use crate::session::{Instance, Status, Storage, View};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let _home = crate::session::test_support::isolate_app_dir();
+        let project = tempfile::tempdir().unwrap();
+        let mut row = Instance::new(
+            "agent switch launch failure",
+            project.path().to_str().unwrap(),
+        );
+        row.source_profile = "default".into();
+        row.view = View::Structured;
+        row.status = Status::Idle;
+        row.tool = "claude".into();
+        row.agent_name = Some("claude".into());
+        row.agent_model = Some("original-model".into());
+        row.acp_session_id = Some("original-sid".into());
+        crate::server::test_support::select_retained_for_test(&mut row);
+        crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
+        let launches = Arc::new(AtomicUsize::new(0));
+        let state = crate::server::test_support::build_test_app_state_with_launcher(
+            vec![row.clone()],
+            Arc::new({
+                let launches = launches.clone();
+                move |_, _| {
+                    launches.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async {
+                        Err(crate::acp::acp_client::AcpError::Spawn(
+                            "destination did not start".into(),
+                        ))
+                    })
+                }
+            }),
+        );
+        crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
+        let response = switch_acp_agent(
+            State(state),
+            Path(row.id.clone()),
+            Ok(Json(SwitchAgentRequest {
+                target: "codex".into(),
+                model: None,
+                reason: None,
+            })),
+        )
+        .await
+        .into_response();
+
+        assert!(!response.status().is_success());
+        assert_eq!(launches.load(Ordering::SeqCst), 1);
+        let retained = Storage::open_unwatched("default")
+            .unwrap()
+            .load()
+            .unwrap()
+            .remove(0);
+        assert_eq!(retained.agent_name, row.agent_name);
+        assert_eq!(retained.agent_model, row.agent_model);
+        assert_eq!(retained.acp_session_id, row.acp_session_id);
+        assert_eq!(retained.resume_intent, row.resume_intent);
+        assert!(retained.require_resolved_acp_selection().is_ok());
     }
 
     async fn assert_capacity_refusal_preserves_native_stop(prompt: bool) {

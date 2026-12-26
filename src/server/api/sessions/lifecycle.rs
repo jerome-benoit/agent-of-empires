@@ -812,6 +812,12 @@ pub async fn update_session_archive(
     }
     if archived {
         tracing::info!(target: "session.lifecycle", session = %id, kill_pane, "session archived");
+        let state = state.clone();
+        let id = id.clone();
+        let work = state.runtime.work.clone();
+        work.spawn("server.push_clear_session", async move {
+            crate::server::push::fire_clear_push(state, &format!("session-{}", id), &id).await;
+        });
     } else {
         tracing::info!(target: "session.lifecycle", session = %id, kill_pane, "session unarchived");
     }
@@ -5523,6 +5529,8 @@ async fn prepare_agent_session_inner(
                 std::sync::atomic::Ordering::Release,
             );
         }
+        #[cfg(test)]
+        launch_hook_gate::pause(&id, launch_hook_gate::Stage::BeforeRestartRetirement).await;
         let stopped = if resume_reservation.is_some() {
             Ok(())
         } else if matches!(
@@ -5545,6 +5553,22 @@ async fn prepare_agent_session_inner(
         };
         if let Err(error) = stopped {
             tracing::warn!(target: "http.api.sessions", session = %id, %error, "structured restart did not prove teardown");
+            let previous_status = instance.status;
+            let released = tokio::task::spawn_blocking(move || {
+                use crate::session::SessionStore as _;
+                native.release_lifecycle_reservation(
+                    &reserved.id,
+                    crate::session::LifecycleRelease::RefusedLaunch(previous_status),
+                    reserved.lifecycle_generation,
+                    None,
+                )
+            })
+            .await
+            .map_err(anyhow::Error::from)
+            .and_then(|result| result);
+            if let Err(error) = released {
+                return structured_lifecycle_error(&state, error);
+            }
             return StatusCode::CONFLICT.into_response();
         }
         let released = tokio::task::spawn_blocking(move || {
@@ -6765,6 +6789,8 @@ pub(super) mod launch_hook_gate {
         AfterResumeRetirement,
         /// Before a structured restart takes its reservation.
         BeforeReservation,
+        /// After binding the Launch reservation and exact retirement target.
+        BeforeRestartRetirement,
     }
 
     type Gate = (
@@ -7476,6 +7502,61 @@ mod durable_stop_tests {
             .unwrap()
             .remove(0);
         assert!(stored.lifecycle_generation > observed);
+    }
+
+    #[tokio::test]
+    #[serial_test::serial]
+    async fn restart_refused_by_a_new_runner_releases_its_launch_reservation() {
+        let _home = crate::session::test_support::isolate_app_dir();
+        let project = tempfile::tempdir().unwrap();
+        let mut row = Instance::new("restart with new owner", project.path().to_str().unwrap());
+        row.source_profile = "default".into();
+        row.view = crate::session::View::Structured;
+        row.status = Status::Running;
+        row.tool = "claude".into();
+        row.acp_session_id = Some("original-conversation".into());
+        crate::server::test_support::select_retained_for_test(&mut row);
+        crate::server::test_support::seed_instances_on_disk_for_test("default", vec![row.clone()]);
+        let state = crate::server::test_support::build_test_app_state(vec![row.clone()]);
+        crate::server::test_support::refresh_canonical_metadata_for_test(&state).await;
+        let (mut child, original) = live_runner(&row).await;
+        let (entered, release) =
+            launch_hook_gate::arm(&row.id, launch_hook_gate::Stage::BeforeRestartRetirement);
+        let restart = tokio::spawn(explicit_restart(
+            state,
+            row.id.clone(),
+            crate::daemon::RestartSessionBody::default(),
+            None,
+        ));
+        tokio::time::timeout(std::time::Duration::from_secs(5), entered)
+            .await
+            .unwrap()
+            .unwrap();
+        let storage = Storage::open_unwatched("default").unwrap();
+        let reserved = storage.load().unwrap().remove(0);
+        assert!(reserved.lifecycle_reservation_is_owned(
+            LifecycleOperation::Launch,
+            reserved.lifecycle_generation,
+        ));
+        let generation = original.generation + 1;
+        worker_registry::save(&original.with_generation(generation)).unwrap();
+        release.send(()).unwrap();
+
+        assert_eq!(restart.await.unwrap().status(), StatusCode::CONFLICT);
+        let retained = storage.load().unwrap().remove(0);
+        assert_eq!(retained.lifecycle_generation, reserved.lifecycle_generation);
+        assert!(retained.lifecycle_reservation.is_none());
+        assert_eq!(retained.status, Status::Running);
+        assert_eq!(retained.acp_session_id, row.acp_session_id);
+        assert_eq!(
+            worker_registry::load_strict(&row.id)
+                .unwrap()
+                .unwrap()
+                .generation,
+            generation
+        );
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().await.unwrap();
     }
 
     #[tokio::test]

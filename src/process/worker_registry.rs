@@ -15,6 +15,60 @@ pub use crate::process::worker::{is_pid_alive, validate_id as validate_session_i
 
 /// Generation 7 binds runner retirement to a kernel birth identity.
 pub const RUNNER_VERSION: u32 = 7;
+const LEGACY_CONTROL_V5: u32 = 5;
+
+/// Proof for retiring this exact legacy runner, never for attaching or sending ACP requests.
+pub struct AttestedV5Runner(WorkerRecord);
+
+impl AttestedV5Runner {
+    pub fn record(&self) -> &WorkerRecord {
+        &self.0
+    }
+
+    pub async fn observe(record: WorkerRecord) -> Result<Self> {
+        use crate::acp::control_protocol::{self, ControlBody};
+        anyhow::ensure!(
+            record.runner_version == RUNNER_VERSION
+                && record
+                    .control_protocol_version
+                    .is_none_or(|version| version == LEGACY_CONTROL_V5)
+                && record.runner_identity.is_some()
+                && record.prime_runtime.is_none()
+                && record.agent_key != "prime-agent",
+            "legacy runner does not qualify for automatic retirement"
+        );
+        let expected = record
+            .runner_identity
+            .as_ref()
+            .expect("checked birth identity");
+        let socket = expected_socket(&record);
+        tokio::time::timeout(std::time::Duration::from_secs(1), async {
+            let mut connection = tokio::net::UnixStream::connect(socket).await?;
+            anyhow::ensure!(
+                crate::process::worker::connected_peer_pid(&connection) == Some(record.pid)
+                    && crate::process::process_birth_identity(record.pid)?.as_ref()
+                        == Some(expected),
+                "legacy socket does not belong to the recorded runner"
+            );
+            anyhow::ensure!(
+                matches!(control_protocol::read_frame(&mut connection).await?,
+                    Some(ControlBody::Hello {
+                        control_protocol_version: LEGACY_CONTROL_V5,
+                        session_id, prompt_head: None, native_autonomous: None,
+                    }) if session_id == record.session_id),
+                "legacy runner did not send the matching v5 Hello"
+            );
+            anyhow::ensure!(
+                crate::process::process_birth_identity(record.pid)?.as_ref() == Some(expected),
+                "legacy runner changed while observing Hello"
+            );
+            // Never send Attach. The old runner keeps its current connection and replay queue.
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        Ok(Self(record))
+    }
+}
 
 /// Frozen scope authority for this runner, never a session-wide wildcard.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -416,6 +470,33 @@ impl RegistryGuard<'_> {
             warn!(target: "acp.registry", session = self.session_id, ?error, "control ownership read failed");
             ControlAdmissionRefusal::unconfirmed(None)
         })?)
+    }
+
+    pub fn legacy_replacement_record(
+        &self,
+        attested: &AttestedV5Runner,
+    ) -> std::result::Result<WorkerRecord, ControlAdmissionRefusal> {
+        let frozen = attested.record();
+        let owner = crate::acp::runner_lifecycle::RunnerIdentity::from_record(frozen);
+        self.record()
+            .ok()
+            .flatten()
+            .filter(|current| {
+                self.session_id == frozen.session_id
+                    && same_runner(current, frozen)
+                    && current.socket_path == frozen.socket_path
+                    && current.runner_version == frozen.runner_version
+                    && current.control_protocol_version == frozen.control_protocol_version
+                    && current.source_profile == frozen.source_profile
+                    && current.stored_acp_session_id == frozen.stored_acp_session_id
+                    && current.prime_runtime.is_none()
+                    && current.agent_key == frozen.agent_key
+                    && current.scope == frozen.scope
+                    && current.last_attached_at == frozen.last_attached_at
+                    && current.detached_at == frozen.detached_at
+                    && is_record_live(current)
+            })
+            .ok_or_else(|| ControlAdmissionRefusal::unconfirmed(Some(owner)))
     }
 
     pub fn revalidate_control_record(

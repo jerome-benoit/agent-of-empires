@@ -2685,11 +2685,16 @@ impl Instance {
         &mut self,
         storage: &Storage,
         proposed: &EstablishmentAttempt,
+        producer: Option<Uuid>,
     ) -> anyhow::Result<()> {
         let Some(AcpEstablishment::Pending { attempt }) = self.acp_establishment.as_ref() else {
             return Ok(());
         };
-        if !attempt.same_attempt(proposed) {
+        if !attempt.same_attempt(proposed)
+            || attempt
+                .producer
+                .is_some_and(|bound| Some(bound) != producer)
+        {
             return Ok(());
         }
         let attempt = attempt.as_ref().clone();
@@ -3108,7 +3113,7 @@ mod tests {
         assert!(row.acp_session_id.is_none());
         let serialized = serde_json::to_string(&row).unwrap();
         let mut row: Instance = serde_json::from_str(&serialized).unwrap();
-        row.restore_unissued_acp_agent_switch(&storage, &attempt)
+        row.restore_unissued_acp_agent_switch(&storage, &attempt, None)
             .unwrap();
         assert!(expected.matches(&row, &storage).unwrap());
         assert_eq!(row.agent_model.as_deref(), Some("source-model"));
