@@ -104,7 +104,8 @@ mod v084_fixed_session_opening;
 mod v085_runtime_filter_core_target;
 mod v086_retire_bundled_acp_agent;
 mod v087_plugin_grant_run_files;
-mod v088_reconcile_acp;
+mod v088_suggestion_link_displaced;
+mod v089_reconcile_acp;
 
 /// Fixtures shared by migrations that rewrite agent hook files.
 #[cfg(test)]
@@ -139,7 +140,7 @@ use anyhow::{Context, Result};
 use std::fs;
 use tracing::{debug, info};
 
-const CURRENT_VERSION: u32 = 88;
+const CURRENT_VERSION: u32 = 89;
 const VERSION_FILE: &str = ".schema_version";
 
 /// Version, log name, and the one-time transformation to run.
@@ -417,7 +418,12 @@ const MIGRATIONS: &[Migration] = &[
         "plugin_grant_run_files",
         v087_plugin_grant_run_files::run,
     ),
-    (88, "reconcile_acp", v088_reconcile_acp::run),
+    (
+        88,
+        "suggestion_link_displaced",
+        v088_suggestion_link_displaced::run,
+    ),
+    (89, "reconcile_acp", v089_reconcile_acp::run),
 ];
 /// The data-schema version this build targets, i.e. the version every install
 /// converges to after a successful startup (migration failures abort boot, so a
@@ -623,6 +629,10 @@ fn run_migrations_inner(
                 }
                 // The ACP bridge also stamped 74, without migrating the attach default.
                 (75, _) if current == 74 => v074_live_attach_default::run().and_then(|()| run()),
+                // The ACP branch also stamped 88 without migrating suggestion links.
+                (89, _) if current == 88 => {
+                    v088_suggestion_link_displaced::run().and_then(|()| run())
+                }
                 _ => run(),
             }
             .and_then(|()| set_version(*version))

@@ -5,7 +5,7 @@ use std::path::Path;
 pub fn run() -> anyhow::Result<()> {
     super::v054_acp_establishment::run()?;
     migrate_database(&crate::session::get_app_dir()?.join("acp_events.db"))?;
-    tracing::info!(target: "migrations.v088", "Reconciled native ACP history");
+    tracing::info!(target: "migrations.v089", "Reconciled native ACP history");
     Ok(())
 }
 
@@ -23,6 +23,72 @@ mod tests {
     use super::*;
     use rusqlite::Connection;
     use std::{fs, os::unix::fs::symlink};
+
+    #[test]
+    #[serial_test::serial]
+    fn both_v88_histories_keep_suggestion_links_and_acp_history() -> anyhow::Result<()> {
+        use super::super::{get_current_version, run_migrations, set_version};
+
+        for upstream in [false, true] {
+            let _home = crate::session::test_support::isolate_app_dir();
+            let app = crate::session::get_app_dir()?;
+            fs::create_dir_all(&app)?;
+            let acp = app.join("acp_events.db");
+            let suggestions = app.join(crate::plugin::host_api::EVENTS_DB);
+            let original = serde_json::to_string(&crate::acp::Event::ThinkingStarted)?;
+            {
+                let conn = Connection::open(&acp)?;
+                conn.execute_batch(
+                    "CREATE TABLE acp_events (
+                        session_id TEXT NOT NULL, seq INTEGER NOT NULL,
+                        event_json TEXT NOT NULL, created_at INTEGER NOT NULL,
+                        discriminant TEXT, PRIMARY KEY(session_id, seq)
+                    );",
+                )?;
+                conn.execute(
+                    "INSERT INTO acp_events VALUES ('session', 1, ?1, 1000, 'ThinkingStarted')",
+                    [&original],
+                )?;
+            }
+            Connection::open(&suggestions)?.execute_batch(
+                "CREATE TABLE suggestion_links (
+                    profile TEXT NOT NULL, provider_id TEXT NOT NULL, item_id TEXT NOT NULL,
+                    holder TEXT NOT NULL, pending INTEGER NOT NULL,
+                    started_via TEXT NOT NULL, started_prompt TEXT,
+                    PRIMARY KEY (profile, provider_id, item_id)
+                );
+                INSERT INTO suggestion_links VALUES ('default', 'provider', 'item', 'session', 0, 'start', NULL);",
+            )?;
+            if upstream {
+                super::super::v088_suggestion_link_displaced::run()?;
+            } else {
+                run()?;
+            }
+            set_version(88)?;
+
+            for _ in 0..2 {
+                run_migrations()?;
+                assert_eq!(
+                    get_current_version(),
+                    super::super::current_schema_version()
+                );
+                let (payload, scope): (String, i64) = Connection::open(&acp)?.query_row(
+                    "SELECT event_json, scope FROM acp_events WHERE session_id = 'session' AND seq = 1",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                assert_eq!(payload, original);
+                assert_eq!(scope, 0);
+                let stored: (String, Option<String>) = Connection::open(&suggestions)?.query_row(
+                    "SELECT holder, displaced_holder FROM suggestion_links WHERE item_id = 'item'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )?;
+                assert_eq!(stored, ("session".into(), None));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn v87_quota_park_survives_without_historical_prompt_authority() {

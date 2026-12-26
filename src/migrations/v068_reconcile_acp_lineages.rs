@@ -5,7 +5,7 @@ use anyhow::Result;
 use super::v055_acp_event_scope::{migrate_with_snapshot, resolve_database_path};
 
 pub fn run() -> Result<()> {
-    super::v088_reconcile_acp::run()?;
+    super::v089_reconcile_acp::run()?;
     super::v054_retained_history_identity::run()?;
     super::v055_global_max_concurrent_workers::run()?;
     super::v058_account_limits_window_shape::run()?;
