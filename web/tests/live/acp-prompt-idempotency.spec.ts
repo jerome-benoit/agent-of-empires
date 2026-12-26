@@ -1,13 +1,15 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { seedSessionViaAoeAdd } from "../helpers/aoeServe";
+import { DatabaseSync } from "node:sqlite";
+import { appDirFor, resolveAoeBinary, seedSessionViaAoeAdd } from "../helpers/aoeServe";
 import { test, expect, type ServeHandle } from "../helpers/liveTest";
 import {
   HOLD,
   chunk,
   spawnAcpAgentAndWait,
   endTurn,
+  openStructuredView,
   postAcp,
   releaseTurn,
   replayFrames,
@@ -127,6 +129,70 @@ test("a lost prompt reply leaves one busy queue row and the drained ID cannot co
   expect((await api.prompt(witness)).status).toBe(202);
   await waitForIdle(serve, sessionId, witness.prompt_id);
   expect(agentPrompts(serve)).toEqual(["start busy turn", "edited before replay", witness.text]);
+});
+
+test.describe("expired queue attachment", () => {
+  test.use({ video: "on" });
+
+  test("explains the expired prompt and delivers the following one", async ({ page, spawnServe }, testInfo) => {
+    const { serve, sessionId } = await startAcpSession(spawnServe, {
+      title: "Expired attachment",
+      fakeAcpScript: {
+        ...script(endTurn(chunk("First task is running."), HOLD), endTurn(chunk("The next task completed."))),
+        promptCapabilities: { image: true },
+      },
+    });
+    const first = "Start the first task";
+    const expired = "Summarize the attached image";
+    const next = "Continue with the next task";
+    await openStructuredView(page, serve, sessionId, first);
+    await expect(page.getByText("First task is running.", { exact: true })).toBeVisible();
+
+    const result = await postAcp(serve.baseUrl, sessionId, "/prompt", {
+      prompt_id: "expires",
+      text: expired,
+      attachments: [
+        {
+          kind: "image",
+          mime_type: "image/png",
+          name: "reference.png",
+          data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+        },
+      ],
+    });
+    expect(result.status()).toBe(202);
+    const queued = (await result.json()) as { disposition: string; queued_id: string };
+    expect(queued).toMatchObject({ disposition: "queued", queued_id: expect.any(String) });
+    const api = driver(serve, sessionId);
+    expect((await api.enqueue("next", next)).status).toBe(200);
+    expect(await api.queue()).toMatchObject([{ text: expired }, { text: next }]);
+    await expect(page.getByText(next, { exact: true })).toBeVisible();
+
+    // Simulate retention expiry of just this blob, without waiting for its TTL.
+    const appDir = appDirFor(serve.home, serve.env.XDG_CONFIG_HOME!, resolveAoeBinary());
+    const db = new DatabaseSync(join(appDir, "acp_events.db"));
+    try {
+      db.exec("PRAGMA busy_timeout = 3000");
+      const removed = db.prepare("DELETE FROM acp_pending_attachments WHERE session_id = ? AND ref_id = ?");
+      expect(removed.run(sessionId, queued.queued_id).changes).toBe(1);
+    } finally {
+      db.close();
+    }
+
+    releaseTurn(serve);
+    const reason = page.getByText("Attachments expired. Attach the files again to resend this prompt.");
+    await expect(reason).toBeVisible();
+    await expect(page.getByRole("button", { name: "Retry rejected prompt" })).toHaveCount(0);
+    await expect(page.getByText("The next task completed.", { exact: true })).toBeVisible();
+    await expect.poll(api.queue).toEqual([]);
+    expect(agentPrompts(serve)).toEqual([first, next]);
+
+    const capture = testInfo.outputPath("expired-queue-attachment.png");
+    await page.screenshot({ path: capture, animations: "disabled" });
+    await testInfo.attach("expired-queue-attachment", { path: capture, contentType: "image/png" });
+    await page.getByRole("button", { name: "Dismiss rejected prompt" }).click();
+    await expect(reason).toHaveCount(0);
+  });
 });
 
 test("a lost direct reply and a Daemon restart still produce one Agent turn per ID", async ({ spawnServe }) => {

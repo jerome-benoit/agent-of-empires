@@ -1680,9 +1680,12 @@ payload = json.dumps(dict(kind="hello", control_protocol_version=5, session_id=s
 while True:
     peer, _ = listener.accept()
     with peer:
-        peer.sendall(struct.pack("!I", len(payload)) + payload)
-        if peer.recv(1):
-            open(sys.argv[3], "w").close()
+        try:
+            peer.sendall(struct.pack("!I", len(payload)) + payload)
+            if peer.recv(1):
+                open(sys.argv[3], "w").close()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 "#)
                 .arg(control)
                 .arg(if hello == "matching" { &row.id } else { hello })

@@ -7,6 +7,8 @@ import { appDirFor, listSessions, resolveAoeBinary, waitForSessions } from "../h
 import { replayJson, waitForAcpReady } from "../helpers/acp";
 import { showMoreOptions } from "../helpers/wizard";
 
+test.use({ video: "on" });
+
 test("Restart on the startup line replaces a start stuck in session/new, again if the replacement stalls too", async ({
   page,
   spawnServe,
