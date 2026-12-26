@@ -648,25 +648,17 @@ impl<S: BroadcastSink> Supervisor<S> {
         Ok(proposal)
     }
 
-    pub fn validate_reserved_resume(
-        &self,
-        reservation: &ResumeReservation,
-    ) -> Result<(), SupervisorError> {
+    pub fn validate_reserved_resume(&self, lease: &Lease) -> Result<(), SupervisorError> {
         let lifecycle = match self.lifecycle.try_lock() {
             Ok(lifecycle) => lifecycle,
             Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => return Err(SupervisorError::RegistryBusy),
         };
-        if !lifecycle.construction_is_pending(reservation.lease())
-            || lifecycle
-                .current_lease(reservation.lease().session_id())
-                .as_ref()
-                != Some(reservation.lease())
-            || lifecycle.cancel_requested(reservation.lease()).is_some()
+        if !lifecycle.construction_is_pending(lease)
+            || lifecycle.current_lease(lease.session_id()).as_ref() != Some(lease)
+            || lifecycle.cancel_requested(lease).is_some()
         {
-            return Err(SupervisorError::spawn_cancelled(
-                reservation.lease().session_id(),
-            ));
+            return Err(SupervisorError::spawn_cancelled(lease.session_id()));
         }
         Ok(())
     }

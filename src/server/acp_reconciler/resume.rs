@@ -162,10 +162,10 @@ fn adopt_decision(
 /// Run only after admission proved absence or the exact predecessor was retired.
 async fn close_orphaned_turn(
     service: &SessionService,
-    id: &str,
-    reservation: &ResumeReservation,
+    lease: &crate::acp::runner_lifecycle::Lease,
     decision: AdoptDecision,
 ) -> Result<(), SupervisorError> {
+    let id = lease.session_id();
     let reason = if decision == AdoptDecision::ReplaceIncompatibleRunner {
         "runner_protocol_upgraded"
     } else {
@@ -191,9 +191,7 @@ async fn close_orphaned_turn(
     else {
         return Err(SupervisorError::EventStoreUnavailable(id.to_owned()));
     };
-    service
-        .acp_supervisor
-        .validate_reserved_resume(reservation)?;
+    service.acp_supervisor.validate_reserved_resume(lease)?;
     if turn != Known(false)
         && !matches!(park, Known(Some(_)))
         && !service
@@ -570,7 +568,7 @@ pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -
                     if legacy_idle_frontier(&state, &target, &record).await != Some(*frontier)
                         || state
                             .acp_supervisor
-                            .validate_reserved_resume(&reservation)
+                            .validate_reserved_resume(reservation.lease())
                             .is_err()
                         || worker_registry::stop_requested(&id)
                     {
@@ -622,7 +620,7 @@ pub(super) async fn resume_one(state: Arc<AppState>, mut target: ResumeTarget) -
     }
 
     if let Err(error) =
-        close_orphaned_turn(&state.session_service, &id, &reservation, decision).await
+        close_orphaned_turn(&state.session_service, reservation.lease(), decision).await
     {
         tracing::debug!(target: "acp.supervisor", session = %id, %error, "orphan terminal not committed");
         return ResumeOutcome::Retry;
@@ -1088,7 +1086,7 @@ pub(crate) async fn trigger_resume_observing(
         Some(reservation) => {
             service
                 .acp_supervisor
-                .validate_reserved_resume(&reservation)?;
+                .validate_reserved_resume(reservation.lease())?;
             reservation
         }
         None => {
@@ -1156,13 +1154,8 @@ pub(crate) async fn trigger_resume_observing(
                 }
                 return;
             }
-            if let Err(error) = close_orphaned_turn(
-                &service,
-                &target.id,
-                &reservation,
-                AdoptDecision::FreshSpawn,
-            )
-            .await
+            if let Err(error) =
+                close_orphaned_turn(&service, reservation.lease(), AdoptDecision::FreshSpawn).await
             {
                 if let Some(reply) = stop_refused {
                     let _ = reply.send(error);

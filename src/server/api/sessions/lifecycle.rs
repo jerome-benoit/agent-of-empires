@@ -2548,7 +2548,7 @@ async fn begin_structured_resume(
                 observed_choice.matches(row) && observed_authority == row.acp_establishment,
                 crate::acp::establishment::EstablishmentRefusal::Superseded
             );
-            supervisor.validate_reserved_resume(&reservation)?;
+            supervisor.validate_reserved_resume(reservation.lease())?;
             if let Some(original) = &establishment {
                 anyhow::ensure!(
                     matches!(&row.acp_establishment,
@@ -4572,7 +4572,7 @@ async fn finish_structured_restart(
                 };
             started.sandbox_info = sandbox_info;
             let prepared = (|| {
-                supervisor.validate_reserved_resume(&reservation)?;
+                supervisor.validate_reserved_resume(reservation.lease())?;
                 if let Some(carry) = carry {
                     carry.run_for(&mut started)?;
                 }
