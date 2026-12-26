@@ -2140,6 +2140,16 @@ pub struct PendingApproval {
     /// the pre-#3741 projection.
     #[serde(default)]
     pub choice: bool,
+    /// The pane approval's recorded decision while the report still names the prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted_decision: Option<String>,
+    /// Only the recorded decision may be retried.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub retry: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
