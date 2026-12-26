@@ -1592,7 +1592,7 @@ pub(crate) async fn retire_native_worker(
     // Failed checkpoints retain debt but cannot leave the captured actor running.
     state
         .acp_supervisor
-        .retire_captured_for_resume_and_wait(id, &retirement.target, deadline)
+        .retire_captured_and_wait(id, &retirement.target, deadline, false)
         .await?;
     retirement.ensure_settled()?;
     if !retirement.has_captured_binding() {

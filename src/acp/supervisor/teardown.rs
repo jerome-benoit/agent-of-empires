@@ -2206,11 +2206,12 @@ impl<S: BroadcastSink> Supervisor<S> {
                 target.observe_exact_settlement(&lease);
             }
             if target.exact_settlement.is_some() && !fence.preserve_restart {
-                // A stale exact stop must not cancel a successor's restart request.
-                if let Some((_, cancellation, _)) =
+                // Only an accepted exact stop can cancel the matching restart lane.
+                if let Some((_, cancellation, carried)) =
                     lock_recover(&self.restart_requests).get(session_id)
                 {
                     cancellation.cancel();
+                    carried.close_and_clear();
                 }
             }
             lease.record_prime(target.prime.clone());
@@ -2691,13 +2692,17 @@ impl<S: BroadcastSink> Supervisor<S> {
         Some(restart)
     }
 
-    /// Retire only the captured source, preserving pending spawn and restart requests.
-    pub async fn retire_captured_for_resume_and_wait(
+    /// Retire only the captured Worker, preserving pending Session requests.
+    pub async fn retire_captured_and_wait(
         &self,
         session_id: &str,
         target: &RetirementTarget,
         deadline: Duration,
+        keeps_carried: bool,
     ) -> Result<(), SupervisorError> {
+        if let Some(lease) = &target.lease {
+            target.observe_exact_settlement(lease);
+        }
         self.shutdown_and_wait_with_pending_cancellation(
             session_id,
             deadline,
@@ -2705,6 +2710,7 @@ impl<S: BroadcastSink> Supervisor<S> {
             Some(target),
             StopFence {
                 preserve_restart: true,
+                keeps_carried,
                 ..StopFence::default()
             },
             false,

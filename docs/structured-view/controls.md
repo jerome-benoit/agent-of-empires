@@ -79,7 +79,9 @@ When the Agent reports it isn't signed in, the composer footer shows **Not logge
 
 ## Session persistence
 
-Workers and transcripts outlive an `aoe serve` restart, a closed laptop, and a reconnect: in-flight turns continue and the next daemon reattaches. To actually terminate a worker, use `aoe acp stop <session>` (graceful) or `aoe acp kill` (force). For agents that support session restoration (Claude today) the model keeps its context across restarts too, so a follow-up like "what did we just decide?" still works. The mechanics are in [Structured View Internals](../development/internals/structured-view.md#worker-lifecycle).
+Workers and transcripts outlive an `aoe serve` restart, a closed laptop, and a reconnect. In-flight turns continue if the next Daemon can reattach. Use `aoe acp stop <session>` for a graceful stop or `aoe acp kill <session>` to stop only the Worker without a grace period. Kill marks the Session Stopped, drops prompts still queued in the Worker, and leaves its sandbox container running. It never falls back to local Workers if the selected Daemon is unreachable.
+
+An Agent that supports session restoration keeps its context across restarts. See [Structured View Internals](../development/internals/structured-view.md#worker-lifecycle).
 
 If a provider cannot load the selected conversation, reconnecting does not authorize replacing it. AoE keeps the transcript. When the outcome of an interrupted turn is unknown, it holds automatic retries rather than risk sending the prompt twice.
 

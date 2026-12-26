@@ -1345,7 +1345,7 @@ impl Session {
                 // Preserve the entire original envelope, including its UUID and
                 // nonce. Running this fallback never captures a replacement scope.
                 self.pending_prompts.push_back(prompt);
-                self.pending_prompts.extend(turn.steer_backlog.drain(..));
+                self.pending_prompts.append(&mut turn.steer_backlog);
             }
             Ok(outcome @ (SteerOutcome::StartedNewTurn | SteerOutcome::Unknown)) => {
                 warn!(
