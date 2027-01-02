@@ -1329,7 +1329,9 @@ fn assert_reopens_with_hello(
             "{case}: still quarantined"
         );
         // Keep Blocked is the default. Choose Unlock explicitly, then confirm.
+        render_geometry(&mut env.view);
         env.view.handle_key(key(KeyCode::Left), None);
+        render_geometry(&mut env.view);
         assert!(
             env.view.handle_key(key(KeyCode::Enter), None).is_none(),
             "{case}: Unlock"
@@ -1490,7 +1492,9 @@ fn native_drop_defers_dialogs_and_preserves_refusal_diagnostics() {
     for index in 0..ids.len() {
         let resolving = env.view.pending_indeterminate_resolution.clone().unwrap();
         assert!(!env.view.session_feed.can_submit(&resolving));
+        render_geometry(&mut env.view);
         env.view.handle_key(key(KeyCode::Left), None);
+        render_geometry(&mut env.view);
         assert!(env.view.handle_key(key(KeyCode::Enter), None).is_none());
         assert!(env.view.session_feed.can_submit(&resolving));
         assert!(
@@ -1675,7 +1679,9 @@ fn resolving_from_the_live_palette_waits_for_a_draw_between_burst_keys() {
         Some(unknown.as_str())
     );
     assert!(!env.view.session_feed.can_submit(&unknown));
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Left), None);
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Enter), None);
     assert!(env.view.session_feed.can_submit(&unknown));
     assert!(
@@ -1740,9 +1746,11 @@ fn another_quarantine_cannot_consume_the_refused_send() {
         env.view.session_feed.publish_for_test(snapshot);
         env.view.apply_session_feed();
         assert!(env.view.session_feed.current_snapshot_applied());
+        render_geometry(&mut env.view);
         match action {
             "unlock" => {
                 env.view.handle_key(key(KeyCode::Left), None);
+                render_geometry(&mut env.view);
                 env.view.handle_key(key(KeyCode::Enter), None);
             }
             "keyboard-keep" => {
@@ -1758,6 +1766,8 @@ fn another_quarantine_cannot_consume_the_refused_send() {
                         env.view.render(frame, area, &theme, None);
                     })
                     .unwrap();
+                env.view
+                    .acknowledge_confirmation(env.view.painted_confirmation);
                 let no = env
                     .view
                     .confirm_dialog
@@ -1785,7 +1795,9 @@ fn another_quarantine_cannot_consume_the_refused_send() {
             env.view.pending_indeterminate_resolution.as_deref(),
             Some(owner.as_str())
         );
+        render_geometry(&mut env.view);
         env.view.handle_key(key(KeyCode::Left), None);
+        render_geometry(&mut env.view);
         assert!(env.view.handle_key(key(KeyCode::Enter), None).is_none());
         assert!(env.view.session_feed.can_submit(&owner));
         assert!(env.view.send_message_dialog.is_some());
@@ -1862,9 +1874,11 @@ fn a_known_refusal_resumes_after_an_unrelated_quarantine() {
         env.view.apply_session_feed();
         assert!(env.view.session_feed.current_snapshot_applied());
 
+        render_geometry(&mut env.view);
         match action {
             "unlock" => {
                 env.view.handle_key(key(KeyCode::Left), None);
+                render_geometry(&mut env.view);
                 env.view.handle_key(key(KeyCode::Enter), None);
             }
             "keyboard-keep" => {
@@ -1880,6 +1894,8 @@ fn a_known_refusal_resumes_after_an_unrelated_quarantine() {
                         env.view.render(frame, area, &theme, None);
                     })
                     .unwrap();
+                env.view
+                    .acknowledge_confirmation(env.view.painted_confirmation);
                 let no = env
                     .view
                     .confirm_dialog
@@ -2169,7 +2185,9 @@ fn failed_unlock_preserves_the_refused_send_for_a_later_successful_unlock() {
         Some(id.as_str())
     );
     // The runtime is still disconnected, so Unlock cannot resolve the row.
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Left), None);
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Enter), None);
     assert_eq!(
         env.view.info_dialog.as_ref().unwrap().title(),
@@ -2199,7 +2217,9 @@ fn failed_unlock_preserves_the_refused_send_for_a_later_successful_unlock() {
         env.view.pending_indeterminate_resolution.as_deref(),
         Some(id.as_str())
     );
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Left), None);
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Enter), None);
     assert!(env.view.session_feed.can_submit(id));
     assert!(!env.view.refused_send_belongs_to(id));
@@ -2239,7 +2259,9 @@ fn unlocking_the_old_row_does_not_open_its_draft_over_the_new_selection() {
         env.view.pending_indeterminate_resolution.as_deref(),
         Some(owner.as_str())
     );
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Left), None);
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Enter), None);
     assert!(env.view.session_feed.can_submit(owner));
     assert_eq!(env.view.selected_session.as_deref(), Some(other.as_str()));

@@ -3105,6 +3105,7 @@ async fn refused_send_waits_for_namespace_resolution() {
         assert!(view.send_message_dialog.is_none());
         apply_published(&mut view, &state).await;
         assert!(view.session_feed.current_snapshot_applied());
+        render_geometry(&mut view);
         if keep {
             view.handle_key(key(KeyCode::Enter), None);
             view.apply_session_feed();
@@ -3126,8 +3127,11 @@ async fn refused_send_waits_for_namespace_resolution() {
                 view.confirm_dialog.as_ref().unwrap().action(),
                 "resolve_namespace_indeterminate"
             );
+            render_geometry(&mut view);
         }
+        render_geometry(&mut view);
         view.handle_key(key(KeyCode::Left), None);
+        render_geometry(&mut view);
         view.handle_key(key(KeyCode::Enter), None);
         assert!(!view.session_feed.namespace_indeterminate());
         assert!(view.send_message_dialog.is_none(), "no unseen composer");
@@ -3375,6 +3379,7 @@ async fn refused_send_waits_for_retained_reveal() {
         );
         assert!(view.refused_send_belongs_to(&owner.id));
         assert!(view.send_message_dialog.is_none());
+        render_geometry(&mut view);
         if !retry {
             view.handle_key(key(KeyCode::Esc), None); // explicit Keep Draft
             view.apply_session_feed();
@@ -3387,6 +3392,7 @@ async fn refused_send_waits_for_retained_reveal() {
             assert!(!view.refused_send_belongs_to(&owner.id));
         } else {
             view.handle_key(key(KeyCode::Left), None);
+            render_geometry(&mut view);
             view.handle_key(key(KeyCode::Enter), None);
             assert!(view.session_feed.namespace_blocked());
             view.apply_session_feed();

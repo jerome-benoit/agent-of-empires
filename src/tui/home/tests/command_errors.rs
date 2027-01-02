@@ -169,6 +169,7 @@ fn quarantine_labels_distinguish_same_project_and_missing_rows() {
         ));
     env.view.apply_session_feed();
     assert!(env.view.confirm_dialog.is_some());
+    render_geometry(&mut env.view);
     assert!(env.view.instances().next().is_none());
     for id in &ids {
         let (title, others, details) = env.view.runtime_quarantine_labels(id);
@@ -183,6 +184,7 @@ fn quarantine_labels_distinguish_same_project_and_missing_rows() {
         .find(|id| id.as_str() != resolving.as_str())
         .unwrap();
     env.view.handle_key(key(KeyCode::Left), None);
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Enter), None);
     assert!(env.view.session_feed.can_submit(&resolving));
     assert!(!env.view.session_feed.can_submit(other));
@@ -284,6 +286,7 @@ fn unknown_resolution_remains_queued_across_offline_takeover() {
         );
         assert!(render_home_to_string(&mut env.view, 120, 40).contains("Resolve Unknown Outcome"));
         env.view.handle_key(key(KeyCode::Left), None);
+        render_geometry(&mut env.view);
         env.view.handle_key(key(KeyCode::Enter), None);
         assert!(env.view.session_feed.can_submit(&id));
         assert!(reconnected().is_none());
@@ -342,7 +345,9 @@ fn namespace_resolution_remains_queued_when_home_is_offline() {
         env.view.confirm_dialog.as_ref().unwrap().action(),
         "resolve_namespace_indeterminate"
     );
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Left), None);
+    render_geometry(&mut env.view);
     env.view.handle_key(key(KeyCode::Enter), None);
     assert!(!env.view.session_feed.namespace_indeterminate());
     assert!(reconnected(Err("must not replay".into())).is_none());
@@ -634,8 +639,10 @@ fn second_unknown_arriving_under_a_confirmation_is_not_offered_twice() {
     env.view.session_feed.publish_for_test(snapshot);
     env.view.apply_session_feed();
     assert!(env.view.session_feed.current_snapshot_applied());
+    render_geometry(&mut env.view);
     env.view
         .handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE), None);
+    render_geometry(&mut env.view);
     env.view
         .handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), None);
     assert!(env.view.session_feed.can_submit(&first));
@@ -696,8 +703,10 @@ fn keeping_first_unknown_blocked_offers_the_other_once() {
     env.view.session_feed.publish_for_test(snapshot);
     env.view.apply_session_feed();
     assert!(env.view.session_feed.current_snapshot_applied());
+    render_geometry(&mut env.view);
     env.view
         .handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE), None);
+    render_geometry(&mut env.view);
     env.view
         .handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), None);
     assert!(env.view.session_feed.can_submit(&second));
