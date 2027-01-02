@@ -119,6 +119,18 @@ describe("TextFileEditor", () => {
     fireEvent.keyDown(current.editor, { key: "s", ctrlKey: true });
     expect(save).toHaveBeenCalledOnce();
     expect(confirmFileEditNavigation()).toBe(false);
+    // Another place of the plugin page beside the same session leaves the editor where it is.
+    window.history.pushState({}, "", "/plugins/acme.kit/board/?link=one&session=s1");
+    for (const [to, goes] of [
+      ["board?link=two&session=s1", true],
+      ["board?session=s1", true],
+      ["board?link=two", false],
+      ["board?link=two&session=s2", false],
+      ["stats?link=two&session=s1", false],
+    ] as const) {
+      expect(confirmFileEditNavigation(`/plugins/acme.kit/${to}`), to).toBe(goes);
+    }
+    window.history.pushState({}, "", "/");
     await act(async () => {
       complete({ ok: true, status: 204, error: undefined });
     });

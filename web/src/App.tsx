@@ -78,6 +78,7 @@ import { useSidebarModel } from "./hooks/app/useSidebarModel";
 import { PluginUiProvider, usePluginPages, usePluginUiEntries } from "./lib/pluginUiContext";
 import { pluginLinkProps } from "./components/plugin/slotPayload";
 import { recordLinkLabel, sessionRecordLinks } from "./lib/pluginUi";
+import { pluginPageAt } from "./lib/pluginPageRoute";
 import { buildPluginPageActions, buildPluginSearchGroups, pluginPagePath } from "./lib/pluginPages";
 import type { SidebarGroup } from "./lib/sidebarGroups";
 import { useProjects } from "./hooks/useProjects";
@@ -188,6 +189,7 @@ import { tellAppOfSettings, usePhoneAppLinks } from "./lib/phoneApp";
 import { isAbsolutePath, resolveToRepoRelative, type FileRef } from "./lib/fileRef";
 import {
   NAVIGATE_EVENT,
+  NAVIGATED_EVENT,
   OPEN_SESSION_EVENT,
   currentPath,
   openFocusWindow,
@@ -586,10 +588,12 @@ function AppContent({
   const location = useLocation();
   const navigationType = useNavigationType();
   const rawNavigate = useNavigate();
+  /** False when the person keeps an unsaved file edit: nothing may change then. */
   const navigate = useCallback(
-    (to: To | number, options?: NavigateOptions) => {
-      if (!confirmFileEditNavigation()) return;
-      return typeof to === "number" ? rawNavigate(to) : rawNavigate(to, options);
+    (to: To | number, options?: NavigateOptions): boolean => {
+      if (!confirmFileEditNavigation(typeof to === "string" ? to : undefined)) return false;
+      void (typeof to === "number" ? rawNavigate(to) : rawNavigate(to, options));
+      return true;
     },
     [rawNavigate],
   );
@@ -602,7 +606,8 @@ function AppContent({
   const settingsTabMatch = useMatch("/settings/:tab");
   const settingsPluginMatch = useMatch("/settings/plugins/:pluginId");
   const profilesMatch = useMatch("/profiles");
-  const pluginPageMatch = useMatch("/plugins/:pluginId/:pageId");
+  const pluginPageMatch = pluginPageAt(location.pathname);
+  const openPagePath = pluginPageMatch && pluginPagePath(pluginPageMatch);
   // A focus-mode window shows one session only: no sidebar, no switching, and notifications for that session alone.
   const { focusSessionId, enterFocusMode, exitFocusMode } = useFocusMode(sessionMatch?.params.sessionId ?? null);
   const focusMode = focusSessionId !== null;
@@ -616,7 +621,7 @@ function AppContent({
   const activeCreating = useCreatingSession(activeSessionId ?? "");
   const selectPluginPageSession = useCallback(
     (id: string | null) => {
-      if (!confirmFileEditNavigation()) return;
+      if (!confirmFileEditNavigation()) return false;
       setSearchParams(
         (prev) => {
           const next = new URLSearchParams(prev);
@@ -626,6 +631,7 @@ function AppContent({
         },
         { replace: true },
       );
+      return true;
     },
     [setSearchParams],
   );
@@ -746,13 +752,7 @@ function AppContent({
   // window.
   useLastSessionRestore({
     activeSessionId: focusMode ? null : activeSessionId,
-    activePluginPagePath:
-      pluginPageMatch && !focusMode
-        ? pluginPagePath({
-            plugin_id: pluginPageMatch.params.pluginId ?? "",
-            id: pluginPageMatch.params.pageId ?? "",
-          })
-        : null,
+    activePluginPagePath: focusMode ? null : openPagePath,
     sessions,
     sessionsLoaded,
     trashedCount,
@@ -766,9 +766,7 @@ function AppContent({
   const pluginUiEntries = usePluginUiEntries();
   const readSurfaceCapability = useSurfaceCapabilityReader();
   const openPluginPage = pluginPageMatch
-    ? pluginPages?.find(
-        (p) => p.plugin_id === pluginPageMatch.params.pluginId && p.id === pluginPageMatch.params.pageId,
-      )
+    ? pluginPages?.find((p) => p.plugin_id === pluginPageMatch.plugin_id && p.id === pluginPageMatch.id)
     : undefined;
   // Until the first ui-state snapshot, a plugin route keeps a neutral header on a wide screen and a phone.
   // A failed or stalled poll leaves pages null, so there is still no Back, no raw id, and no sidebar.
@@ -1593,7 +1591,8 @@ function AppContent({
         window.open(detail.path, "_blank");
         return;
       }
-      if (detail.path !== currentPath()) navigate(detail.path);
+      if (detail.path !== currentPath() && !navigate(detail.path)) return;
+      window.dispatchEvent(new CustomEvent(NAVIGATED_EVENT, { detail }));
       // See handleSelectSession: a mobile sidebar left open would cover the destination.
       if (window.innerWidth < 768) setSidebarOpen(false);
     };
@@ -2118,7 +2117,7 @@ function AppContent({
     if (focusMode && !focused) return replaceDocument(href);
     const path = focused ? withFocusMode(href) : href;
     const here = path === currentPath();
-    if (!here && !confirmFileEditNavigation()) return;
+    if (!here && !confirmFileEditNavigation(path)) return;
     if (here && singlePane && rightPanelView !== "agent" && !confirmFileEditPanes([null])) return;
     if (here && !singlePane && rightSheetOpen && !setDockCollapsed("right", true)) return;
     // The sheet with a Session's own questions is what its notification is about.
@@ -3079,9 +3078,9 @@ function AppContent({
     if (pluginPageMatch) {
       return (
         <PluginPageView
-          key={pluginPageMatch.pathname}
-          pluginId={pluginPageMatch.params.pluginId ?? ""}
-          pageId={pluginPageMatch.params.pageId ?? ""}
+          key={openPagePath}
+          pluginId={pluginPageMatch.plugin_id}
+          pageId={pluginPageMatch.id}
           onBack={handleClosePluginPage}
           readOnly={caps.readOnly}
           cityhall={caps.cityhall}
@@ -3498,7 +3497,7 @@ function AppContent({
       covered={drawerPushed}
     />
   );
-  const pluginPageTitle = pluginPageMatch ? (openPluginPage?.title ?? pluginPageMatch.params.pageId ?? "") : null;
+  const pluginPageTitle = pluginPageMatch ? (openPluginPage?.title ?? pluginPageMatch.id) : null;
   let headerPage: { title: string; onBack: () => void } | undefined;
   if (isMdUp && showSettings) headerPage = { title: "Settings", onBack: handleCloseSettings };
   else if (isMdUp && !pluginPagesPending && pluginPageTitle !== null && !sidebarPluginPage)

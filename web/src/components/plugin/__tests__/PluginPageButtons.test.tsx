@@ -167,3 +167,107 @@ it("ends a sidebar or drawer row with its capped count, the count in the row's n
     expect(pill.getAttribute("aria-hidden")).toBe("true");
   }
 });
+
+it("draws the rows of several pages in the sidebar and the drawer, folds each page's alone, and remembers it", () => {
+  h.navigate.mockClear();
+  const entry = (id: string, aoe: unknown): PluginUiEntry => ({
+    plugin_id: "acme.kit",
+    id,
+    slot: "page",
+    payload: { aoe },
+  });
+  h.pages = [page("desks", "Desks", "sidebar"), page("feeds", "Feeds", "sidebar")].map((p) => ({
+    ...p,
+    deep_link: true,
+  }));
+  h.entries = [
+    entry("desks", {
+      count: 120,
+      label: "120 need you",
+      rows: [
+        { link: "build", title: "<b>Build</b>", count: 120, label: "120 need you" },
+        { link: "docs", title: "Docs", label: "Paused" },
+      ],
+    }),
+    entry("feeds", { count: 5, rows: [{ link: "news", title: "News", count: 2 }] }),
+  ];
+  for (const list of [<PluginPageSidebarRows compact={false} />, <PluginPageDrawerRows />]) {
+    const names = () => screen.getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    const { unmount } = render(list);
+    // Three of the five wait in no row, so the page still says it.
+    const feeds = ["Feeds, 5", "Feeds rows", "News, 2"];
+    expect(names()).toEqual(["Desks", "Desks rows", "<b>Build</b>, 120 need you", "Docs, Paused", ...feeds]);
+    expect(within(screen.getByRole("group", { name: "Desks" })).getByTestId("plugin-page-count").textContent).toBe(
+      "99+",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Docs, Paused" }));
+    expect(h.navigate).toHaveBeenLastCalledWith("/plugins/acme.kit/desks?link=docs");
+
+    const fold = screen.getByRole("button", { name: "Desks rows" });
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(fold);
+    expect(names()).toEqual(["Desks, 120 need you", "Desks rows", ...feeds]);
+    unmount();
+    render(list);
+    expect(screen.getByRole("button", { name: "Desks rows" }).getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Desks rows" }));
+    cleanup();
+  }
+  render(<PluginPageSidebarRows compact />);
+  expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([
+    "Desks, 120 need you",
+    "Feeds, 5",
+  ]);
+  cleanup();
+
+  // At phone width both lists are mounted, and a phone turned on its side shows the other one.
+  render(
+    <>
+      <PluginPageSidebarRows compact={false} />
+      <PluginPageDrawerRows />
+    </>,
+  );
+  const folds = screen.getAllByRole("button", { name: "Desks rows" });
+  fireEvent.click(folds[1]);
+  expect(folds.map((b) => b.getAttribute("aria-expanded"))).toEqual(["false", "false"]);
+  fireEvent.click(folds[0]);
+  expect(folds.map((b) => b.getAttribute("aria-expanded"))).toEqual(["true", "true"]);
+});
+
+it("moves the focus of a row, or of the arrow, to the page's own row when a poll takes it away", () => {
+  h.pages = [{ ...page("desks", "Desks", "sidebar"), deep_link: true }];
+  const push = (...links: string[]) => {
+    const rows = links.map((link) => ({ link, title: link }));
+    h.entries = [{ plugin_id: "acme.kit", id: "desks", slot: "page", payload: { aoe: { rows } } }];
+  };
+  for (const list of [() => <PluginPageSidebarRows compact={false} />, () => <PluginPageDrawerRows />]) {
+    push("build", "docs");
+    const { rerender, unmount } = render(list());
+    const own = screen.getByRole("button", { name: "Desks" });
+    screen.getByRole("button", { name: "docs" }).focus();
+    push("build");
+    rerender(list());
+    expect(document.activeElement).toBe(own);
+    screen.getByRole("button", { name: "Desks rows" }).focus();
+    push();
+    rerender(list());
+    expect(document.activeElement).toBe(own);
+    unmount();
+  }
+});
+
+it("keeps the focus on a page's button when the sidebar becomes the rail, and moves that of a row there", () => {
+  h.pages = [{ ...page("desks", "Desks", "sidebar"), deep_link: true }];
+  for (const rows of [[], [{ link: "build", title: "Build" }]]) {
+    h.entries = [{ plugin_id: "acme.kit", id: "desks", slot: "page", payload: { aoe: { rows } } }];
+    for (const name of ["Desks", ...rows.map((row) => row.title)]) {
+      const { rerender, unmount } = render(<PluginPageSidebarRows compact={false} />);
+      screen.getByRole("button", { name }).focus();
+      rerender(<PluginPageSidebarRows compact />);
+      expect(document.activeElement, `${rows.length} ${name}`).toBe(screen.getByRole("button"));
+      rerender(<PluginPageSidebarRows compact={false} />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Desks" }));
+      unmount();
+    }
+  }
+});

@@ -23,10 +23,12 @@ import { PageDictation } from "./PageDictation";
 import { usePageSpeech } from "./usePageSpeech";
 import { pageBackRef } from "../../lib/pageBackFocus";
 import { isDeepLinkValue } from "../../lib/pluginHref";
-import { usePluginPages, usePluginUiRead } from "../../lib/pluginUiContext";
+import { usePluginPages, usePluginUiEntries, usePluginUiRead } from "../../lib/pluginUiContext";
 import type { SessionMenuRequest } from "./PluginSessionMenu";
-import { NAVIGATE_EVENT, openSessionTab, requestOpenSession } from "../../lib/sessionRoute";
-import { pluginPagePath } from "../../lib/pluginPages";
+import { NAVIGATED_EVENT, openSessionTab, requestOpenSession } from "../../lib/sessionRoute";
+import { setPagePlace } from "../../lib/pagePlace";
+import { isPluginPageAt } from "../../lib/pluginPageRoute";
+import { pageRows } from "../../lib/pluginPages";
 import { reorderTabs } from "../../lib/reorderTabs";
 import { safeGetItem, safeSetItem } from "../../lib/safeStorage";
 import { getResolvedTheme, subscribeTheme, type ResolvedTheme } from "../../lib/theme";
@@ -52,7 +54,8 @@ interface Props {
   link: string | null;
   /** The split pane's pending session, `?session=`; the pane may not show it, such as on a page without split view. */
   selectedSessionId: string | null;
-  onSelectSession: (id: string | null) => void;
+  /** False when the person stays with the session that is open. */
+  onSelectSession: (id: string | null) => boolean;
   /** The selected session's title and full view, or null when the dashboard does not know it. */
   renderSession: () => { title: string; view: ReactNode } | null;
   /** The host session menu for `session.contextMenu`. */
@@ -230,6 +233,7 @@ export function PluginPageView({
   const page = pages?.find((p) => p.plugin_id === pluginId && p.id === pageId);
   const opensLinks = page?.capabilities.includes("browser_open") ?? false;
   const link = page?.deep_link && isDeepLinkValue(rawLink) ? rawLink : null;
+  const hasRows = pageRows(usePluginUiEntries(), page).length > 0;
   const linkRef = useRef(link);
   const [attempt, setAttempt] = useState(0);
   // Keyed by URL, not the page object, which a poll replaces whenever any plugin's pages change.
@@ -319,8 +323,8 @@ export function PluginPageView({
   useEffect(() => {
     openSessionRef.current = splitView
       ? (id) => {
-          setMaximized(false);
-          onSelectSession(id);
+          const opened = onSelectSession(id);
+          setMaximized((was) => was && !opened);
         }
       : navigateToSession;
   }, [splitView, onSelectSession]);
@@ -372,18 +376,25 @@ export function PluginPageView({
     const openedAgain = (event: Event) => {
       const { path } = (event as CustomEvent<{ path: string }>).detail;
       const target = new URL(path, window.location.origin);
-      const here = target.pathname === pluginPagePath({ plugin_id: pluginId, id: pageId });
-      if (link && here && target.searchParams.get("link") === link) {
+      if (!isPluginPageAt({ plugin_id: pluginId, id: pageId }, target.pathname)) return;
+      if (hasRows) setMaximized(false);
+      if ((link || hasRows) && target.searchParams.get("link") === link) {
         port.current?.postMessage(bridgePush("link", { link }));
       }
     };
-    window.addEventListener(NAVIGATE_EVENT, openedAgain);
-    return () => window.removeEventListener(NAVIGATE_EVENT, openedAgain);
-  }, [link, pluginId, pageId]);
+    window.addEventListener(NAVIGATED_EVENT, openedAgain);
+    return () => window.removeEventListener(NAVIGATED_EVENT, openedAgain);
+  }, [link, hasRows, pluginId, pageId]);
 
   // The tabs the open channel asked for; closing it drops them.
   const [tabs, setTabs] = useState<PageTabList | null>(null);
   const latestTabs = useLatestRef(tabs);
+  const place = tabs ? tabs.selected : link;
+  // Before paint, so no other row of the sidebar is marked first.
+  useLayoutEffect(() => {
+    setPagePlace(place);
+    return () => setPagePlace(null);
+  }, [place]);
   const pickTab = (id: string) => {
     setMaximized(false);
     setTabs((list) => list && { ...list, selected: id });
