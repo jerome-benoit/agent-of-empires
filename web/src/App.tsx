@@ -3105,7 +3105,7 @@ function AppContent({
       return (
         <div className="flex-1 min-h-0 flex flex-col">
           <div className="px-4 pt-3 md:px-8">
-            <button onClick={handleClosePluginPage} className="text-brand-500 cursor-pointer text-sm">
+            <button onClick={handleClosePluginPage} className="text-brand-text cursor-pointer text-sm">
               &larr; Back
             </button>
           </div>

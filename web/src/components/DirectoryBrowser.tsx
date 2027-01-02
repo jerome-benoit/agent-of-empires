@@ -284,7 +284,7 @@ export function DirectoryBrowser({ initialPath, onSelect, inputRef }: Props) {
                   });
                 }
               }}
-              className="text-sm text-brand-600 hover:text-brand-500 cursor-pointer"
+              className="text-sm text-brand-600 accent-words:text-brand-text hover:text-brand-500 accent-words:hover:text-brand-text accent-words:hover:underline cursor-pointer"
             >
               Retry
             </button>

@@ -437,7 +437,7 @@ function SourceStrip({ source }: { source: NonNullable<WizardPrefill["source"]> 
       <span className="min-w-[200px] flex-1 text-text-primary">{source.title}</span>
       <span className="text-meta text-text-secondary">issue text not included</span>
       {/^https?:\/\//i.test(source.url) && (
-        <a href={source.url} target="_blank" rel="noreferrer" className="text-brand-500 hover:underline">
+        <a href={source.url} target="_blank" rel="noreferrer" className="text-brand-text hover:underline">
           Open &#8599;
         </a>
       )}

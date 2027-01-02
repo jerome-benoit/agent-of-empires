@@ -542,7 +542,7 @@ export function ListField({
   const addButton = !adding && editing === null && (
     <button
       onClick={() => setAdding(true)}
-      className="text-xs md:text-meta text-brand-500 hover:text-brand-400 cursor-pointer"
+      className="text-xs md:text-meta text-brand-text hover:text-brand-400 accent-words:hover:text-brand-text accent-words:hover:underline cursor-pointer"
     >
       + Add
     </button>

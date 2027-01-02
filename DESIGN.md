@@ -136,6 +136,13 @@ content. It is denser and quieter than the marketing site.
   against that fill alone, and so does a waiting ☰ itself against its
   `float-control`. Running has no `-text` token; the raw hues are for fills,
   glyphs and borders.
+- Words in the accent colour use `brand-text`: the accent itself in dark
+  themes, in light ones stepped toward black or white until it reads at 4.5:1
+  on every fill these words stand on, or the accent again where no step does. A
+  word that turns `brand-400` on hover keeps a stepped `brand-text` and is
+  underlined instead. Some words still use `brand-400` or `brand-300`. An icon
+  inside a label takes the label's colour; other icons and borders keep
+  `brand-500`.
 - Prefer instant state changes or `transition-colors`. Named motion is limited
   to existing fade, slide, and terminal-cursor behavior, and to the dictation
   waveform, which shows the microphone's level.

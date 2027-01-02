@@ -540,7 +540,7 @@ export function WorkspaceSidebar(props: Props) {
                     title="Show only sessions that need you"
                     className={`shrink-0 inline-flex items-center gap-1 h-[26px] max-md:h-11 px-2 rounded-full border text-[12px] md:text-meta cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                       needsYou
-                        ? "border-brand-600 bg-brand-500/15 text-brand-500"
+                        ? "border-brand-600 bg-brand-500/15 text-brand-text"
                         : "border-surface-700 text-text-secondary hover:text-text-primary hover:bg-surface-700/40"
                     }`}
                   >
