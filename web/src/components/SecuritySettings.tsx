@@ -111,7 +111,7 @@ export function SecuritySettings() {
           href="https://agent-of-empires.com/guides/web-dashboard/"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-brand-500 hover:text-brand-400 underline decoration-brand-500/30"
+          className="text-brand-text hover:text-brand-400 accent-words:hover:text-brand-text accent-words:hover:decoration-2 underline decoration-brand-500/30"
         >
           web dashboard guide
         </a>{" "}

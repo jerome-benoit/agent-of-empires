@@ -14,7 +14,7 @@ export function SuggestionsAgentGuide() {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
-          className="cursor-pointer text-brand-500 hover:underline"
+          className="cursor-pointer text-brand-text hover:underline"
         >
           {open ? "Hide prompt" : "Show a prompt to paste"}
         </button>
@@ -29,7 +29,7 @@ export function SuggestionsAgentGuide() {
             onClick={() => {
               void navigator.clipboard?.writeText(AGENT_SUGGEST_PROMPT).then(() => setCopied(true));
             }}
-            className="mt-1 cursor-pointer text-brand-500 hover:underline"
+            className="mt-1 cursor-pointer text-brand-text hover:underline"
           >
             {copied ? "Copied" : "Copy prompt"}
           </button>

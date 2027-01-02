@@ -521,11 +521,11 @@ export function SkillsManager({ readOnly = false }: { readOnly?: boolean } = {})
                 <p className="font-mono text-[11px] md:text-meta">
                   <span className="text-text-secondary">{sourceId(selected)}</span>
                   <span className="text-text-muted"> / </span>
-                  <span className="text-brand-500">{selected.directory}</span>
+                  <span className="text-brand-text">{selected.directory}</span>
                 </p>
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex gap-4">
-                    <span className="border-b-2 border-brand-500 pb-1 font-mono text-[11px] md:text-meta uppercase tracking-wider text-brand-500">
+                    <span className="border-b-2 border-brand-500 pb-1 font-mono text-[11px] md:text-meta uppercase tracking-wider text-brand-text">
                       SKILL.md
                     </span>
                   </div>

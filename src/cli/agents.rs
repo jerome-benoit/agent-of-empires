@@ -151,6 +151,7 @@ fn session_config(profile: &str) -> Result<SessionConfig> {
         }
     };
     if profile.is_empty() {
+        global.warn_missing_reset_alias(profile);
         return Ok(global);
     }
     let overrides = match load_profile_config(profile) {
@@ -169,7 +170,9 @@ fn session_config(profile: &str) -> Result<SessionConfig> {
         session: global,
         ..Default::default()
     };
-    Ok(merge_configs(base, &overrides).session)
+    let session = merge_configs(base, &overrides).session;
+    session.warn_missing_reset_alias(profile);
+    Ok(session)
 }
 
 /// Exits 0 when a rule matched, 1 when none did, 2 when an input could not be used.

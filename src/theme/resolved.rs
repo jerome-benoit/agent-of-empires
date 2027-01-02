@@ -237,6 +237,22 @@ fn web_projection(theme: &Theme, appearance: ThemeAppearance) -> CssVarProjectio
             .unwrap()
     };
     css.insert("--color-brand-hover".into(), hex(hover));
+    // The accent as words. Dark themes keep the accent itself; light ones step it until it reads on every fill. Where
+    // no step does, the accent stays, and with it the usual hover (`markAccentWords` in theme.ts).
+    let brand_text = match appearance {
+        ThemeAppearance::Dark => accent,
+        ThemeAppearance::Light => {
+            let surfaces = brand_text_surfaces(
+                accent,
+                brand_ramp[5],
+                theme.border,
+                theme.waiting,
+                [bg, elevated_1, elevated_2, deeper],
+            );
+            first_readable(accent, &surfaces).unwrap_or(accent)
+        }
+    };
+    css.insert("--color-brand-text".into(), hex(brand_text));
 
     // Frame around the open session's sidebar row. It is a hairline over
     // the row fill, so it has to clear the WCAG 1.4.11 non-text floor
@@ -537,6 +553,33 @@ fn status_text_surfaces(hue: Color, bg: Color, elevated_1: Color, deeper: Color)
         composite(hue, bg, b),
         composite(hue, deeper, a),
         composite(hue, deeper, b),
+    ]
+}
+
+/// Where accent words are drawn: the page, cards, sheets and the sidebar, the sidebar's "Needs you" filter, a diff
+/// base (`BasePicker.tsx`) on the page and on its hovered row, plugin blocks, warning callouts, and the strongest
+/// border tint (`MENU_ITEM` in `surfaces.ts`). A fill left out can read worse than the plain accent there.
+fn brand_text_surfaces(
+    accent: Color,
+    brand_600: Color,
+    border: Color,
+    warning: Color,
+    [bg, elevated_1, elevated_2, deeper]: [Color; 4],
+) -> [Color; 13] {
+    [
+        bg,
+        elevated_1,
+        elevated_2,
+        deeper,
+        composite(border, elevated_2, 0.6),
+        composite(accent, deeper, 0.15),
+        composite(brand_600, bg, 0.3),
+        composite(brand_600, elevated_2, 0.25),
+        composite(border, bg, 0.3),
+        composite(border, elevated_1, 0.3),
+        composite(warning, bg, 0.08),
+        composite(warning, elevated_1, 0.08),
+        composite(warning, deeper, 0.08),
     ]
 }
 
@@ -1015,6 +1058,24 @@ mod tests {
                     "{name}: text-primary on selected fill over {surface} is {ratio:.2}, below body-text AA"
                 );
             }
+            // Accent words, which dark themes leave at the accent.
+            let (words, accent) = (var("--color-brand-text"), var("--color-brand-500"));
+            if theme.appearance == ThemeAppearance::Dark {
+                assert_eq!(words, accent, "{name}: brand-text left the accent");
+            } else {
+                let surfaces = brand_text_surfaces(
+                    accent,
+                    var("--color-brand-600"),
+                    var("--color-surface-700"),
+                    var("--color-status-warning"),
+                    ["900", "850", "800", "950"].map(|s| var(&format!("--color-surface-{s}"))),
+                );
+                let ratio = worst_contrast(words, &surfaces);
+                assert!(
+                    ratio >= TEXT_CONTRAST_RATIO,
+                    "{name}: brand-text is {ratio:.2} on its worst surface, below body-text AA"
+                );
+            }
             let frame = var("--color-session-active");
             let fill = var("--color-surface-800");
             // The third surface is the fill an open row takes while it is also
@@ -1085,6 +1146,19 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A diff base chip went from 6.25:1 to 3.36:1 here, where no shade reads on every fill.
+    #[test]
+    fn accent_words_stay_the_accent_where_no_shade_reads() {
+        let theme = Theme {
+            background: Color::Rgb(0x66, 0x66, 0x66),
+            border: BLACK,
+            accent: BLACK,
+            ..Theme::default()
+        };
+        let vars = web_projection(&theme, ThemeAppearance::Light).css_vars;
+        assert_eq!(vars["--color-brand-text"], vars["--color-brand-500"]);
     }
 
     #[test]

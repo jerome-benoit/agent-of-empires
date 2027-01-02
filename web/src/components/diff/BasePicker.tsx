@@ -73,7 +73,7 @@ export function BasePicker({ sessionId, repoPath, currentBase, hasOverride, repo
         title="Change diff base"
         className={`font-mono text-[10px] md:text-meta px-1.5 py-px rounded cursor-pointer transition-colors ${
           hasOverride
-            ? "bg-brand-600/15 text-brand-500 hover:bg-brand-600/25"
+            ? "bg-brand-600/15 text-brand-text hover:bg-brand-600/25"
             : "bg-surface-800 text-text-muted hover:bg-surface-700"
         }`}
       >

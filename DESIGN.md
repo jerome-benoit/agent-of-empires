@@ -110,7 +110,8 @@ content. It is denser and quieter than the marketing site.
   needs-you counts otherwise. `running` is work in progress, `warning` a plain
   warning and `error` an error. The accent is the main action, never a state.
   `statusWaitingUses.test.ts` keeps `status-waiting` to its uses. A plugin
-  page's name, icon and count take it while its count is above zero, and so
+  page's name, icon and count take it while its count is above zero, as do the
+  rows under it, in its place while they are unfolded and account for it; and so
   do a phone's ☰, whose count adds the pages', and the header's "+N" while such
   a page is folded into it.
 - Primary and secondary text meet WCAG AAA (7:1) against every surface they
@@ -135,6 +136,13 @@ content. It is denser and quieter than the marketing site.
   against that fill alone, and so does a waiting ☰ itself against its
   `float-control`. Running has no `-text` token; the raw hues are for fills,
   glyphs and borders.
+- Words in the accent colour use `brand-text`: the accent itself in dark
+  themes, in light ones stepped toward black or white until it reads at 4.5:1
+  on every fill these words stand on, or the accent again where no step does. A
+  word that turns `brand-400` on hover keeps a stepped `brand-text` and is
+  underlined instead. Some words still use `brand-400` or `brand-300`. An icon
+  inside a label takes the label's colour; other icons and borders keep
+  `brand-500`.
 - Prefer instant state changes or `transition-colors`. Named motion is limited
   to existing fade, slide, and terminal-cursor behavior, and to the dictation
   waveform, which shows the microphone's level.
@@ -167,7 +175,10 @@ content. It is denser and quieter than the marketing site.
 - The sidebar reads like Claude Code desktop's: **New session** and **Search**
   rows first, one List options button by the Sessions label, quiet sentence-case
   section labels, inset rounded rows, and the open session as a soft filled
-  pill with brighter text. Space separates its sections, not lines. The header
+  pill with brighter text. Space separates its sections, not lines. Plugin pages
+  sit above its footer; the rows a page lists are indented under its own, with
+  the fold arrow at the end, and they scroll by themselves before they crowd out
+  the Sessions. The header
   names the open session as `project / title`, and has a search field only on a
   page without the sidebar.
 - Errors are never toasts. `reportError` puts one red line in the banners' slot

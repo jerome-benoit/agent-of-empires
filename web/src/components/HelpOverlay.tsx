@@ -100,11 +100,11 @@ export function HelpOverlay({ onClose, opener }: Props) {
           <HelpSymbols />
         </section>
         <div className="min-w-0 space-y-5">
-          <ShortcutGroup title="Dashboard" rows={shortcuts} keyClassName="text-brand-500 min-w-[32px]" />
+          <ShortcutGroup title="Dashboard" rows={shortcuts} keyClassName="text-brand-text min-w-[32px]" />
           <ShortcutGroup
             title="Session list"
             rows={SESSION_LIST_SHORTCUTS}
-            keyClassName="text-brand-500 min-w-[32px]"
+            keyClassName="text-brand-text min-w-[32px]"
           />
           <ShortcutGroup title="Terminal" rows={TERMINAL_SHORTCUTS} keyClassName="text-accent-600 min-w-[32px]" />
           <ShortcutGroup title="Mobile gestures" rows={MOBILE_GESTURES} keyClassName="text-accent-600" />

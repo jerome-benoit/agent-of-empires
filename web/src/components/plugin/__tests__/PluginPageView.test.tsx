@@ -7,7 +7,7 @@ import type { ResolvedTheme } from "../../../lib/theme";
 import { setResolvedTheme } from "../../../lib/theme";
 import { setHeaderPageSlot } from "../../../lib/headerSlot";
 import { useEffect, useState, type ReactNode } from "react";
-import { PageRowCount } from "../PluginPageButtons";
+import { PageRowTitle, PluginPageDrawerRows } from "../PluginPageButtons";
 import { PluginPageView } from "../PluginPageView";
 import { PluginUiProvider } from "../../../lib/pluginUiContext";
 import { feedDrawerSwipe, useDrawerSwipe } from "../../../hooks/useDrawerSwipe";
@@ -31,6 +31,7 @@ const h = vi.hoisted(() => ({
   archive: vi.fn(),
   trash: vi.fn(),
   openSession: vi.fn(),
+  staysWithSession: vi.fn(() => false),
   openTab: vi.fn(),
   renderSession: vi.fn<(id: string) => { title: string; view: ReactNode } | null>(),
   renderSessionMenu: vi.fn<(request: SessionMenuRequest) => ReactNode>(),
@@ -38,7 +39,7 @@ const h = vi.hoisted(() => ({
 vi.mock("../../../hooks/useIsWideViewport", () => ({ useIsWideViewport: () => h.wide }));
 vi.mock("../../../hooks/useMediaQuery", () => ({ useMediaQuery: () => h.roomForBeside }));
 vi.mock("../../../lib/sessionRoute", () => ({
-  NAVIGATE_EVENT: "aoe-navigate",
+  NAVIGATED_EVENT: "aoe-navigated",
   requestOpenSession: (id: string, path?: string) => h.openSession(id, path),
   openSessionTab: (id: string) => h.openTab(id),
 }));
@@ -91,7 +92,11 @@ function Host({
       theme={null}
       link={link}
       selectedSessionId={selected}
-      onSelectSession={setSelected}
+      onSelectSession={(id) => {
+        if (h.staysWithSession()) return false;
+        setSelected(id);
+        return true;
+      }}
       renderSession={() => h.renderSession(selected!)}
       renderSessionMenu={h.renderSessionMenu}
     />
@@ -261,7 +266,7 @@ describe("PluginPageView", () => {
     h.uiState.mockReturnValueOnce(new Promise((r) => (answerPoll = r))).mockResolvedValue(counted(2));
     const { request } = await readyFrame(
       <PluginUiProvider>
-        <PageRowCount page={board} />
+        <PageRowTitle page={board} />
         <Host />
       </PluginUiProvider>,
     );
@@ -398,11 +403,34 @@ describe("PluginPageView", () => {
     rerender(<Host link="two" />);
     // Choosing the same search result again changes no URL.
     const open = (path: string) =>
-      act(() => window.dispatchEvent(new CustomEvent("aoe-navigate", { detail: { path } })));
+      act(() => window.dispatchEvent(new CustomEvent("aoe-navigated", { detail: { path } })));
     for (const path of ["board?link=two", "other?link=two", "board?link=three"]) open(`/plugins/acme.kit/${path}`);
     rerender(<Host link={null} />);
+    open("/plugins/acme.kit/board");
     expect(pushes(port, "link")).toEqual([{ link: "two" }, { link: "two" }, { link: null }]);
     expect(screen.getByTestId("plugin-page-frame")).toBe(frame);
+  });
+
+  it("pushes the page's own address again only to a page that lists rows, which may have moved on", async () => {
+    h.pages = [{ ...board, deep_link: true }];
+    const payload = { aoe: { rows: [{ link: "one", title: "One" }] } };
+    h.uiState.mockResolvedValue({
+      entries: [{ plugin_id: board.plugin_id, slot: "page", id: board.id, payload }],
+      notifications: [],
+    });
+    const { port } = await readyFrame(
+      <PluginUiProvider>
+        <PluginPageDrawerRows />
+        <Host />
+      </PluginUiProvider>,
+    );
+    await screen.findByRole("button", { name: "One" });
+    for (const path of ["board", "board?link=two", "other"]) {
+      act(() =>
+        window.dispatchEvent(new CustomEvent("aoe-navigated", { detail: { path: `/plugins/acme.kit/${path}` } })),
+      );
+    }
+    expect(pushes(port, "link")).toEqual([{ link: null }]);
   });
 
   it("pushes context again when the modes change on an open page, with its current link", async () => {
@@ -1209,8 +1237,13 @@ describe("PluginPageView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open full" }));
     expect(h.openSession.mock.calls).toEqual([["s", "/session/s"]]);
 
-    // Closed while maximized, the same session opens in the split again.
+    // Refused for an unsaved file edit, another session changes nothing.
     fireEvent.click(screen.getByRole("button", { name: "Maximize session" }));
+    h.staysWithSession.mockReturnValueOnce(true);
+    await request(openSession("t"));
+    expect(screen.getByRole("button", { name: "Restore split" })).toBeTruthy();
+
+    // Closed while maximized, the same session opens in the split again.
     fireEvent.click(screen.getByRole("button", { name: "Close session" }));
     expect(screen.queryByTestId("plugin-page-split-session")).toBeNull();
     expect(screen.queryByTestId("plugin-page-split-resize")).toBeNull();

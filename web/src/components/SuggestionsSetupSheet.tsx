@@ -243,7 +243,7 @@ function PickStep(p: {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-surface-700/40 px-4 py-3">
         <span
-          className="cursor-help text-xs md:text-meta text-brand-500"
+          className="cursor-help text-xs md:text-meta text-brand-text"
           title="AoE installs the selected plugins so it can read your assigned issues and review requests. Manage them in Settings › Plugins."
         >
           What gets installed?

@@ -88,6 +88,8 @@
 /* For fixed hues, `brand-300` and status text on a tint over the message box, which don't adapt to the background. A
    custom theme may count as light on a mid-tone or dark one, which `data-dark-ground` marks (lib/theme.ts). */
 @custom-variant light-ground (:root[data-theme-appearance="light"]:not([data-dark-ground]) &);
+/* A theme whose accent words have a shade of their own (lib/theme.ts). */
+@custom-variant accent-words (:root[data-accent-words] &);
 
 /* A phone on its side, where the keyboard leaves about 170px. By width, not orientation: on Android the keyboard
    shortens the page, which can make an upright phone count as landscape. */
@@ -133,6 +135,9 @@
   /* brand-500 unless its label reads under AA there (resolved.rs); a theme cached before the projection had this
      token falls back to brand-600, which its label is picked for. */
   --color-brand-hover: var(--color-brand-600);
+  /* The accent as words: brand-500, darkened in light themes until it reads (resolved.rs). Icons and borders keep
+     brand-500. */
+  --color-brand-text: var(--color-brand-500);
 
   /* Accent -- Muted Teal (used sparingly) */
   --color-accent-500: #14b8a6;
@@ -454,6 +459,10 @@ html[data-page-surface="950"] #top-edge {
   padding: 0.5rem 0.75rem;
   border-radius: 0.25rem;
 }
+/* Nested tints would add up past the one that a theme's own accent shade is checked against (`brand_text_surfaces`). */
+:root[data-accent-words] .acp-markdown .acp-callout-warn blockquote.acp-callout-warn {
+  background: none;
+}
 .acp-markdown blockquote.acp-callout-warn p {
   margin: 0;
 }
@@ -484,11 +493,16 @@ html[data-page-surface="950"] #top-edge {
   font-size: 0.85em;
 }
 .acp-markdown a {
-  color: var(--color-brand-500);
+  color: var(--color-brand-text);
   text-decoration: underline;
 }
 .acp-markdown a:hover {
   color: var(--color-brand-400);
+}
+/* brand-400 is paler than brand-text in some themes, so the underline shows the hover there. */
+:root[data-accent-words] .acp-markdown a:hover {
+  color: var(--color-brand-text);
+  text-decoration-thickness: 2px;
 }
 /* Break long unbreakable tokens (URLs, absolute file paths, the `─` rule
    lines Playwright's list reporter emits) so they wrap inside the chat
