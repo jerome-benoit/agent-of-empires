@@ -2647,6 +2647,30 @@ impl SessionConfig {
             }
         }
     }
+
+    /// Check only a successfully loaded session, never a fallback inventory.
+    pub fn warn_missing_reset_alias(&self, profile: &str) {
+        use crate::acp::agent_profiles;
+
+        for (name, native) in &self.agent_execution_as {
+            if name.is_empty()
+                || !self.runs_own_acp_cmd(name)
+                || self.clear_alias_profile(name).is_some()
+            {
+                continue;
+            }
+            // The native profile suggests a command, not the wrapper's actual behavior.
+            let execution = &agent_profiles::resolve(native).execution;
+            let Some(alias) = execution.clear_aliases.iter().find(|alias| {
+                execution.drives_reset(alias) && agent_profiles::alias_profile(alias).is_some()
+            }) else {
+                continue;
+            };
+            tracing::warn!(target: "session.store", profile,
+                "agent_clear_alias: '{name}' runs its own ACP command without a valid reset alias. Forwarding a reset can leave AoE with the old conversation ID. If this adapter resets with {alias}, set {name:?} = {alias:?} in [session.agent_clear_alias]"
+            );
+        }
+    }
 }
 
 /// Diff view configuration
@@ -5374,6 +5398,50 @@ mod model_value_quoting_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn warns_about_unconfigured_clear_for_owned_acp_commands() {
+        let mut config = SessionConfig::default();
+        let cases = [
+            ("missing", "claude", "bridge", "", true),
+            ("invalid", "claude", "bridge", "/reset", true),
+            ("clear", "claude", "bridge", "/clear", false),
+            ("new", "claude", "bridge", "/new", false),
+            ("inherited", "claude", "", "", false),
+            ("detect-only", "", "bridge", "", false),
+            ("other", "codex", "bridge", "", true),
+            ("configured", "codex", "bridge", "/clear", false),
+            ("no-reset", "gemini", "bridge", "", false),
+            ("unknown", "unregistered", "bridge", "", false),
+            ("claude", "claude", "bridge", "", false),
+            ("broken", "claude", "\"", "", false),
+        ];
+        for (name, native, command, alias, _) in cases {
+            config.custom_agents.insert(name.into(), "wrapper".into());
+            if !native.is_empty() {
+                config.agent_execution_as.insert(name.into(), native.into());
+            }
+            if !command.is_empty() {
+                config.agent_acp_cmd.insert(name.into(), command.into());
+            }
+            if !alias.is_empty() {
+                config.agent_clear_alias.insert(name.into(), alias.into());
+            }
+        }
+        for name in ["inherited", "detect-only"] {
+            config.agent_detect_as.insert(name.into(), "claude".into());
+        }
+        let logs = crate::session::test_support::LogCapture::start();
+        config.warn_missing_reset_alias("work");
+        let captured = logs.contents();
+        for (name, _, _, _, expected) in cases {
+            let warning = format!("agent_clear_alias: '{name}' runs its own ACP command");
+            assert_eq!(captured.contains(&warning), expected, "{name}: {captured}");
+        }
+        assert_eq!(captured.matches("Forwarding a reset").count(), 3);
+        assert!(captured.contains(r#"set "missing" = "/clear" in [session.agent_clear_alias]"#));
+        assert!(captured.contains(r#"set "other" = "/new" in [session.agent_clear_alias]"#));
+    }
 
     #[test]
     fn a_clear_alias_applies_only_to_a_custom_agent_with_its_own_acp_command() {

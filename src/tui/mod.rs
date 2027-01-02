@@ -306,6 +306,7 @@ pub async fn run(profile: &str, startup_warning: Option<String>) -> Result<()> {
     // cadence so a mid-session settings toggle still applies.
     let startup_session_config = crate::session::resolve_config(profile)
         .map(|c| c.session)
+        .inspect(|session| session.warn_missing_reset_alias(profile))
         .unwrap_or_default();
     let enable_mouse = mouse_capture_requested(&startup_session_config) && !mosh_active;
     let _terminal_guard = TerminalGuard::enter(enable_mouse, mosh_active)?;
