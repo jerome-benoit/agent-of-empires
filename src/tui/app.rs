@@ -8070,7 +8070,10 @@ mod tests {
                         .map(|x| terminal.backend().buffer()[(x, y)].symbol())
                         .collect();
                     line.find("OLD-RETAINED").map(|byte| {
-                        #[allow(clippy::string_slice, reason = "byte comes from find on the same line")]
+                        #[allow(
+                            clippy::string_slice,
+                            reason = "byte comes from find on the same line"
+                        )]
                         let width = unicode_width::UnicodeWidthStr::width(&line[..byte]) as u16;
                         (pane.x + width, y)
                     })

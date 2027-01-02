@@ -228,7 +228,10 @@ impl Glyphs for MemoryGlyphs<'_> {
             }
         }
         let local = self.locate(position)?;
-        let text = &self.line.spans[self.span].content[local..];
+        let text = self.line.spans[self.span]
+            .content
+            .get(local..)
+            .ok_or_else(|| invalid("in-memory span offset is not a character boundary"))?;
         let mut ascii = text
             .as_bytes()
             .iter()

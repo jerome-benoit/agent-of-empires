@@ -196,8 +196,11 @@ async fn retained_admitted_copy_reports_completion_after_presentation_invalidati
                 })
                 .collect::<String>();
             line.find(CONTENT).map(|offset| {
+                let prefix = line
+                    .get(..offset)
+                    .expect("offset comes from find on the same line");
                 (
-                    pane.x + unicode_width::UnicodeWidthStr::width(&line[..offset]) as u16,
+                    pane.x + unicode_width::UnicodeWidthStr::width(prefix) as u16,
                     y,
                 )
             })

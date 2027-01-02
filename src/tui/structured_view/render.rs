@@ -3354,7 +3354,12 @@ fn styled_output_lines(content: &str) -> Vec<Line<'static>> {
     ansi::render_str(
         content,
         ansi::Mode::Text,
-        |range| Ok(content[range.start as usize..range.end as usize].to_owned()),
+        |range| {
+            Ok(content
+                .get(range.start as usize..range.end as usize)
+                .expect("rich text range must lie on character boundaries")
+                .to_owned())
+        },
         &mut output,
     )
     .expect("valid in-memory ANSI source");

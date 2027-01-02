@@ -90,7 +90,10 @@ impl Source for Memory {
         text.len() as u64
     }
     fn slice(&self, text: &String, range: Range<u64>) -> Result<String, Infallible> {
-        Ok(text[range.start as usize..range.end as usize].to_owned())
+        Ok(text
+            .get(range.start as usize..range.end as usize)
+            .expect("rich text range must lie on character boundaries")
+            .to_owned())
     }
     fn find(&self, text: &String, byte: u8, from: u64) -> Result<Option<u64>, Infallible> {
         Ok(text.as_bytes()[from as usize..]

@@ -582,7 +582,12 @@ pub fn parse_output_text(content: &str) -> Text<'static> {
     ansi::render_str(
         &cleaned,
         ansi::Mode::Terminal,
-        |range| Ok(cleaned[range.start as usize..range.end as usize].to_owned()),
+        |range| {
+            Ok(cleaned
+                .get(range.start as usize..range.end as usize)
+                .expect("rich text range must lie on character boundaries")
+                .to_owned())
+        },
         &mut output,
     )
     .expect("valid in-memory terminal output");

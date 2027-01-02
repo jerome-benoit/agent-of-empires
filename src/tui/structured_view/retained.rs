@@ -564,7 +564,11 @@ fn display_path(
             && root.as_bytes()[1] == b':'
             && root.as_bytes()[2] == b'/'
         {
-            root.replace_range(0..1, &root[0..1].to_ascii_lowercase());
+            let drive = root
+                .get(0..1)
+                .expect("ASCII drive prefix is one byte")
+                .to_ascii_lowercase();
+            root.replace_range(0..1, &drive);
         }
         if !root.ends_with('/') {
             root.push('/');
