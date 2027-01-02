@@ -12,11 +12,15 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../../../hooks/useIsWideViewport", () => ({ useIsWideViewport: () => true }));
 vi.mock("../../../lib/sessionRoute", () => ({
-  NAVIGATE_EVENT: "aoe-navigate",
+  NAVIGATED_EVENT: "aoe-navigated",
   requestOpenSession: vi.fn(),
   openSessionTab: vi.fn(),
 }));
-vi.mock("../../../lib/pluginUiContext", () => ({ usePluginPages: () => h.pages, usePluginUiRead: () => vi.fn() }));
+vi.mock("../../../lib/pluginUiContext", () => ({
+  usePluginPages: () => h.pages,
+  usePluginUiEntries: () => [],
+  usePluginUiRead: () => vi.fn(),
+}));
 vi.mock("../../../lib/toastBus", () => ({
   reportOpenLink: (message: string, href: string) => h.openLink(message, href),
 }));
@@ -49,7 +53,7 @@ function Host() {
       theme={null}
       link={null}
       selectedSessionId={null}
-      onSelectSession={() => {}}
+      onSelectSession={() => true}
       renderSession={() => null}
       renderSessionMenu={() => null}
     />

@@ -277,7 +277,7 @@ export function PanelHeader({ title, onBack }: { title: string; onBack: () => vo
       <button
         type="button"
         onClick={onBack}
-        className="flex items-center gap-1 min-h-11 md:min-h-8 -ml-1 px-1 text-[15px] md:text-sm text-brand-500 hover:text-brand-400 cursor-pointer"
+        className="flex items-center gap-1 min-h-11 md:min-h-8 -ml-1 px-1 text-[15px] md:text-sm text-brand-text hover:text-brand-400 accent-words:hover:text-brand-text accent-words:hover:underline cursor-pointer"
       >
         <svg className="w-3 h-3 rotate-180" viewBox="0 0 12 12" aria-hidden="true">
           <path

@@ -178,7 +178,7 @@ function List({
         {typed && !known && !adding && (
           <button
             type="button"
-            className="flex min-h-9 w-full cursor-pointer items-center gap-2 border-b border-surface-700/40 px-4 text-left text-[15px] text-brand-500 max-md:min-h-11 md:text-sm"
+            className="flex min-h-9 w-full cursor-pointer items-center gap-2 border-b border-surface-700/40 px-4 text-left text-[15px] text-brand-text max-md:min-h-11 md:text-sm"
             onClick={() => setOpen({ adding: typed })}
           >
             <Plus size={15} aria-hidden className="shrink-0" />

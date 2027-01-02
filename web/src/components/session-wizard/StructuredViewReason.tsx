@@ -3,7 +3,7 @@ import type { StructuredBlock } from "../../lib/acpCapableTools";
 import { CommandBlock } from "../acp/RecoveryActionRow";
 import { splitInstallHint } from "../acp/adapterRecovery";
 
-const FIX = "min-h-11 md:min-h-7 text-brand-500 hover:underline cursor-pointer";
+const FIX = "min-h-11 md:min-h-7 text-brand-text hover:underline cursor-pointer";
 
 /** The sentence under the View row, and its fix where this dashboard can act on it. */
 export function StructuredViewReason({

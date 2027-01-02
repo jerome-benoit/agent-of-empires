@@ -69,7 +69,9 @@ const THEMES = {
       "--color-status-waiting-count": "#da560926",
       "--color-status-waiting-count-text": "#943a06",
       "--color-brand-300": "#722d05",
+      // No brand-400: the fallback is Zinc's pale amber, so a hovered link that takes it fails.
       "--color-brand-500": "#fe640b",
+      "--color-brand-text": "#983c07",
       "--color-text-primary": "#2f3141",
       "--color-text-secondary": "#0f4c57",
       "--color-text-dim": "#5d5f67",
@@ -322,15 +324,17 @@ const LIGHT_TEXTS: Record<string, (page: Page) => Promise<Locator[]>> = {
       page.getByTestId("composer-usage"),
     ];
   },
-  "the active choice in a model menu": async (page) => {
+  "the accent words, a link and the active choice in a model menu,": async (page) => {
     const options = [{ value: "large", name: "Large" }];
     const model = { id: "model", name: "Model", category: "model", current_value: "large", options };
     await page.route("**/api/sessions/*/acp-default-model", (route) =>
       route.fulfill({ json: { profile: "default", agent_key: "claude", model: null, pinned: false } }),
     );
-    await openStructuredSession(page, await mockAcpSession(page, { initialEvents: [configOptionsUpdated([model])] }));
+    const message = { AgentMessageChunk: { text: "See the [weather report](https://example.com/report)." } };
+    const initialEvents = [message, configOptionsUpdated([model])];
+    await openStructuredSession(page, await mockAcpSession(page, { initialEvents }));
     await page.getByTestId("config-option-model").click();
-    return [page.getByText("Active", { exact: true })];
+    return [page.getByRole("link", { name: "weather report" }), page.getByText("Active", { exact: true })];
   },
 };
 
@@ -435,5 +439,27 @@ for (const [when, answer] of [
     await page.getByRole("button", { name: "Toggle sidebar" }).click();
     const { color, contrast } = await ink(page.getByTestId("topbar-needs-you-badge"));
     expect([color, contrast >= 4.5]).toEqual([rgb("#000000"), true]);
+  });
+
+  // It fell from 4.90:1 to 3.42:1 when the hover for a theme's own `brand-text` applied without one.
+  test(`a cached light palette without brand-text, theme request ${when}: a hovered link and its fill keep their colors`, async ({
+    page,
+  }) => {
+    const cssVars = {
+      "--color-surface-900": "#999999",
+      "--color-brand-400": "#2c2c2c",
+      "--color-brand-500": "#444444",
+    };
+    const theme = { name: "grey", source: "custom", appearance: "light", web: { cssVars }, terminal: { cssVars: {} } };
+    await page.addInitScript((t) => localStorage.setItem("aoe-resolved-theme", t), JSON.stringify(theme));
+    await page.route("**/api/theme/current", answer);
+    const text = "> ⚠️ Rain\n>\n> > ⚠️ See the [weather report](https://example.com/report).";
+    await openStructuredSession(page, await mockAcpSession(page, { initialEvents: [{ AgentMessageChunk: { text } }] }));
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "grey");
+    const link = page.getByRole("link", { name: "weather report" });
+    await expect(link).toHaveCSS("color", rgb(cssVars["--color-brand-500"]));
+    await expect(link.locator("xpath=ancestor::blockquote[1]")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await link.hover();
+    await expect(link).toHaveCSS("color", rgb(cssVars["--color-brand-400"]));
   });
 }

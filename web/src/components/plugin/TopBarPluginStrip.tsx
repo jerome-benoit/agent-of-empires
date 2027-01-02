@@ -4,6 +4,7 @@ import { useLocation } from "react-router-dom";
 import type { PluginPage, PluginUiEntry } from "../../lib/api";
 import { fitCount, naturalWidth } from "../../lib/overflowFit";
 import { chipEntries, entryKey } from "../../lib/pluginUi";
+import { isPluginPageAt } from "../../lib/pluginPageRoute";
 import { headerPages, pageCount, pageName, pluginPagePath } from "../../lib/pluginPages";
 import { usePluginPages, usePluginUiEntries } from "../../lib/pluginUiContext";
 import { requestNavigate } from "../../lib/sessionRoute";
@@ -184,7 +185,7 @@ export function TopBarPluginStrip({ floating, sidebarVisible }: { floating: bool
             {item.page ? (
               <PluginPageButton
                 page={item.page}
-                current={pathname === pluginPagePath(item.page)}
+                current={isPluginPageAt(item.page, pathname)}
                 onFocusMissed={(el) => {
                   focusRef.current = el;
                 }}
@@ -220,7 +221,7 @@ export function TopBarPluginStrip({ floating, sidebarVisible }: { floating: bool
                       type="button"
                       className={MENU_ITEM}
                       aria-label={pageName(uiEntries, page)}
-                      aria-current={pathname === pluginPagePath(page) ? "page" : undefined}
+                      aria-current={isPluginPageAt(page, pathname) ? "page" : undefined}
                       onClick={() => {
                         setOpen(false);
                         requestNavigate(pluginPagePath(page));

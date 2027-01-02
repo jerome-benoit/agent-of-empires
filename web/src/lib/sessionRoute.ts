@@ -74,6 +74,8 @@ export function currentPath(): string {
 }
 
 export const NAVIGATE_EVENT = "aoe-navigate";
+/** App's answer to it, unless the person stayed for an unsaved file edit. Also for the address that is open already. */
+export const NAVIGATED_EVENT = "aoe-navigated";
 
 /** `path` must already be same-origin relative (see `isInternalHref`/`toInternalPath`). */
 export function requestNavigate(path: string): void {

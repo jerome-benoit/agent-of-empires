@@ -166,7 +166,7 @@ export function SuggestionLinkedRepos({ snapshot, disabled, onBack }: Props) {
   const linked = mappings.filter((m) => m.projects.length > 0).length;
   return (
     <div className="space-y-4">
-      <button ref={focusOnMount} type="button" onClick={onBack} className="cursor-pointer text-sm text-brand-500">
+      <button ref={focusOnMount} type="button" onClick={onBack} className="cursor-pointer text-sm text-brand-text">
         &larr; Suggestions
       </button>
       <div>

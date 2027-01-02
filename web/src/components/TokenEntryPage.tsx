@@ -73,7 +73,7 @@ export function TokenEntryPage({ onSuccess, onCode }: Props) {
       note={
         <>
           Your session token has expired or is missing. Paste the dashboard URL or token from{" "}
-          <code className="text-brand-500 font-mono">aoe serve</code> to reconnect. Or type a code: on a device that is
+          <code className="text-brand-text font-mono">aoe serve</code> to reconnect. Or type a code: on a device that is
           signed in, open the menu at the top right and choose Add a device.
         </>
       }

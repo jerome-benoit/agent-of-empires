@@ -1,6 +1,7 @@
 import { createContext } from "react";
 
 import type { SessionFileResponse, saveSessionFile } from "./api";
+import { onlyMovesPluginPage } from "./pluginPageRoute";
 import { toastBus } from "./toastBus";
 
 interface FileSave {
@@ -83,7 +84,9 @@ export function hasUnsavedFileEdits(): boolean {
   return blockingDrafts().length > 0;
 }
 
-export function confirmFileEditNavigation(): boolean {
+/** `to` is where the navigation goes, if known: a plugin page's other places leave the editors beside it open. */
+export function confirmFileEditNavigation(to?: string): boolean {
+  if (to && onlyMovesPluginPage(previousLocation?.url ?? window.location.href, to)) return true;
   return confirmDrafts(blockingDrafts());
 }
 
@@ -166,7 +169,7 @@ export function installFileEditGuards(): void {
         event.stopImmediatePropagation();
         return;
       }
-      if (!previousLocation || !hasUnsavedFileEdits() || confirmFileEditNavigation()) return;
+      if (!previousLocation || !hasUnsavedFileEdits() || confirmFileEditNavigation(window.location.href)) return;
       event.stopImmediatePropagation();
       const index = window.history.state?.idx as number | undefined;
       if (index !== undefined && previousLocation.index !== undefined && index !== previousLocation.index) {
@@ -182,7 +185,8 @@ export function installFileEditGuards(): void {
     "click",
     (event) => {
       const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
-      if (!(link instanceof HTMLAnchorElement) || !leavesPage(link, event) || confirmFileEditNavigation()) return;
+      if (!(link instanceof HTMLAnchorElement) || !leavesPage(link, event) || confirmFileEditNavigation(link.href))
+        return;
       event.preventDefault();
       event.stopPropagation();
     },

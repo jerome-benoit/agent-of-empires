@@ -62,7 +62,7 @@ export function ProfilePresetPicker({
         ))}
       </div>
       {selected && dirty && (
-        <p className="text-[13px] md:text-xs text-brand-500 mt-1">(Custom) Settings differ from preset defaults</p>
+        <p className="text-[13px] md:text-xs text-brand-text mt-1">(Custom) Settings differ from preset defaults</p>
       )}
     </div>
   );

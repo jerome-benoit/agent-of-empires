@@ -93,7 +93,7 @@ export function SidebarSuggestions({
               onKeyDown={onSidebarArrowKey}
               {...{ [NAV_ITEM]: "" }}
               onClick={onViewAll}
-              className={`${rowClass} text-xs md:text-meta text-brand-500`}
+              className={`${rowClass} text-xs md:text-meta text-brand-text`}
             >
               View all ({active.length})
             </button>
@@ -172,7 +172,7 @@ function SuggestedRows({
               >
                 {item.title}
               </span>
-              <span className="hidden shrink-0 text-[11px] md:text-meta text-brand-500 group-hover:inline group-has-[:focus-visible]:inline">
+              <span className="hidden shrink-0 text-[11px] md:text-meta text-brand-text group-hover:inline group-has-[:focus-visible]:inline">
                 {startIn ? "Start in\u2026" : "Start"}
               </span>
             </span>

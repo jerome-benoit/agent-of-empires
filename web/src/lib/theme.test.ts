@@ -62,6 +62,18 @@ it.each([
   expect(document.documentElement.hasAttribute("data-dark-ground")).toBe(marked);
 });
 
+// On a mid-grey page a hovered link read worse than before with a cached theme that has no brand-text.
+it.each([
+  ["a stepped shade", { "--color-brand-text": "#983c07" }, true],
+  ["the accent itself", { "--color-brand-text": "#fe640b" }, false],
+  ["a cache from before brand-text", {}, false],
+])("marks accent words with %s: %s", (_, words, marked) => {
+  const vars = { "--color-brand-500": "#fe640b", ...words };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(theme({ appearance: "light", web: { cssVars: vars } })));
+  completeCachedTheme();
+  expect(document.documentElement.hasAttribute("data-accent-words")).toBe(marked);
+});
+
 // A grey palette from before the count colours: white unread text reads 4.17:1 on its #7c7c7c page.
 describe("withCountFallbacks", () => {
   const grey = {

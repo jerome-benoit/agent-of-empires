@@ -136,7 +136,9 @@ export function AboutModal({ onClose, sessionId, opener }: Props) {
         {LINKS.map((link) => (
           <a key={link.href} href={link.href} target="_blank" rel="noopener noreferrer" className={LINK_ROW}>
             <span className={LINK_LABEL}>{link.label}</span>
-            <span className="text-sm text-brand-500 group-hover:text-brand-400 font-mono truncate">{link.display}</span>
+            <span className="text-sm text-brand-text group-hover:text-brand-400 accent-words:group-hover:text-brand-text accent-words:group-hover:underline font-mono truncate">
+              {link.display}
+            </span>
           </a>
         ))}
       </div>

@@ -127,7 +127,7 @@ export function SuggestionPresetEditor({ provider, source, entry, item, disabled
 
   return (
     <div className="space-y-4">
-      <button ref={focusOnMount} type="button" onClick={onBack} className="cursor-pointer text-sm text-brand-500">
+      <button ref={focusOnMount} type="button" onClick={onBack} className="cursor-pointer text-sm text-brand-text">
         &larr; {source.label}
       </button>
       <div>
