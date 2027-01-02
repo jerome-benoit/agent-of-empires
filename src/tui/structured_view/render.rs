@@ -1719,6 +1719,10 @@ fn own_line(line: Line<'_>) -> Line<'static> {
 }
 
 /// Keep each grapheme in its first scalar's style without copying unaffected spans.
+#[allow(
+    clippy::string_slice,
+    reason = "GraphemeCursor returns scalar-aligned context and grapheme boundaries within the spans"
+)]
 fn join_split_graphemes(line: &mut Line<'static>) {
     use std::borrow::Cow;
     use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete};
@@ -1860,6 +1864,10 @@ fn painted_cells(text: &str) -> usize {
     crate::tui::components::text::rendered_width(text)
 }
 
+#[allow(
+    clippy::string_slice,
+    reason = "span ranges follow ASCII bytes or complete graphemes from each span"
+)]
 pub(super) fn wrap_line_into(mut line: Line<'static>, width: u16, out: &mut Vec<Line<'static>>) {
     use crate::tui::rich_text::wrap::{Breaks, MemoryGlyphs};
     let plain = line.spans.iter().all(|span| is_plain_ascii(&span.content));
@@ -1910,6 +1918,7 @@ pub(super) fn wrap_line_into(mut line: Line<'static>, width: u16, out: &mut Vec<
 }
 
 /// One-line, clipped text for a status badge.
+#[allow(clippy::string_slice, reason = "end comes from flat.char_indices")]
 fn badge_text(text: &str) -> String {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match flat.char_indices().nth(24) {
@@ -2907,6 +2916,7 @@ fn summarize_output_blocks(blocks: &[ToolOutputBlock]) -> String {
 }
 
 /// The first `max_chars` chars, or `None` when already short enough.
+#[allow(clippy::string_slice, reason = "byte_idx comes from s.char_indices")]
 fn truncate_chars(s: &str, max_chars: usize) -> Option<String> {
     s.char_indices()
         .nth(max_chars)
